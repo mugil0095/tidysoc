@@ -1,0 +1,73 @@
+"""Score incidents with a saved Phase 1 run: the same vocabularies, encoders, columns, model,
+SHAP explanations and router threshold the pipeline used."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import mlflow
+import numpy as np
+import polars as pl
+
+from triagecrew.data.columns import INCIDENT_KEY, LABELS
+from triagecrew.features.encoding import _SHORT, _names
+from triagecrew.features.incident import build_incident_features
+from triagecrew.model.explain import top_shap_features
+from triagecrew.model.train import feature_matrix, predict_proba
+from triagecrew.router.threshold import route
+
+
+def _apply_saved_encoder(df: pl.DataFrame, col: str, enc: dict) -> pl.DataFrame:
+    names = _names(col)
+    keys = list(enc["table"])
+    table = pl.DataFrame(
+        {"_k": keys} | {n: [enc["table"][k][n] for k in keys] for n in names},
+        schema={"_k": pl.String} | {n: pl.Float64 for n in names},
+    )
+    out = df.with_columns(_k=pl.col(col).cast(pl.String)).join(table, on="_k", how="left")
+    return out.drop("_k").with_columns(
+        pl.col(n).fill_null(enc["prior"][c]) for c, n in zip(_SHORT, names)
+    )
+
+
+@dataclass
+class Scorer:
+    vocabs: dict
+    columns: list[str]
+    encoders: dict
+    threshold: float
+    model: object
+    raw_model: object
+
+    def score(self, evidence: pl.LazyFrame, shap_k: int = 3) -> pl.DataFrame:
+        feats, _ = build_incident_features(evidence, self.vocabs)
+        for col, enc in self.encoders.items():
+            feats = _apply_saved_encoder(feats, col, enc)
+        X, _ = feature_matrix(feats, self.columns)
+        proba = predict_proba(self.model, X)
+        pred = np.asarray(LABELS)[proba.argmax(axis=1)]
+        reasons = top_shap_features(self.raw_model, X, self.columns, k=shap_k)
+        return feats.select(*INCIDENT_KEY, "label", "n_alerts").with_columns(
+            pl.Series("p_TP", proba[:, 0]),
+            pl.Series("p_BP", proba[:, 1]),
+            pl.Series("p_FP", proba[:, 2]),
+            pl.Series("pred", pred),
+            pl.Series("route", [route(p, c, self.threshold) for p, c in zip(proba[:, 0], pred)]),
+            pl.Series("top_features", [[f"{n} ({v:+.2f})" for n, v in r] for r in reasons]),
+        )
+
+
+def load_scorer(results_dir: Path, run_id: str, tracking_uri: str = "sqlite:///mlflow.db") -> Scorer:
+    pre = Path(results_dir) / "preprocessing"
+    mlflow.set_tracking_uri(tracking_uri)
+    return Scorer(
+        vocabs=json.loads((pre / "vocabs.json").read_text()),
+        columns=json.loads((pre / "feature_columns.json").read_text()),
+        encoders={
+            p.stem.removeprefix("encoder_"): json.loads(p.read_text())
+            for p in sorted(pre.glob("encoder_*.json"))
+        },
+        threshold=json.loads((pre / "router_threshold.json").read_text())["threshold"],
+        model=mlflow.sklearn.load_model(f"runs:/{run_id}/lgbm"),
+        raw_model=mlflow.sklearn.load_model(f"runs:/{run_id}/lgbm_raw"),
+    )
