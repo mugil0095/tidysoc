@@ -35,7 +35,7 @@ def router_report(
     n_tp = int(y_is_tp.sum())
     return {
         "threshold": float(threshold),
-        "cases": int(len(p_tp)),
+        "cases": len(p_tp),
         "autoclosed_share": float(closed.mean()) if len(p_tp) else 0.0,
         "tp_autoclosed_rate": float((closed & y_is_tp).sum() / n_tp) if n_tp else 0.0,
         "llm_cases_saved": int(closed.sum()),

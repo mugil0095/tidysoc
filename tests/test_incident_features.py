@@ -1,4 +1,3 @@
-import polars as pl
 
 from triagecrew.data.columns import TP
 from triagecrew.features.incident import build_incident_features, fit_vocabs
