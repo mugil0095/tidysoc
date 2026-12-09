@@ -1,0 +1,17 @@
+{
+  "max_tp_autoclosed": 0.01,
+  "valid": {
+    "threshold": 0.01620564403464655,
+    "cases": 5289,
+    "autoclosed_share": 0.5377197958026092,
+    "tp_autoclosed_rate": 0.009267840593141797,
+    "llm_cases_saved": 2844
+  },
+  "test": {
+    "threshold": 0.01620564403464655,
+    "cases": 303220,
+    "autoclosed_share": 0.5390673438427545,
+    "tp_autoclosed_rate": 0.014550687559961625,
+    "llm_cases_saved": 163456
+  }
+}

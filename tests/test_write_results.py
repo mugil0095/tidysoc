@@ -4,6 +4,7 @@ from triagecrew.data.columns import LABELS
 
 
 def _results(tmp_path, train_file):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     pc = {c: {"precision": 0.9, "recall": 0.8, "f1": 0.85, "support": 10} for c in LABELS}
     model = {"macro_f1": 0.88, "tp_missed_rate": 0.19, "coverage_at_90_precision": 0.98,
              "per_class": pc, "confusion": [[8, 1, 1], [0, 10, 0], [0, 0, 10]]}
@@ -42,3 +43,19 @@ def test_router_cap_breach_on_test_is_stated(tmp_path):
     router["valid"] = {"tp_autoclosed_rate": 0.009, "cases": 50}
     (res / "router.json").write_text(json.dumps(router))
     assert "above the 1.0% cap" in render(res)
+
+
+def test_training_size_comparison_from_both_result_folders(tmp_path):
+    from scripts.write_results import render
+
+    main = _results(tmp_path / "main", "data/processed/train_sample25.parquet")
+    base = _results(tmp_path / "base", "data/processed/train_sample.parquet")
+    m = json.loads((base / "metrics.json").read_text())
+    m["test"]["lgbm"]["macro_f1"], m["valid"] = 0.877, {"lgbm": {"macro_f1": 0.875}}
+    (base / "metrics.json").write_text(json.dumps(m))
+    m = json.loads((main / "metrics.json").read_text())
+    m["valid"] = {"lgbm": {"macro_f1": 0.906}}
+    (main / "metrics.json").write_text(json.dumps(m))
+    text = render(main, baseline=base)
+    assert "train_sample.parquet" in text and "0.877" in text and "0.875" in text
+    assert "0.906" in text

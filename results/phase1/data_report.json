@@ -1,7 +1,7 @@
 {
   "train": {
-    "incidents": 36423,
-    "null_grade": 1165,
+    "incidents": 182381,
+    "null_grade": 5893,
     "inconsistent_grade": 0
   },
   "test": {
@@ -11,7 +11,7 @@
   },
   "contract": {
     "train": {
-      "rows": 456223,
+      "rows": 2272122,
       "grades": [
         "BenignPositive",
         "FalsePositive",
@@ -29,7 +29,7 @@
   },
   "vocab_sizes": {
     "Category": 19,
-    "EntityType": 24,
+    "EntityType": 30,
     "SuspicionLevel": 2,
     "LastVerdict": 4,
     "mitre": 50

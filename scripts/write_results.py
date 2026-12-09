@@ -19,11 +19,29 @@ def _cap_note(r: dict) -> str:
         return ""
     return (f" This is **above the {_pct(cap)} cap** that held on validation "
             f"({100 * r['valid']['tp_autoclosed_rate']:.2f}% of real attacks on "
-            f"{r['valid']['cases']:,} validation incidents): the validation set is too small for "
-            f"the cap to be reliable.")
+            f"{r['valid']['cases']:,} validation incidents): the threshold sits right at the cap "
+            f"on validation, so new data can exceed it; a safety margin is needed.")
 
 
-def render(results: Path = R) -> str:
+def _comparison(m: dict, baseline: Path) -> list[str]:
+    b = json.loads((baseline / "metrics.json").read_text())
+    head = [
+        "",
+        "Training-size check (LightGBM; the model is chosen on validation, never on test):",
+        "",
+        "| Training file | Training incidents | Validation macro-F1 | Test macro-F1 "
+        "| Real attacks missed |",
+        "|---|---|---|---|---|",
+    ]
+    return head + [
+        f"| `{x['train_file']}` ({label}) | {x['train_incidents']:,} "
+        f"| {x['valid']['lgbm']['macro_f1']:.3f} | {x['test']['lgbm']['macro_f1']:.3f} "
+        f"| {_pct(x['test']['lgbm']['tp_missed_rate'])} |"
+        for x, label in ((b, "earlier run"), (m, "**this run**"))
+    ]
+
+
+def render(results: Path = R, baseline: Path | None = None) -> str:
     m = json.loads((results / "metrics.json").read_text())
     r = json.loads((results / "router.json").read_text())
     d = json.loads((results / "data_report.json").read_text())
@@ -72,13 +90,16 @@ def render(results: Path = R) -> str:
         "Reference only, different setup (Microsoft's own pipeline on their Region 2 data and "
         "split, not this test set): macro-F1 0.91, real attacks missed 2.4% of all incidents.",
     ]
+    if baseline is not None:
+        lines += _comparison(m, baseline)
     return "\n".join(lines)
 
 
 def main() -> None:
     readme = Path("README.md")
     text = readme.read_text(encoding="utf-8")
-    block = f"{START}\n{render()}\n{END}"
+    base = R.parent / "phase1_5pct"
+    block = f"{START}\n{render(R, base if base.exists() else None)}\n{END}"
     readme.write_text(re.sub(f"{START}.*?{END}", lambda _: block, text, flags=re.S), encoding="utf-8")
 
 
