@@ -11,3 +11,4 @@ mlartifacts/
 .superpowers/
 kaggle.json
 .env
+mlflow.db
