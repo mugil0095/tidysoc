@@ -1,0 +1,542 @@
+[
+  {
+    "OrgId": "54",
+    "IncidentId": "527830",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_top_detector_BP",
+        1.6860775080568078
+      ],
+      [
+        "te_OrgId_BP",
+        1.5467606621055563
+      ],
+      [
+        "te_top_detector_TP",
+        1.2170562998368968
+      ],
+      [
+        "te_OrgId_FP",
+        0.3145778006453429
+      ],
+      [
+        "cat_Exfiltration",
+        0.12986565622652002
+      ]
+    ]
+  },
+  {
+    "OrgId": "70",
+    "IncidentId": "54023",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_BP",
+        1.5130940388121301
+      ],
+      [
+        "te_OrgId_FP",
+        0.27369040508149856
+      ],
+      [
+        "te_OrgId_TP",
+        0.17254002796794685
+      ],
+      [
+        "te_top_detector_TP",
+        -0.11581878642807157
+      ],
+      [
+        "te_top_detector_FP",
+        0.10917291464935476
+      ]
+    ]
+  },
+  {
+    "OrgId": "1455",
+    "IncidentId": "32447",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_FP",
+        2.1343509356631696
+      ],
+      [
+        "te_top_detector_TP",
+        0.19557377267590725
+      ],
+      [
+        "te_OrgId_TP",
+        0.1423618916974486
+      ],
+      [
+        "n_entity_types",
+        -0.08088301790540198
+      ],
+      [
+        "te_OrgId_BP",
+        0.07601241461795205
+      ]
+    ]
+  },
+  {
+    "OrgId": "415",
+    "IncidentId": "34555",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_BP",
+        1.784903490519609
+      ],
+      [
+        "te_top_detector_TP",
+        -0.1938053167280293
+      ],
+      [
+        "te_top_detector_BP",
+        -0.17217291447781713
+      ],
+      [
+        "ent_CloudApplication",
+        0.09859981630931693
+      ],
+      [
+        "te_OrgId_TP",
+        -0.09669017917319289
+      ]
+    ]
+  },
+  {
+    "OrgId": "48",
+    "IncidentId": "339468",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_BP",
+        2.557854756034406
+      ],
+      [
+        "te_OrgId_FP",
+        0.7315742266317515
+      ],
+      [
+        "te_OrgId_TP",
+        0.568229231565835
+      ],
+      [
+        "te_top_detector_BP",
+        -0.4745554932231722
+      ],
+      [
+        "te_top_detector_TP",
+        -0.1556929767273184
+      ]
+    ]
+  },
+  {
+    "OrgId": "115",
+    "IncidentId": "140189",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        2.3176723975285154
+      ],
+      [
+        "te_top_detector_TP",
+        0.5524744378956081
+      ],
+      [
+        "te_OrgId_FP",
+        0.37128254227444946
+      ],
+      [
+        "ver_Suspicious",
+        0.32056727378165567
+      ],
+      [
+        "ent_Process",
+        -0.3061282120148012
+      ]
+    ]
+  },
+  {
+    "OrgId": "18",
+    "IncidentId": "565303",
+    "label": "FalsePositive",
+    "top_features": [
+      [
+        "te_OrgId_FP",
+        2.8878850964728198
+      ],
+      [
+        "te_top_detector_FP",
+        0.8388908602303307
+      ],
+      [
+        "te_OrgId_TP",
+        0.594664806287939
+      ],
+      [
+        "te_OrgId_BP",
+        0.3090996235720163
+      ],
+      [
+        "n_evidence",
+        0.09159586728149528
+      ]
+    ]
+  },
+  {
+    "OrgId": "94",
+    "IncidentId": "20615",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_BP",
+        1.6689347681634557
+      ],
+      [
+        "te_top_detector_BP",
+        0.3939700395670242
+      ],
+      [
+        "te_OrgId_TP",
+        0.1700187688347163
+      ],
+      [
+        "sus_Suspicious",
+        -0.09030745230852195
+      ],
+      [
+        "te_top_detector_TP",
+        -0.06634689473821255
+      ]
+    ]
+  },
+  {
+    "OrgId": "300",
+    "IncidentId": "316197",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_BP",
+        1.2247523082778549
+      ],
+      [
+        "te_OrgId_TP",
+        -0.3806785289802405
+      ],
+      [
+        "te_top_detector_TP",
+        -0.2478220926807395
+      ],
+      [
+        "te_top_detector_BP",
+        0.2251066193612186
+      ],
+      [
+        "cat_SuspiciousActivity",
+        -0.08610180441977891
+      ]
+    ]
+  },
+  {
+    "OrgId": "11",
+    "IncidentId": "421387",
+    "label": "FalsePositive",
+    "top_features": [
+      [
+        "te_OrgId_FP",
+        2.157973435745955
+      ],
+      [
+        "te_top_detector_FP",
+        0.8472657956119393
+      ],
+      [
+        "ent_CloudLogonSession",
+        0.45497942152446974
+      ],
+      [
+        "ver_Malicious",
+        0.05620119006062526
+      ],
+      [
+        "n_entity_types",
+        0.052125163395468285
+      ]
+    ]
+  },
+  {
+    "OrgId": "79",
+    "IncidentId": "4116",
+    "label": "FalsePositive",
+    "top_features": [
+      [
+        "te_OrgId_FP",
+        2.8271624235830464
+      ],
+      [
+        "te_top_detector_FP",
+        1.1088422154934492
+      ],
+      [
+        "mitre_T1003",
+        0.6374990137403246
+      ],
+      [
+        "ent_RegistryKey",
+        0.16546745357222611
+      ],
+      [
+        "te_OrgId_BP",
+        0.16399746100616155
+      ]
+    ]
+  },
+  {
+    "OrgId": "349",
+    "IncidentId": "70175",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_BP",
+        1.5980638089753263
+      ],
+      [
+        "te_OrgId_TP",
+        -0.4243775937513159
+      ],
+      [
+        "te_top_detector_TP",
+        -0.179283835782086
+      ],
+      [
+        "te_OrgId_FP",
+        0.13581884861019006
+      ],
+      [
+        "te_top_detector_BP",
+        0.11005418792923877
+      ]
+    ]
+  },
+  {
+    "OrgId": "11",
+    "IncidentId": "399245",
+    "label": "FalsePositive",
+    "top_features": [
+      [
+        "te_OrgId_FP",
+        2.157973435745955
+      ],
+      [
+        "te_top_detector_FP",
+        0.8472657956119393
+      ],
+      [
+        "ent_CloudLogonSession",
+        0.45497942152446974
+      ],
+      [
+        "ver_Malicious",
+        0.05620119006062526
+      ],
+      [
+        "n_entity_types",
+        0.052125163395468285
+      ]
+    ]
+  },
+  {
+    "OrgId": "24",
+    "IncidentId": "466827",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        1.7998298347218427
+      ],
+      [
+        "te_top_detector_TP",
+        0.6132435220081921
+      ],
+      [
+        "te_OrgId_FP",
+        0.20930868663110774
+      ],
+      [
+        "te_OrgId_BP",
+        -0.2057188413528011
+      ],
+      [
+        "cat_Exfiltration",
+        -0.05583191958392681
+      ]
+    ]
+  },
+  {
+    "OrgId": "32",
+    "IncidentId": "547228",
+    "label": "BenignPositive",
+    "top_features": [
+      [
+        "te_OrgId_BP",
+        2.1801078503354683
+      ],
+      [
+        "te_top_detector_BP",
+        0.6647585581492167
+      ],
+      [
+        "te_top_detector_TP",
+        0.36639730037348794
+      ],
+      [
+        "te_OrgId_TP",
+        0.2928822867899517
+      ],
+      [
+        "te_OrgId_FP",
+        0.25829131207218775
+      ]
+    ]
+  },
+  {
+    "OrgId": "1513",
+    "IncidentId": "7570",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        2.218272408899048
+      ],
+      [
+        "te_top_detector_TP",
+        0.7356618992923885
+      ],
+      [
+        "te_top_detector_BP",
+        0.2975420413815847
+      ],
+      [
+        "te_OrgId_FP",
+        0.28143958445684947
+      ],
+      [
+        "te_OrgId_BP",
+        0.1638626843603831
+      ]
+    ]
+  },
+  {
+    "OrgId": "45",
+    "IncidentId": "97480",
+    "label": "FalsePositive",
+    "top_features": [
+      [
+        "te_OrgId_FP",
+        2.71867846223836
+      ],
+      [
+        "te_OrgId_TP",
+        0.5180856763192264
+      ],
+      [
+        "te_OrgId_BP",
+        0.4569888751845654
+      ],
+      [
+        "te_top_detector_FP",
+        -0.2069026582414085
+      ],
+      [
+        "te_top_detector_BP",
+        0.1848922610060386
+      ]
+    ]
+  },
+  {
+    "OrgId": "11",
+    "IncidentId": "400272",
+    "label": "FalsePositive",
+    "top_features": [
+      [
+        "te_OrgId_FP",
+        2.157973435745955
+      ],
+      [
+        "te_top_detector_FP",
+        0.8472657956119393
+      ],
+      [
+        "ent_CloudLogonSession",
+        0.45497942152446974
+      ],
+      [
+        "ver_Malicious",
+        0.05620119006062526
+      ],
+      [
+        "n_entity_types",
+        0.052125163395468285
+      ]
+    ]
+  },
+  {
+    "OrgId": "830",
+    "IncidentId": "503695",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        2.1850660435891753
+      ],
+      [
+        "te_top_detector_TP",
+        0.5454843139576141
+      ],
+      [
+        "te_OrgId_FP",
+        0.11873989136018995
+      ],
+      [
+        "cat_Exfiltration",
+        -0.06226331746333728
+      ],
+      [
+        "ent_CloudApplication",
+        -0.05778210911267526
+      ]
+    ]
+  },
+  {
+    "OrgId": "55",
+    "IncidentId": "316439",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.755811664977321
+      ],
+      [
+        "ver_Suspicious",
+        0.38671928995904015
+      ],
+      [
+        "te_top_detector_FP",
+        0.2832540741791002
+      ],
+      [
+        "te_OrgId_BP",
+        0.28209450174749656
+      ],
+      [
+        "ent_Process",
+        -0.27689484089194744
+      ]
+    ]
+  }
+]
