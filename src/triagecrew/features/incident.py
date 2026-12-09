@@ -2,10 +2,9 @@
 
 import polars as pl
 
-from triagecrew.data.columns import INCIDENT_KEY
+from triagecrew.data.columns import INCIDENT_KEY, TS_FORMAT
 
 MITRE_SEP = ";"  # shortcut: from the paper's examples; confirm on real data (docs/data-notes.md)
-TS_FORMAT = "%Y-%m-%dT%H:%M:%S%.fZ"
 COUNTED = {"Category": "cat", "EntityType": "ent", "SuspicionLevel": "sus", "LastVerdict": "ver"}
 
 
@@ -54,7 +53,8 @@ def build_incident_features(
     tokens = _mitre_tokens()
     aggs += [tokens.list.contains(t).any().cast(pl.Int8).alias(f"mitre_{t}") for t in vocabs["mitre"]]
 
-    feats = evidence.group_by(INCIDENT_KEY).agg(aggs).collect()
+    # sorted: group_by order is arbitrary and later splits/folds are positional
+    feats = evidence.group_by(INCIDENT_KEY).agg(aggs).collect().sort(INCIDENT_KEY)
     report = {
         "incidents": feats.height,
         "null_grade": feats["label"].null_count(),

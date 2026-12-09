@@ -64,3 +64,11 @@ def test_inconsistent_grade_uses_mode(make_evidence):
     assert feats["label"].to_list() == [TP]
     assert report["inconsistent_grade"] == 1
     assert report["incidents"] == 1
+
+
+def test_output_sorted_by_incident_key(make_evidence):
+    # group_by returns rows in arbitrary order; downstream splits are positional, so sort
+    ids = [37, 5, 91, 12, 64, 3, 78, 25, 50, 8, 99, 41, 17, 70, 2, 55, 33, 86, 21, 60]
+    feats, _ = _build(make_evidence, [_row(i, 1) for i in ids])
+    keys = feats.select("OrgId", "IncidentId")
+    assert keys.equals(keys.sort("OrgId", "IncidentId"))

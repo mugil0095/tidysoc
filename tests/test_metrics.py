@@ -27,3 +27,16 @@ def test_tp_missed_rate():
 def test_coverage_zero_when_precision_never_reaches_90():
     y = np.array([TP, BP, FP])
     assert evaluate(y, _onehot([BP, FP, TP]), list(LABELS))["coverage_at_90_precision"] == 0.0
+
+
+def test_coverage_never_splits_tied_confidences():
+    # identical confidence for all four; a real threshold takes all or none (precision 0.75 < 0.9)
+    y = np.array([BP, BP, BP, TP])
+    proba = np.tile([0.1, 0.8, 0.1], (4, 1))
+    assert evaluate(y, proba, list(LABELS))["coverage_at_90_precision"] == 0.0
+
+
+def test_coverage_of_empty_input_is_zero():
+    from triagecrew.model.metrics import _coverage_at_precision
+
+    assert _coverage_at_precision(np.array([]), np.array([], dtype=bool)) == 0.0

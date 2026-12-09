@@ -1,0 +1,44 @@
+import json
+
+from triagecrew.data.columns import LABELS
+
+
+def _results(tmp_path, train_file):
+    pc = {c: {"precision": 0.9, "recall": 0.8, "f1": 0.85, "support": 10} for c in LABELS}
+    model = {"macro_f1": 0.88, "tp_missed_rate": 0.19, "coverage_at_90_precision": 0.98,
+             "per_class": pc, "confusion": [[8, 1, 1], [0, 10, 0], [0, 0, 10]]}
+    (tmp_path / "metrics.json").write_text(json.dumps({
+        "test": {k: model for k in ("majority", "logreg", "lgbm")}, "train_file": train_file,
+        "test_file": "data/processed/test.parquet", "train_incidents": 80, "valid_incidents": 15,
+        "test_incidents": 30, "n_features": 5}))
+    (tmp_path / "router.json").write_text(json.dumps({"max_tp_autoclosed": 0.01, "test": {
+        "threshold": 0.01, "cases": 30, "autoclosed_share": 0.4, "tp_autoclosed_rate": 0.0,
+        "llm_cases_saved": 12}}))
+    (tmp_path / "data_report.json").write_text(json.dumps(
+        {"train": {"incidents": 100, "null_grade": 5, "inconsistent_grade": 0}}))
+    return tmp_path
+
+
+def test_scope_comes_from_results_not_fixed_text(tmp_path):
+    from scripts.write_results import render
+
+    text = render(_results(tmp_path, "data/processed/train.parquet"))
+    assert "data/processed/train.parquet" in text and "100 incidents" in text
+    assert "5%" not in text and "**full**" not in text
+
+
+def test_coverage_is_labelled_as_upper_bound(tmp_path):
+    from scripts.write_results import render
+
+    assert "upper bound" in render(_results(tmp_path, "x.parquet"))
+
+
+def test_router_cap_breach_on_test_is_stated(tmp_path):
+    from scripts.write_results import render
+
+    res = _results(tmp_path, "x.parquet")
+    router = json.loads((res / "router.json").read_text())
+    router["test"]["tp_autoclosed_rate"] = 0.0146
+    router["valid"] = {"tp_autoclosed_rate": 0.009, "cases": 50}
+    (res / "router.json").write_text(json.dumps(router))
+    assert "above the 1.0% cap" in render(res)

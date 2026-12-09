@@ -9,6 +9,24 @@
     "null_grade": 0,
     "inconsistent_grade": 0
   },
+  "contract": {
+    "train": {
+      "rows": 456223,
+      "grades": [
+        "BenignPositive",
+        "FalsePositive",
+        "TruePositive"
+      ]
+    },
+    "test": {
+      "rows": 4147992,
+      "grades": [
+        "BenignPositive",
+        "FalsePositive",
+        "TruePositive"
+      ]
+    }
+  },
   "vocab_sizes": {
     "Category": 19,
     "EntityType": 24,

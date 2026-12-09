@@ -12,6 +12,7 @@ import numpy as np
 import polars as pl
 
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
+from triagecrew.data.contract import check_evidence
 from triagecrew.features.encoding import apply_target_encoder, fit_target_encoder, oof_target_encode
 from triagecrew.features.incident import build_incident_features, fit_vocabs
 from triagecrew.model.explain import top_shap_features
@@ -20,15 +21,43 @@ from triagecrew.model.train import feature_matrix, predict_proba, split_train_va
 from triagecrew.router.threshold import choose_threshold, router_report
 
 ENCODED = ("OrgId", "top_detector")
+MODEL_REQUIREMENTS = ["scikit-learn", "lightgbm", "numpy"]  # skips slow dependency inference
+# our own model classes, listed so MLflow's safe (skops) format can load them back
+TRUSTED_TYPES = [
+    "collections.OrderedDict",
+    "lightgbm.basic.Booster",
+    "lightgbm.sklearn.LGBMClassifier",
+    "sklearn.calibration._CalibratedClassifier",
+]
 MAX_TP_AUTOCLOSED = 0.01  # design 5.2a: at most 1% of real attacks auto-closed (Plan 1 call)
 MODELS = ("majority", "logreg", "lgbm")
 
 
 def _proba_frame(df: pl.DataFrame, proba: np.ndarray) -> pl.DataFrame:
     return df.select(*INCIDENT_KEY, "label").with_columns(
-        pl.Series("p_TP", proba[:, 0]), pl.Series("p_BP", proba[:, 1]),
-        pl.Series("p_FP", proba[:, 2]), pl.Series("pred", np.asarray(LABELS)[proba.argmax(1)]),
+        pl.Series("p_TP", proba[:, 0]),
+        pl.Series("p_BP", proba[:, 1]),
+        pl.Series("p_FP", proba[:, 2]),
+        pl.Series("pred", np.asarray(LABELS)[proba.argmax(1)]),
     )
+
+
+def _save_preprocessing(
+    folder: Path, vocabs: dict, cols: list[str], encoders: dict, threshold: float
+) -> None:
+    """Everything needed to score a new incident the same way: vocabularies, encoders, columns."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "vocabs.json").write_text(json.dumps(vocabs, indent=2))
+    (folder / "feature_columns.json").write_text(json.dumps(cols, indent=2))
+    (folder / "router_threshold.json").write_text(json.dumps({"threshold": threshold}))
+    for col, enc in encoders.items():
+        table = {
+            str(r[col]): {k: v for k, v in r.items() if k != col}
+            for r in enc["table"].iter_rows(named=True)
+        }
+        (folder / f"encoder_{col}.json").write_text(
+            json.dumps({"prior": enc["prior"], "table": table})
+        )
 
 
 def _start_mlflow(uri: str | None, artifact_dir: Path | None) -> None:
@@ -49,14 +78,16 @@ def run(
 ) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     ev_train = pl.scan_parquet(train_path)
+    checks = {"train": check_evidence(ev_train), "test": check_evidence(pl.scan_parquet(test_path))}
     vocabs = fit_vocabs(ev_train)
     feats, rep_train = build_incident_features(ev_train, vocabs)
     test, rep_test = build_incident_features(pl.scan_parquet(test_path), vocabs)
     test = test.filter(pl.col("label").is_not_null())
 
     train, valid = split_train_valid(feats)
+    encoders = {}
     for col in ENCODED:
-        enc = fit_target_encoder(train, col)
+        enc = encoders[col] = fit_target_encoder(train, col)
         train = oof_target_encode(train, col)
         valid, test = apply_target_encoder(valid, col, enc), apply_target_encoder(test, col, enc)
 
@@ -67,9 +98,16 @@ def run(
         split: {m: evaluate(y, predict_proba(models[m], X), list(LABELS)) for m in MODELS}
         for split, (X, y) in data.items()
     }
-    metrics |= {"grid": models["grid"], "n_features": len(cols), "train_incidents": train.height,
-                "valid_incidents": valid.height, "test_incidents": test.height,
-                "train_file": str(train_path), "test_file": str(test_path)}
+    metrics |= {
+        "grid": models["grid"],
+        "n_features": len(cols),
+        "train_incidents": train.height,
+        "valid_incidents": valid.height,
+        "test_incidents": test.height,
+        "train_file": train_path.as_posix(),
+        "test_file": test_path.as_posix(),
+        "train_file_incidents": rep_train["incidents"],
+    }
 
     probs = {}
     for split, frame in (("valid", valid), ("test", test)):
@@ -88,28 +126,51 @@ def run(
     (out / "router.json").write_text(json.dumps(router, indent=2))
     X20 = data["test"][0][:20]
     shap20 = top_shap_features(models["lgbm_raw"], X20, cols, k=5)
-    examples = [{"OrgId": str(o), "IncidentId": str(i), "label": lab, "top_features": s}
-                for o, i, lab, s in zip(test["OrgId"][:20], test["IncidentId"][:20],
-                                        test["label"][:20], shap20)]
+    examples = [
+        {"OrgId": str(o), "IncidentId": str(i), "label": lab, "top_features": s}
+        for o, i, lab, s in zip(
+            test["OrgId"][:20], test["IncidentId"][:20], test["label"][:20], shap20
+        )
+    ]
 
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
-    (out / "data_report.json").write_text(json.dumps(
-        {"train": rep_train, "test": rep_test, "vocab_sizes": {k: len(v) for k, v in vocabs.items()}},
-        indent=2))
+    (out / "data_report.json").write_text(
+        json.dumps(
+            {
+                "train": rep_train,
+                "test": rep_test,
+                "contract": checks,
+                "vocab_sizes": {k: len(v) for k, v in vocabs.items()},
+            },
+            indent=2,
+        )
+    )
     (out / "shap_examples.json").write_text(json.dumps(examples, indent=2))
+    _save_preprocessing(out / "preprocessing", vocabs, cols, encoders, threshold)
 
     _start_mlflow(mlflow_uri, artifact_dir)
-    with mlflow.start_run():
+    with mlflow.start_run() as active:
         best = max(models["grid"], key=lambda g: g["valid_macro_f1"])
         mlflow.log_params({k: best[k] for k in ("num_leaves", "learning_rate", "best_iteration")})
         mlflow.log_params({"train_file": str(train_path), "n_features": len(cols)})
         for split in ("valid", "test"):
             for m in MODELS:
                 mlflow.log_metric(f"{split}_{m}_macro_f1", metrics[split][m]["macro_f1"])
-            mlflow.log_metric(f"{split}_lgbm_tp_missed_rate", metrics[split]["lgbm"]["tp_missed_rate"])
+            mlflow.log_metric(
+                f"{split}_lgbm_tp_missed_rate", metrics[split]["lgbm"]["tp_missed_rate"]
+            )
             mlflow.log_metric(f"{split}_router_autoclosed_share", router[split]["autoclosed_share"])
         mlflow.log_param("router_threshold", threshold)
+        for name in ("lgbm", "lgbm_raw"):
+            mlflow.sklearn.log_model(
+                models[name],
+                name=name,
+                pip_requirements=MODEL_REQUIREMENTS,
+                skops_trusted_types=TRUSTED_TYPES,
+            )
         mlflow.log_artifacts(str(out))
+    metrics["mlflow_run_id"] = active.info.run_id
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
     return metrics
 
 

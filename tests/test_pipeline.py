@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from triagecrew.data.columns import BP, FP, TP
 from triagecrew.pipeline import run
@@ -36,3 +37,33 @@ def test_pipeline_writes_all_outputs(make_evidence, tmp_path):
     router = json.loads((out / "router.json").read_text())
     assert router["max_tp_autoclosed"] == 0.01
     assert 0.0 <= router["test"]["tp_autoclosed_rate"] <= 1.0
+
+
+def test_pipeline_is_reproducible_and_saves_the_model(make_evidence, tmp_path):
+    import mlflow
+
+    train, test = tmp_path / "train.parquet", tmp_path / "test.parquet"
+    make_evidence(_evidence_rows(450, 0)).write_parquet(train)
+    make_evidence(_evidence_rows(150, 1)).write_parquet(test)
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    a = run(train, test, tmp_path / "a", mlflow_uri=uri, artifact_dir=tmp_path / "art")
+    b = run(train, test, tmp_path / "b", mlflow_uri=uri, artifact_dir=tmp_path / "art")
+    assert a["test"] == b["test"] and a["valid"] == b["valid"]
+    assert json.loads((tmp_path / "a" / "router.json").read_text()) == json.loads(
+        (tmp_path / "b" / "router.json").read_text())
+
+    mlflow.set_tracking_uri(uri)
+    model = mlflow.sklearn.load_model(f"runs:/{a['mlflow_run_id']}/lgbm")
+    assert set(model.classes_) == {TP, BP, FP}
+    for name in ("vocabs.json", "feature_columns.json", "encoder_OrgId.json",
+                 "encoder_top_detector.json"):
+        assert (tmp_path / "a" / "preprocessing" / name).exists()
+
+
+def test_pipeline_rejects_unknown_grade(make_evidence, tmp_path):
+    rows = _evidence_rows(30, 0)
+    rows[0]["IncidentGrade"] = "Maybe"
+    train = tmp_path / "train.parquet"
+    make_evidence(rows).write_parquet(train)
+    with pytest.raises(ValueError, match="unknown IncidentGrade"):
+        run(train, train, tmp_path / "out", mlflow_uri=f"sqlite:///{(tmp_path / 'm.db').as_posix()}")

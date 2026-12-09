@@ -21,3 +21,4 @@ LABELS: tuple[str, str, str] = (TP, BP, FP)
 LEAKAGE_COLUMNS = ("ActionGrouped", "ActionGranular")
 ID_COLUMNS = ("Id", "OrgId", "IncidentId", "AlertId")
 INCIDENT_KEY = ["OrgId", "IncidentId"]
+TS_FORMAT = "%Y-%m-%dT%H:%M:%S%.fZ"  # e.g. 2024-06-04T06:05:15.000Z

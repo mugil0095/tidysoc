@@ -12,21 +12,23 @@ Multi-agent security alert triage. An ML model grades each incident (true positi
 
 ## Phase 1 results
 <!-- results:start -->
-Trained on a 5% incident sample of GUIDE train (29,969 incidents for training, 5,289 for validation); tested on the **full** GUIDE test split (303,220 incidents). 114 features. Source: `results/phase1/`.
+Training data: `data/processed/train_sample.parquet` (36,423 incidents; 1,165 ungraded dropped, then 29,969 for training and 5,289 for validation). Test data: `data/processed/test.parquet` (303,220 graded incidents). 114 features. Source: `results/phase1/`.
 
 | Model | Test macro-F1 | Real attacks missed (share of real attacks) | Coverage at 90% precision |
 |---|---|---|---|
 | Majority class | 0.219 | 100.0% | 0.0% |
-| Logistic regression | 0.825 | 18.8% | 85.2% |
-| LightGBM (calibrated) | 0.881 | 19.2% | 98.7% |
+| Logistic regression | 0.828 | 18.4% | 85.6% |
+| LightGBM (calibrated) | 0.877 | 19.8% | 98.0% |
 
-LightGBM per class (test): TruePositive precision 0.867, recall 0.808; BenignPositive precision 0.912, recall 0.931; FalsePositive precision 0.880, recall 0.891
+Coverage at 90% precision uses a confidence cut chosen on the test labels themselves, so it is an upper bound, not a deployable setting.
 
-Real attacks graded benign or false positive, as a share of **all** test incidents (the way Microsoft's paper reports its 2.4%): 4.0%.
+LightGBM per class (test): TruePositive precision 0.857, recall 0.802; BenignPositive precision 0.902, recall 0.942; FalsePositive precision 0.894, recall 0.868
 
-**Fast-path router** (threshold on P(true positive) = 0.0152, chosen on validation so that at most 1.0% of real attacks are auto-closed): on test it auto-closes 47.8% of incidents (144,987 of 303,220 skip the LLM agents), and 0.96% of real attacks are auto-closed.
+Real attacks graded benign or false positive, as a share of **all** test incidents (the way Microsoft's paper reports its 2.4%): 4.1%.
 
-Data: 1,165 sampled training incidents had no grade and were dropped; 0 had conflicting grades.
+**Fast-path router** (threshold on P(true positive) = 0.0162, chosen on validation so that at most 1.0% of real attacks are auto-closed): on test it auto-closes 53.9% of incidents (163,456 of 303,220 skip the LLM agents), and 1.46% of real attacks are auto-closed. This is **above the 1.0% cap** that held on validation (0.93% of real attacks on 5,289 validation incidents): the validation set is too small for the cap to be reliable.
+
+Data: 0 training incidents had conflicting grades.
 
 Reference only, different setup (Microsoft's own pipeline on their Region 2 data and split, not this test set): macro-F1 0.91, real attacks missed 2.4% of all incidents.
 <!-- results:end -->

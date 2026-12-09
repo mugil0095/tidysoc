@@ -11,7 +11,10 @@ def _coverage_at_precision(conf: np.ndarray, correct: np.ndarray, target: float 
     order = np.argsort(-conf, kind="stable")
     hits = np.cumsum(correct[order])
     precision = hits / np.arange(1, len(order) + 1)
-    ok = np.nonzero(precision >= target)[0]
+    sorted_conf = conf[order]
+    # a real threshold keeps or drops a whole group of equal confidences: cut only at group ends
+    group_end = np.append(sorted_conf[1:] != sorted_conf[:-1], True)
+    ok = np.nonzero((precision >= target) & group_end)[0]
     return float((ok[-1] + 1) / len(order)) if len(ok) else 0.0
 
 

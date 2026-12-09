@@ -15,7 +15,7 @@ Facts about the dataset, filled from the paper now and checked against the real 
 - Header: train has the paper's 45 columns (order differs from the paper's table; `src/triagecrew/data/columns.py` follows the file). Test has one extra column, `Usage` (Public 2,915,437 rows / Private 1,232,555 rows; a Kaggle leaderboard split, ignored).
 - Train: 9,516,837 rows, 730,778 incidents (OrgId, IncidentId).
 - `IncidentGrade` values are exactly `TruePositive`, `BenignPositive`, `FalsePositive`. Row counts in train: BenignPositive 4,110,817; TruePositive 3,322,713; FalsePositive 2,031,967; null 51,340.
-- Incidents with no grade: 23,670 (dropped from training, counted in `data_report.json`). Incidents whose rows disagree on the grade: 0.
+- Incidents with no grade: 23,670 in the full train file; incidents whose rows disagree on the grade: 0. Both counted with a one-off Polars query on 2026-12-09 (not a committed script). `results/phase1/data_report.json` counts the same things for the file the pipeline was run on (the 5% sample: 1,165 ungraded).
 - `Category` holds readable MITRE tactic names (e.g. InitialAccess, Exfiltration, CommandAndControl).
 - `MitreTechniques` holds readable technique IDs separated by `;` (e.g. `T1078;T1078.004`), often null.
 - `Timestamp` format: `2024-06-04T06:05:15.000Z`.
