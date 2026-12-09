@@ -20,3 +20,28 @@ class EvidencePack(BaseModel):
 
     def ids(self) -> set[str]:
         return {i.evidence_id for i in self.items}
+
+
+class InvestigatorStep(BaseModel):
+    action: Literal["entity_history", "similar_incidents", "attack_technique", "finish"]
+    entity_col: str | None = None
+    entity_value: str | None = None
+    technique_id: str | None = None
+    why: str = Field(default="", max_length=300)
+
+
+class Verdict(BaseModel):
+    grade: Grade
+    confidence: float = Field(ge=0.0, le=1.0)
+    cited_evidence: list[str] = Field(min_length=1)
+    attack_techniques: list[str] = Field(default_factory=list)
+    agrees_with_model: bool
+    summary: str = Field(max_length=600)
+
+
+class ActionProposal(BaseModel):
+    action: Literal["contain_account", "isolate_device", "block_indicator", "none"]
+    target_col: str | None = None
+    target_value: str | None = None
+    reason: str = Field(max_length=600)
+    cited_evidence: list[str] = Field(default_factory=list)
