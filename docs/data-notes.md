@@ -20,3 +20,7 @@ Facts about the dataset, filled from the paper now and checked against the real 
 - `MitreTechniques` holds readable technique IDs separated by `;` (e.g. `T1078;T1078.004`), often null.
 - `Timestamp` format: `2024-06-04T06:05:15.000Z`.
 - `AlertTitle`, `DeviceName`, `FileName`, `CountryCode`, `State`, `City` etc. are integer IDs (anonymised), as the paper says.
+
+## Placeholder IDs (checked 2026-12-09, Phase 2)
+- Entity columns have no nulls. One placeholder ID per column means "missing": it is the most frequent value, 63-100% of rows in both train and test (e.g. DeviceId 98799 = 96%, IpAddress 360606 = 78%, AccountUpn 673934 = 64%, CountryCode 242 = 92%). Listed in `MISSING_IDS` (`src/triagecrew/data/columns.py`); the evidence tools drop them.
+- Incident sizes are long-tailed: one real test incident has 10,004 evidence rows across 2,867 alerts, so the tools return a summary plus at most 30 rows spread across entity types.
