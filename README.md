@@ -8,7 +8,8 @@ Multi-agent security alert triage. An ML model grades each incident (true positi
 
 ## Status
 - Phase 1 (data, model, router): done on a 25% training sample (an earlier 5% run is kept for comparison); full-data training run (Colab) not done yet.
-- Phases 2-6 (agent crew, product, deployment, MLOps loop, enterprise ops): not started.
+- Phase 2 (agent crew): code and offline tests done (branch `phase-2`); live evaluation pending.
+- Phases 3-6 (product, deployment, MLOps loop, enterprise ops): not started.
 
 ## Phase 1 results
 <!-- results:start -->
@@ -41,6 +42,11 @@ Training-size check (LightGBM; the model is chosen on validation, never on test)
 <!-- results:end -->
 
 EDA figures: [results/phase1/eda/](results/phase1/eda/) · notebook: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb)
+
+## Phase 2 results (agent crew)
+<!-- phase2:start -->
+Not run yet: the live evaluation needs the owner's Ollama Cloud key and go-ahead. Filled only from `results/phase2/*.json`.
+<!-- phase2:end -->
 
 ## Run it
 ```powershell

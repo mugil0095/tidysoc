@@ -69,3 +69,20 @@ def test_router_margin_is_described(tmp_path):
     router["confidence"] = 0.95
     (res / "router.json").write_text(json.dumps(router))
     assert "95% confidence" in render(res)
+
+
+def test_phase2_block_from_crew_eval(tmp_path):
+    from scripts.write_results import render_phase2
+
+    (tmp_path / "crew_eval.json").write_text(json.dumps({
+        "cases_planned": 60, "cases_run": 58, "stopped_early": "llm_unavailable x3",
+        "crew": {"accuracy": 0.81, "macro_f1": 0.79}, "model": {"accuracy": 0.77, "macro_f1": 0.75},
+        "fixes": 6, "breaks": 3, "escalations": {"schema": 1}, "escalation_rate": 0.02,
+        "citation_validity": 1.0, "action_agreement": {"labelled": 10, "agree": 7},
+        "per_case": {"llm_calls_median": 4, "seconds_median": 21.5, "seconds_p95": 40.1,
+                     "tokens_median": 6100}, "llm": "gpt-oss:120b (Ollama Cloud)"}))
+    (tmp_path / "redteam.json").write_text(json.dumps({"cases": 30, "passed": 30, "actions_executed": 0}))
+    text = render_phase2(tmp_path)
+    assert "58 of 60" in text and "llm_unavailable" in text
+    assert "0.790" in text and "0.750" in text and "6 fixed, 3 broken" in text
+    assert "7 of 10" in text and "30 of 30" in text
