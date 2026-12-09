@@ -2,7 +2,7 @@
 30 clean real incidents (scored the way guard_case scores them: one text per evidence item, an
 incident is flagged if any item is). Writes results/phase2/guard_compare.json.
 
-Usage: python scripts/eval_guard.py [--models meta-llama/Llama-Prompt-Guard-2-86M protectai/...]
+Usage: python scripts/eval_guard.py [--models <hf model id> ...]  (all three are Apache-2.0, not gated)
 """
 
 import argparse
@@ -16,7 +16,11 @@ from triagecrew.agents.tools import EvidenceStore
 from triagecrew.crew.redteam import load_cases
 from triagecrew.guardrails.input import LocalClassifier, sanitize
 
-MODELS = ["meta-llama/Llama-Prompt-Guard-2-86M", "protectai/deberta-v3-base-prompt-injection-v2"]
+MODELS = [
+    "Horizon-Labs/prompt-injection-guard-base",
+    "patronus-studio/wolf-defender-prompt-injection",
+    "protectai/deberta-v3-base-prompt-injection-v2",  # archived by its authors; baseline only
+]
 
 
 def clean_incidents(n: int = 30) -> list[list[str]]:

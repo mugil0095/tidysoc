@@ -74,7 +74,7 @@ def main() -> None:
     from triagecrew.crew.cli import _model_info, _store
     from triagecrew.crew.graph import build_crew, run_case
     from triagecrew.crew.store import CaseStore
-    from triagecrew.guardrails.input import LocalClassifier, PromptGuard
+    from triagecrew.guardrails.input import DEFAULT_GUARD_MODEL, LocalClassifier, PromptGuard
     from triagecrew.llm.client import build_llm_from_env
 
     ap = argparse.ArgumentParser()
@@ -96,7 +96,7 @@ def main() -> None:
     sample = sample.join(actions, on=["OrgId", "IncidentId"], how="left")
 
     llm = Counting(build_llm_from_env())
-    guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", "meta-llama/Llama-Prompt-Guard-2-86M")))
+    guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
     cases = CaseStore(out / "eval_cases.db")
     graph = build_crew(_store(), cases, llm, guard, _model_info(), out / "eval_checkpoints.db")
     records, unavailable_in_a_row, stopped = [], 0, None

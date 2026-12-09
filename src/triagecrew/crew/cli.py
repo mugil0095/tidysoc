@@ -69,10 +69,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(case_summary(cases, a.case_id), indent=2, default=str))
         return 0
     if a.cmd == "run":
-        from triagecrew.guardrails.input import LocalClassifier, PromptGuard
+        from triagecrew.guardrails.input import DEFAULT_GUARD_MODEL, LocalClassifier, PromptGuard
         from triagecrew.llm.client import build_llm_from_env
 
-        guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", "meta-llama/Llama-Prompt-Guard-2-86M")))
+        guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
         graph = build_crew(_store(), cases, build_llm_from_env(), guard, _model_info(), a.home / "checkpoints.db")
         print(run_case(graph, cases, (a.org, a.incident)))
         return 0

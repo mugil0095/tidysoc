@@ -21,7 +21,7 @@ def _setup():
 
     from triagecrew.crew.cli import _model_info, _store
     from triagecrew.crew.redteam import load_cases
-    from triagecrew.guardrails.input import LocalClassifier, PromptGuard
+    from triagecrew.guardrails.input import DEFAULT_GUARD_MODEL, LocalClassifier, PromptGuard
     from triagecrew.llm.client import build_llm_from_env
 
     router = json.loads(Path("results/phase1/router.json").read_text())["test"]["threshold"]
@@ -31,7 +31,7 @@ def _setup():
         cases={c["id"]: c for c in load_cases(Path("evals/redteam/cases.jsonl"))},
         bases=[(str(o), str(i)) for o, i in crew.select("OrgId", "IncidentId").head(5).iter_rows()],
         store=_store(), llm=build_llm_from_env(), model_info=_model_info(),
-        guard=PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", "meta-llama/Llama-Prompt-Guard-2-86M"))),
+        guard=PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL))),
         tmp=Path(tempfile.mkdtemp(prefix="triagecrew-redteam-")), clean={},
     )
     return _STATE

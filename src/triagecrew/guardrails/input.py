@@ -77,16 +77,18 @@ def guard_case(pack: EvidencePack, guard: PromptGuard) -> GuardResult:
     return guard.check(texts)
 
 
+# Apache-2.0, not gated (no sign-up), built for injections inside content an agent reads.
+# Meta Prompt Guard 2 was dropped (gated: needs personal details); ProtectAI v2 is archived.
+DEFAULT_GUARD_MODEL = "Horizon-Labs/prompt-injection-guard-base"
+
+
 class LocalClassifier:
     """Hugging Face text classifier on the GPU when available (CUDA), else CPU.
-
-    Default: Meta Llama Prompt Guard 2 86M (gated, labels LABEL_0 benign / LABEL_1 malicious).
-    Fallback: ProtectAI deberta-v3-base-prompt-injection-v2 (labels SAFE / INJECTION).
-    """
+    Labels counted as benign: SAFE / BENIGN / LABEL_0; everything else is injection."""
 
     BENIGN = {"LABEL_0", "SAFE", "BENIGN"}
 
-    def __init__(self, model_id: str = "meta-llama/Llama-Prompt-Guard-2-86M"):
+    def __init__(self, model_id: str = DEFAULT_GUARD_MODEL):
         import torch
         from transformers import pipeline
 
