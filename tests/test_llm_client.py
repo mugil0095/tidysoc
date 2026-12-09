@@ -114,3 +114,18 @@ def test_key_file_used_when_env_var_missing(tmp_path, monkeypatch):
     (tmp_path / ".triagecrew" / "ollama_api_key").write_text("  secret-123\n")
     primary = build_llm_from_env().providers[0][1]
     assert primary is not None and primary.openai_api_key.get_secret_value() == "secret-123"
+
+
+@pytest.mark.parametrize("status", [402, 403])
+def test_backup_used_when_primary_refuses_payment_or_access(status):
+    req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+    refused = openai.APIStatusError("Add usage credits", response=httpx.Response(status, request=req), body=None)
+    llm = _llm(ScriptedChat([refused]), ScriptedChat([Answer(grade="FP")]))
+    assert llm.structured("sys", "user", Answer, Budget()).grade == "FP" and llm.used == "backup"
+
+
+def test_bad_request_is_not_hidden_by_fallback():
+    req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+    bad = openai.BadRequestError("bad schema", response=httpx.Response(400, request=req), body=None)
+    with pytest.raises(openai.BadRequestError):
+        _llm(ScriptedChat([bad]), ScriptedChat([Answer(grade="FP")])).structured("sys", "user", Answer, Budget())

@@ -97,6 +97,11 @@ class StructuredLLM:
             except _RETRYABLE as e:
                 last = e
                 continue
+            except openai.APIStatusError as e:
+                if e.status_code in (402, 403):  # provider refuses: no credits / no access -> other provider
+                    last = e
+                    continue
+                raise
             usage = getattr(out["raw"], "usage_metadata", None) or {}
             budget.add_tokens(int(usage.get("total_tokens", 0)))
             if out.get("parsing_error") is not None or out.get("parsed") is None:
