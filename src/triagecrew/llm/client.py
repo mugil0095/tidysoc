@@ -111,40 +111,57 @@ class StructuredLLM:
         raise LLMUnavailable(f"all providers failed: {type(last).__name__}")
 
 
-def _ollama_key() -> str | None:
-    """OLLAMA_API_KEY, else the first line of ~/.triagecrew/ollama_api_key (outside the repo).
+def _secret(env_var: str, filename: str) -> str | None:
+    """The env var, else the first line of ~/.triagecrew/<filename> (outside the repo).
     Never logged or printed."""
-    key = os.environ.get("OLLAMA_API_KEY")
+    key = os.environ.get(env_var)
     if key:
         return key.strip()
     home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or os.path.expanduser("~")
-    path = os.path.join(home, ".triagecrew", "ollama_api_key")
+    path = os.path.join(home, ".triagecrew", filename)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:
             return f.read().strip() or None
     return None
 
 
+def _ollama_key() -> str | None:
+    return _secret("OLLAMA_API_KEY", "ollama_api_key")
+
+
+def _gemini_key() -> str | None:
+    return _secret("GEMINI_API_KEY", "gemini_api_key")
+
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+DEFAULT_GEMINI_MODEL = "gemini-flash-latest"  # Google's alias for the current Flash model
+
+
 def build_llm_from_env() -> StructuredLLM:
+    """Primary: Google Gemini (free tier) if its key exists, else Ollama Cloud if its key exists
+    (LLM_PROVIDER=gemini|ollama forces one). Backup: the local Ollama model on the GPU."""
     from langchain_openai import ChatOpenAI
 
-    key = _ollama_key()
-    primary = (
-        ChatOpenAI(
-            base_url=os.environ.get("OLLAMA_BASE_URL", "https://ollama.com/v1"),
-            model=os.environ.get("OLLAMA_MODEL", "gpt-oss:120b"),
-            api_key=key,
-            timeout=60,
-            max_retries=0,
-        )
-        if key
-        else None
-    )
+    gemini, ollama = _gemini_key(), _ollama_key()
+    provider = os.environ.get("LLM_PROVIDER") or ("gemini" if gemini else "ollama")
+    primary, label, rpm = None, "none", 20
+    if provider == "gemini" and gemini:
+        model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        primary = ChatOpenAI(base_url=GEMINI_URL, model=model, api_key=gemini, timeout=90, max_retries=0)
+        label, rpm = f"gemini:{model} (Google AI Studio free tier)", 8  # free tier allows ~10/min
+    elif provider == "ollama" and ollama:
+        model = os.environ.get("OLLAMA_MODEL", "gpt-oss:120b")
+        primary = ChatOpenAI(base_url=os.environ.get("OLLAMA_BASE_URL", "https://ollama.com/v1"),
+                             model=model, api_key=ollama, timeout=60, max_retries=0)
+        label = f"ollama-cloud:{model}"
+    local = os.environ.get("OLLAMA_LOCAL_MODEL", "qwen3:4b")
     backup = ChatOpenAI(
         base_url=os.environ.get("OLLAMA_LOCAL_URL", "http://localhost:11434/v1"),
-        model=os.environ.get("OLLAMA_LOCAL_MODEL", "qwen3:4b"),
+        model=local,
         api_key="ollama",  # the local daemon ignores it; the client requires a value
         timeout=180,
         max_retries=0,
     )
-    return StructuredLLM(primary, backup, rpm=int(os.environ.get("LLM_RPM", "20")))
+    llm = StructuredLLM(primary, backup, rpm=int(os.environ.get("LLM_RPM", rpm)))
+    llm.label = f"{label}; backup local {local}"
+    return llm

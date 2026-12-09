@@ -106,7 +106,8 @@ def test_min_interval_between_calls():
 def test_key_file_used_when_env_var_missing(tmp_path, monkeypatch):
     from triagecrew.llm.client import build_llm_from_env
 
-    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    for var in ("OLLAMA_API_KEY", "GEMINI_API_KEY", "LLM_PROVIDER"):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     assert build_llm_from_env().providers[0][1] is None  # no key anywhere: local backup only
@@ -129,3 +130,32 @@ def test_bad_request_is_not_hidden_by_fallback():
     bad = openai.BadRequestError("bad schema", response=httpx.Response(400, request=req), body=None)
     with pytest.raises(openai.BadRequestError):
         _llm(ScriptedChat([bad]), ScriptedChat([Answer(grade="FP")])).structured("sys", "user", Answer, Budget())
+
+
+def _home(tmp_path, monkeypatch, **files):
+    for var in ("OLLAMA_API_KEY", "GEMINI_API_KEY", "LLM_PROVIDER", "GEMINI_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".triagecrew").mkdir(exist_ok=True)
+    for name, value in files.items():
+        (tmp_path / ".triagecrew" / name).write_text(value)
+
+
+def test_gemini_preferred_when_its_key_exists(tmp_path, monkeypatch):
+    from triagecrew.llm.client import build_llm_from_env
+
+    _home(tmp_path, monkeypatch, gemini_api_key="g-key\n", ollama_api_key="o-key")
+    llm = build_llm_from_env()
+    primary = llm.providers[0][1]
+    assert "generativelanguage.googleapis.com" in str(primary.openai_api_base)
+    assert primary.openai_api_key.get_secret_value() == "g-key"
+    assert llm.label.startswith("gemini:") and "qwen3:4b" in llm.label
+
+
+def test_provider_can_be_forced(tmp_path, monkeypatch):
+    from triagecrew.llm.client import build_llm_from_env
+
+    _home(tmp_path, monkeypatch, gemini_api_key="g-key", ollama_api_key="o-key")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    assert "ollama.com" in str(build_llm_from_env().providers[0][1].openai_api_base)
