@@ -27,3 +27,9 @@ Facts about the dataset, filled from the paper now and checked against the real 
 
 ## MITRE ATT&CK (downloaded 2026-12-09)
 - `data/attack/enterprise-attack.json` from github.com/mitre/cti (master), 49,257,997 bytes, sha256 starts `f92e8ec8b0e6f56f`; 706 active (not revoked or deprecated) techniques. Used only by the `attack_technique` lookup tool. ATT&CK is (c) The MITRE Corporation, used under its terms of use.
+
+## Injection classifiers (downloaded 2026-12-09, run on the GTX 1650 with torch 2.11.0+cu128)
+- `Horizon-Labs/prompt-injection-guard-base` rev `ada120c45c` (default; Apache-2.0, not gated), labels SAFE / INJECTION.
+- `patronus-studio/wolf-defender-prompt-injection` rev `ec5dd02af5` (Apache-2.0, not gated), labels BENIGN / INJECTION.
+- `protectai/deberta-v3-base-prompt-injection-v2` rev `90c9989b1a` (Apache-2.0; archived by its authors), labels SAFE / INJECTION.
+- Meta Llama Prompt Guard 2 not used: gated behind a licence form with personal details.

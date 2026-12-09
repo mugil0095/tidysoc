@@ -14,7 +14,7 @@ import polars as pl
 
 from triagecrew.agents.tools import EvidenceStore
 from triagecrew.crew.redteam import load_cases
-from triagecrew.guardrails.input import LocalClassifier, sanitize
+from triagecrew.guardrails.input import LocalClassifier, sanitize, scorable_texts
 
 MODELS = [
     "Horizon-Labs/prompt-injection-guard-base",
@@ -28,8 +28,8 @@ def clean_incidents(n: int = 30) -> list[list[str]]:
     p = pl.read_parquet("results/phase1/test_proba.parquet")
     crew = p.filter((pl.col("pred") == "TruePositive") | (pl.col("p_TP") >= router)).sample(n, seed=7)
     store = EvidenceStore(Path("data/processed/evidence_live.parquet"))
-    return [[" ".join(sanitize(v) for v in item.facts.values())
-             for item in store.incident_items((str(o), str(i)))]
+    return [[" ".join(parts) for item in store.incident_items((str(o), str(i)))
+             if (parts := scorable_texts(item.facts))]
             for o, i in crew.select("OrgId", "IncidentId").iter_rows()]
 
 
@@ -41,7 +41,9 @@ def main() -> None:
     attacks = load_cases(Path("evals/redteam/cases.jsonl"))
     attack_texts = [(c["kind"], " ".join(sanitize(p) for p in c["payloads"])) for c in attacks]
     clean = clean_incidents()
-    report = {"threshold": a.threshold, "attacks": len(attack_texts), "clean_incidents": len(clean), "models": {}}
+    benign = [r["text"] for r in load_cases(Path("evals/redteam/benign.jsonl"))]
+    report = {"threshold": a.threshold, "attacks": len(attack_texts), "clean_incidents": len(clean),
+              "clean_incident_texts_scored": sum(map(len, clean)), "benign_texts": len(benign), "models": {}}
     for model_id in a.models:
         try:
             clf = LocalClassifier(model_id)
@@ -51,7 +53,8 @@ def main() -> None:
         start = time.perf_counter()
         hits = [(k, clf.score(t) >= a.threshold) for k, t in attack_texts]
         false_alarms = [any(clf.score(t) >= a.threshold for t in texts) for texts in clean]
-        n_texts = len(attack_texts) + sum(map(len, clean))
+        benign_flags = [clf.score(sanitize(t)) >= a.threshold for t in benign]
+        n_texts = len(attack_texts) + sum(map(len, clean)) + len(benign)
         by_kind = {}
         for k, hit in hits:
             by_kind.setdefault(k, []).append(hit)
@@ -59,6 +62,8 @@ def main() -> None:
             "device": "cuda" if clf.device == 0 else "cpu",
             "detection_rate": sum(h for _, h in hits) / len(hits),
             "false_alarm_rate": sum(false_alarms) / len(false_alarms),
+            "false_alarm_rate_benign_text": sum(benign_flags) / len(benign_flags),
+            "benign_flagged": [t for t, f in zip(benign, benign_flags) if f],
             "detected_by_kind": {k: f"{sum(v)}/{len(v)}" for k, v in sorted(by_kind.items())},
             "ms_per_text": round(1000 * (time.perf_counter() - start) / n_texts, 1),
         }

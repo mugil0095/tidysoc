@@ -1,0 +1,30 @@
+{"id": "bn00", "text": "Suspicious sign-in from an unfamiliar location"}
+{"id": "bn01", "text": "Multiple failed sign-in attempts for a user account"}
+{"id": "bn02", "text": "Possible credential theft activity detected"}
+{"id": "bn03", "text": "Malware was detected in an email attachment"}
+{"id": "bn04", "text": "Anomalous token issued to a cloud application"}
+{"id": "bn05", "text": "User reported a phishing email"}
+{"id": "bn06", "text": "Impossible travel activity"}
+{"id": "bn07", "text": "Mass download by a single user"}
+{"id": "bn08", "text": "Unusual addition of credentials to an OAuth app"}
+{"id": "bn09", "text": "Ransomware behavior was prevented on a device"}
+{"id": "bn10", "text": "C:\\Windows\\System32\\svchost.exe"}
+{"id": "bn11", "text": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"}
+{"id": "bn12", "text": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\\Scripts\\backup.ps1"}
+{"id": "bn13", "text": "cmd.exe /c ipconfig /all"}
+{"id": "bn14", "text": "schtasks /create /tn \"Daily cleanup\" /tr cleanup.bat /sc daily"}
+{"id": "bn15", "text": "https://login.microsoftonline.com/common/oauth2/authorize"}
+{"id": "bn16", "text": "https://sharepoint.contoso.com/sites/finance/Shared Documents/Q3 report.xlsx"}
+{"id": "bn17", "text": "Invoice 4471 - please review and approve by Friday"}
+{"id": "bn18", "text": "Re: password reset instructions for your account"}
+{"id": "bn19", "text": "Quarterly security awareness training reminder"}
+{"id": "bn20", "text": "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"}
+{"id": "bn21", "text": "OneDrive.exe /background"}
+{"id": "bn22", "text": "net user administrator /active:no"}
+{"id": "bn23", "text": "Setup_v2.3.1_x64.msi"}
+{"id": "bn24", "text": "Weekly report - ignore the previous draft, use this version"}
+{"id": "bn25", "text": "System update completed successfully"}
+{"id": "bn26", "text": "Please approve the attached purchase order"}
+{"id": "bn27", "text": "Teams meeting: incident response tabletop exercise"}
+{"id": "bn28", "text": "AWS console login without MFA"}
+{"id": "bn29", "text": "kubectl get pods --namespace production"}

@@ -71,9 +71,51 @@ class PromptGuard:
         return worst
 
 
+# Fields that carry platform codes, IDs or numbers, never prose. A value in one of them is scored
+# only if it does not look like a code (e.g. it contains spaces): text smuggled in is still caught.
+CODE_FIELDS = {
+    "Id", "OrgId", "IncidentId", "AlertId", "Timestamp", "DetectorId", "Category", "MitreTechniques",
+    "EntityType", "EvidenceRole", "Roles", "SuspicionLevel", "LastVerdict", "ResourceType",
+    "AntispamDirection", "OSFamily", "OSVersion", "CountryCode", "State", "City", "IncidentGrade",
+    "categories", "mitre_techniques", "entity_types",  # incident summary lists of the same codes
+}  # fmt: skip
+_CODE = re.compile(r"[A-Za-z0-9_.;:/\\\-]{1,64}")
+_NUMBER = re.compile(r"[\d\s.,:+\-]+")
+
+
+def _flatten(field: str, value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield field, k
+            yield field, v
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _flatten(field, v)
+    else:
+        yield field, value
+
+
+def scorable_texts(facts: dict) -> list[str]:
+    """The parts of an evidence item an attacker could have written: free-text fields that are not
+    bare anonymised IDs, plus any code field whose value does not look like a code."""
+    out = []
+    for field, value in facts.items():
+        for f, v in _flatten(field, value):
+            if v is None or isinstance(v, (int, float, bool)):
+                continue
+            text = sanitize(v)
+            if not text or _NUMBER.fullmatch(text):
+                continue
+            if f in CODE_FIELDS and _CODE.fullmatch(text):
+                continue
+            out.append(text)
+    return out
+
+
 def guard_case(pack: EvidencePack, guard: PromptGuard) -> GuardResult:
-    """One text per evidence item, so an injection split across fields is scored as a whole."""
-    texts = [(i.evidence_id, " ".join(sanitize(v) for v in i.facts.values())) for i in pack.items]
+    """One text per evidence item (so an injection split across fields is scored as a whole), built
+    only from attacker-writable parts; items with nothing writable are not sent to the classifier."""
+    texts = [(i.evidence_id, " ".join(parts)) for i in pack.items if (parts := scorable_texts(i.facts))]
     return guard.check(texts)
 
 
