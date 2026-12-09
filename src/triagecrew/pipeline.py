@@ -11,14 +11,16 @@ import mlflow
 import numpy as np
 import polars as pl
 
-from triagecrew.data.columns import INCIDENT_KEY, LABELS
+from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.features.encoding import apply_target_encoder, fit_target_encoder, oof_target_encode
 from triagecrew.features.incident import build_incident_features, fit_vocabs
 from triagecrew.model.explain import top_shap_features
 from triagecrew.model.metrics import evaluate
 from triagecrew.model.train import feature_matrix, predict_proba, split_train_valid, train_models
+from triagecrew.router.threshold import choose_threshold, router_report
 
 ENCODED = ("OrgId", "top_detector")
+MAX_TP_AUTOCLOSED = 0.01  # design 5.2a: at most 1% of real attacks auto-closed (Plan 1 call)
 MODELS = ("majority", "logreg", "lgbm")
 
 
@@ -69,9 +71,21 @@ def run(
                 "valid_incidents": valid.height, "test_incidents": test.height,
                 "train_file": str(train_path), "test_file": str(test_path)}
 
+    probs = {}
     for split, frame in (("valid", valid), ("test", test)):
-        X, _ = data[split]
-        _proba_frame(frame, predict_proba(models["lgbm"], X)).write_parquet(out / f"{split}_proba.parquet")
+        probs[split] = _proba_frame(frame, predict_proba(models["lgbm"], data[split][0]))
+        probs[split].write_parquet(out / f"{split}_proba.parquet")
+
+    def _router_args(p: pl.DataFrame):
+        return p["p_TP"].to_numpy(), (p["label"] == TP).to_numpy(), (p["pred"] == TP).to_numpy()
+
+    threshold = choose_threshold(*_router_args(probs["valid"]), max_tp_autoclosed=MAX_TP_AUTOCLOSED)
+    router = {
+        "max_tp_autoclosed": MAX_TP_AUTOCLOSED,
+        "valid": router_report(*_router_args(probs["valid"]), threshold),
+        "test": router_report(*_router_args(probs["test"]), threshold),
+    }
+    (out / "router.json").write_text(json.dumps(router, indent=2))
     X20 = data["test"][0][:20]
     shap20 = top_shap_features(models["lgbm_raw"], X20, cols, k=5)
     examples = [{"OrgId": str(o), "IncidentId": str(i), "label": lab, "top_features": s}
@@ -93,6 +107,8 @@ def run(
             for m in MODELS:
                 mlflow.log_metric(f"{split}_{m}_macro_f1", metrics[split][m]["macro_f1"])
             mlflow.log_metric(f"{split}_lgbm_tp_missed_rate", metrics[split]["lgbm"]["tp_missed_rate"])
+            mlflow.log_metric(f"{split}_router_autoclosed_share", router[split]["autoclosed_share"])
+        mlflow.log_param("router_threshold", threshold)
         mlflow.log_artifacts(str(out))
     return metrics
 
