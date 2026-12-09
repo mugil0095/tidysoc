@@ -101,3 +101,16 @@ def test_min_interval_between_calls():
     llm.structured("sys", "user", Answer, Budget(clock=lambda: now[0]))
     llm.structured("sys", "user", Answer, Budget(clock=lambda: now[0]))
     assert slept and slept[-1] == pytest.approx(2.0)
+
+
+def test_key_file_used_when_env_var_missing(tmp_path, monkeypatch):
+    from triagecrew.llm.client import build_llm_from_env
+
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert build_llm_from_env().providers[0][1] is None  # no key anywhere: local backup only
+    (tmp_path / ".triagecrew").mkdir()
+    (tmp_path / ".triagecrew" / "ollama_api_key").write_text("  secret-123\n")
+    primary = build_llm_from_env().providers[0][1]
+    assert primary is not None and primary.openai_api_key.get_secret_value() == "secret-123"

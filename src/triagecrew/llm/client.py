@@ -106,10 +106,24 @@ class StructuredLLM:
         raise LLMUnavailable(f"all providers failed: {type(last).__name__}")
 
 
+def _ollama_key() -> str | None:
+    """OLLAMA_API_KEY, else the first line of ~/.triagecrew/ollama_api_key (outside the repo).
+    Never logged or printed."""
+    key = os.environ.get("OLLAMA_API_KEY")
+    if key:
+        return key.strip()
+    home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or os.path.expanduser("~")
+    path = os.path.join(home, ".triagecrew", "ollama_api_key")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip() or None
+    return None
+
+
 def build_llm_from_env() -> StructuredLLM:
     from langchain_openai import ChatOpenAI
 
-    key = os.environ.get("OLLAMA_API_KEY")
+    key = _ollama_key()
     primary = (
         ChatOpenAI(
             base_url=os.environ.get("OLLAMA_BASE_URL", "https://ollama.com/v1"),

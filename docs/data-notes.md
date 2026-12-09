@@ -24,3 +24,6 @@ Facts about the dataset, filled from the paper now and checked against the real 
 ## Placeholder IDs (checked 2026-12-09, Phase 2)
 - Entity columns have no nulls. One placeholder ID per column means "missing": it is the most frequent value, 63-100% of rows in both train and test (e.g. DeviceId 98799 = 96%, IpAddress 360606 = 78%, AccountUpn 673934 = 64%, CountryCode 242 = 92%). Listed in `MISSING_IDS` (`src/triagecrew/data/columns.py`); the evidence tools drop them.
 - Incident sizes are long-tailed: one real test incident has 10,004 evidence rows across 2,867 alerts, so the tools return a summary plus at most 30 rows spread across entity types.
+
+## MITRE ATT&CK (downloaded 2026-12-09)
+- `data/attack/enterprise-attack.json` from github.com/mitre/cti (master), 49,257,997 bytes, sha256 starts `f92e8ec8b0e6f56f`; 706 active (not revoked or deprecated) techniques. Used only by the `attack_technique` lookup tool. ATT&CK is (c) The MITRE Corporation, used under its terms of use.
