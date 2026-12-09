@@ -13,6 +13,11 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f}%"
 
 
+def _margin(r: dict) -> str:
+    c = r.get("confidence")
+    return f", with {100 * c:.0f}% confidence," if c else ""
+
+
 def _cap_note(r: dict) -> str:
     cap, test = r["max_tp_autoclosed"], r["test"]["tp_autoclosed_rate"]
     if test <= cap:
@@ -79,7 +84,7 @@ def render(results: Path = R, baseline: Path | None = None) -> str:
         f"(the way Microsoft's paper reports its 2.4%): {_pct(tp_missed_all)}.",
         "",
         f"**Fast-path router** (threshold on P(true positive) = {rt['threshold']:.4f}, chosen on "
-        f"validation so that at most {_pct(r['max_tp_autoclosed'])} of real attacks are "
+        f"validation so that{_margin(r)} at most {_pct(r['max_tp_autoclosed'])} of real attacks are "
         f"auto-closed): on test it auto-closes {_pct(rt['autoclosed_share'])} of incidents "
         f"({rt['llm_cases_saved']:,} of {rt['cases']:,} skip the LLM agents), and "
         f"{100 * rt['tp_autoclosed_rate']:.2f}% of real attacks are auto-closed."

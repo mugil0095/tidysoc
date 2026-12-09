@@ -36,6 +36,7 @@ def test_pipeline_writes_all_outputs(make_evidence, tmp_path):
         assert (out / name).exists()
     router = json.loads((out / "router.json").read_text())
     assert router["max_tp_autoclosed"] == 0.01
+    assert router["confidence"] == 0.95
     assert 0.0 <= router["test"]["tp_autoclosed_rate"] <= 1.0
 
 

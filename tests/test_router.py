@@ -30,3 +30,30 @@ def test_no_threshold_meets_cap_closes_nothing():
     assert t == 0.0
     rep = router_report(p_tp, y_is_tp, pred_is_tp, t)
     assert rep["autoclosed_share"] == 0.0 and rep["llm_cases_saved"] == 0
+
+
+def _many_attacks(n_tp=5000, seed=0):
+    rng = np.random.default_rng(seed)
+    p_tp = np.concatenate([rng.uniform(0.0, 0.2, n_tp), rng.uniform(0.0, 0.2, n_tp)])
+    y_is_tp = np.array([True] * n_tp + [False] * n_tp)
+    pred_is_tp = np.array([False] * (2 * n_tp))  # every attack missed by the model: worst case
+    return p_tp, y_is_tp, pred_is_tp
+
+
+def test_confidence_margin_closes_fewer_attacks_than_plain_cap():
+    from scipy.stats import beta
+
+    p_tp, y_is_tp, pred_is_tp = _many_attacks()
+    plain = choose_threshold(p_tp, y_is_tp, pred_is_tp, max_tp_autoclosed=0.01)
+    safe = choose_threshold(p_tp, y_is_tp, pred_is_tp, max_tp_autoclosed=0.01, confidence=0.95)
+    assert 0.0 < safe < plain
+    n = int(y_is_tp.sum())
+    k = int((~pred_is_tp & (p_tp < safe) & y_is_tp).sum())
+    assert beta.ppf(0.95, k + 1, n - k) <= 0.01  # 95% upper bound on the true rate is under 1%
+    assert beta.ppf(0.95, k + 2, n - k - 1) > 0.01  # and one more closed attack would break it
+
+
+def test_confidence_margin_needs_enough_attacks():
+    # with 100 attacks even zero auto-closed cannot prove a rate under 1% at 95% confidence
+    p_tp, y_is_tp, pred_is_tp = _many_attacks(n_tp=100)
+    assert choose_threshold(p_tp, y_is_tp, pred_is_tp, 0.01, confidence=0.95) == 0.0

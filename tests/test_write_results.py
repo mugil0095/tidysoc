@@ -59,3 +59,13 @@ def test_training_size_comparison_from_both_result_folders(tmp_path):
     text = render(main, baseline=base)
     assert "train_sample.parquet" in text and "0.877" in text and "0.875" in text
     assert "0.906" in text
+
+
+def test_router_margin_is_described(tmp_path):
+    from scripts.write_results import render
+
+    res = _results(tmp_path, "x.parquet")
+    router = json.loads((res / "router.json").read_text())
+    router["confidence"] = 0.95
+    (res / "router.json").write_text(json.dumps(router))
+    assert "95% confidence" in render(res)

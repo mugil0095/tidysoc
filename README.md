@@ -26,7 +26,7 @@ LightGBM per class (test): TruePositive precision 0.904, recall 0.844; BenignPos
 
 Real attacks graded benign or false positive, as a share of **all** test incidents (the way Microsoft's paper reports its 2.4%): 3.2%.
 
-**Fast-path router** (threshold on P(true positive) = 0.0207, chosen on validation so that at most 1.0% of real attacks are auto-closed): on test it auto-closes 55.4% of incidents (167,954 of 303,220 skip the LLM agents), and 1.09% of real attacks are auto-closed. This is **above the 1.0% cap** that held on validation (1.00% of real attacks on 26,474 validation incidents): the threshold sits right at the cap on validation, so new data can exceed it; a safety margin is needed.
+**Fast-path router** (threshold on P(true positive) = 0.0173, chosen on validation so that, with 95% confidence, at most 1.0% of real attacks are auto-closed): on test it auto-closes 51.0% of incidents (154,752 of 303,220 skip the LLM agents), and 0.78% of real attacks are auto-closed.
 
 Data: 0 training incidents had conflicting grades.
 

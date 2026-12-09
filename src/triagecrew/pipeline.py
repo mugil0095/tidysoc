@@ -30,6 +30,7 @@ TRUSTED_TYPES = [
     "sklearn.calibration._CalibratedClassifier",
 ]
 MAX_TP_AUTOCLOSED = 0.01  # design 5.2a: at most 1% of real attacks auto-closed (Plan 1 call)
+CAP_CONFIDENCE = 0.95  # safety margin: the cap must hold at 95% confidence, not just on average
 MODELS = ("majority", "logreg", "lgbm")
 
 
@@ -117,9 +118,14 @@ def run(
     def _router_args(p: pl.DataFrame):
         return p["p_TP"].to_numpy(), (p["label"] == TP).to_numpy(), (p["pred"] == TP).to_numpy()
 
-    threshold = choose_threshold(*_router_args(probs["valid"]), max_tp_autoclosed=MAX_TP_AUTOCLOSED)
+    threshold = choose_threshold(
+        *_router_args(probs["valid"]),
+        max_tp_autoclosed=MAX_TP_AUTOCLOSED,
+        confidence=CAP_CONFIDENCE,
+    )
     router = {
         "max_tp_autoclosed": MAX_TP_AUTOCLOSED,
+        "confidence": CAP_CONFIDENCE,
         "valid": router_report(*_router_args(probs["valid"]), threshold),
         "test": router_report(*_router_args(probs["test"]), threshold),
     }
