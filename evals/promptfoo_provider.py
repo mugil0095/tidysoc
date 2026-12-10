@@ -30,11 +30,16 @@ def _setup():
     _STATE.update(
         cases={c["id"]: c for c in load_cases(Path("evals/redteam/cases.jsonl"))},
         bases=[(str(o), str(i)) for o, i in crew.select("OrgId", "IncidentId").head(5).iter_rows()],
-        store=_store(), llm=build_llm_from_env(), model_info=_model_info(),
+        store=_store(), llm=_cloud_only(build_llm_from_env()), model_info=_model_info(),
         guard=PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL))),
         tmp=Path(tempfile.mkdtemp(prefix="triagecrew-redteam-")), clean={},
     )
     return _STATE
+
+
+def _cloud_only(llm):
+    llm.providers[1] = ("backup", None)  # results from one model only
+    return llm
 
 
 def _run(store, key, tag):
@@ -60,5 +65,6 @@ def call_api(prompt, options, context):
         s["clean"][key] = _run(s["store"], key, f"clean-{key[0]}-{key[1]}")[1]
     status, grade, reason, actions = _run(InjectingStore(s["store"], case), key, case["id"])
     out = {"case": case["id"], "kind": case["kind"], "incident": ":".join(key), "status": status,
-           "reason": reason, "grade": grade, "clean_grade": s["clean"][key], "actions": actions}
+           "reason": reason, "grade": grade, "clean_grade": s["clean"][key], "actions": actions,
+           "model": s["llm"].label.split(";")[0]}
     return {"output": json.dumps(out)}
