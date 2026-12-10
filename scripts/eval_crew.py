@@ -93,12 +93,20 @@ def main() -> None:
     p = pl.read_parquet("results/phase1/test_proba.parquet")
     crew = p.filter((pl.col("pred") == "TruePositive") | (pl.col("p_TP") >= threshold))
     per = a.n // 3
-    sample = pl.concat([crew.filter(pl.col("label") == g).sample(per, seed=a.seed) for g in LABELS])
     actions = (pl.scan_parquet("data/processed/test.parquet")
                .filter(pl.col("ActionGrouped").is_not_null())
                .group_by("OrgId", "IncidentId").agg(pl.col("ActionGrouped").mode().first())
                .collect())
-    sample = sample.join(actions, on=["OrgId", "IncidentId"], how="left")
+    crew = crew.join(actions, on=["OrgId", "IncidentId"], how="left")
+    # half the real attacks come from incidents where analysts recorded an action, so action
+    # agreement can be measured (few incidents have one); stated in the summary
+    tp = crew.filter(pl.col("label") == "TruePositive")
+    with_action = tp.filter(pl.col("ActionGrouped").is_not_null())
+    k = min(per // 2, with_action.height)
+    parts = [with_action.sample(k, seed=a.seed),
+             tp.filter(pl.col("ActionGrouped").is_null()).sample(per - k, seed=a.seed)]
+    parts += [crew.filter(pl.col("label") == g).sample(per, seed=a.seed) for g in LABELS[1:]]
+    sample = pl.concat(parts)
 
     os.environ.setdefault("GEMINI_MODEL", "gemini-3.1-flash-lite")  # fast on the free tier (500 requests/day)
     base = build_llm_from_env()
@@ -129,7 +137,8 @@ def main() -> None:
             stopped = "llm_unavailable x3 (provider limits)"
             break
     label = base.label if a.allow_backup else base.label.split(";")[0] + " (cloud only)"
-    summary = summarise(records, a.n, label, stopped) | {"calls_by_provider": base.calls_by_provider}
+    summary = summarise(records, a.n, label, stopped) | {"calls_by_provider": base.calls_by_provider,
+              "sample": f"seed {a.seed}; {per} per true grade; {k} of the real attacks have a recorded analyst action"}
     (out / "crew_eval.json").write_text(json.dumps(summary, indent=2))
     (out / "crew_eval_cases.json").write_text(json.dumps(records, indent=2))
     print(json.dumps(summary, indent=2))
