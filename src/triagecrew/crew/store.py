@@ -1,75 +1,162 @@
-"""Case store (SQLite now, Postgres in Phase 3): cases, append-only audit log, approvals, actions."""
+"""Case store: cases, append-only audit log, approvals, simulated actions, job queue, spot-checks.
+
+One code path for SQLite (a file path; tests and local runs) and Postgres (a postgresql:// URL;
+Compose and the VM). SQL is written once with `?` placeholders and translated for Postgres.
+"""
 
 import json
 import sqlite3
 import time
+import uuid
 from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cases (
   case_id TEXT PRIMARY KEY, org_id TEXT, incident_id TEXT, status TEXT, reason TEXT,
   verdict_json TEXT, proposal_json TEXT, approvers_needed INTEGER DEFAULT 0,
-  created_at REAL, updated_at REAL);
-CREATE TABLE IF NOT EXISTS audit (case_id TEXT, ts REAL, event TEXT, detail_json TEXT);
+  created_at DOUBLE PRECISION, updated_at DOUBLE PRECISION);
+CREATE TABLE IF NOT EXISTS audit (seq {serial}, case_id TEXT, ts DOUBLE PRECISION, event TEXT, detail_json TEXT);
 CREATE TABLE IF NOT EXISTS approvals (
-  case_id TEXT, approver TEXT, decision TEXT, ts REAL, UNIQUE (case_id, approver));
+  case_id TEXT, approver TEXT, decision TEXT, ts DOUBLE PRECISION, UNIQUE (case_id, approver));
 CREATE TABLE IF NOT EXISTS actions (
-  case_id TEXT UNIQUE, action TEXT, target_col TEXT, target_value TEXT, approved_by TEXT, ts REAL);
+  case_id TEXT UNIQUE, action TEXT, target_col TEXT, target_value TEXT, approved_by TEXT, ts DOUBLE PRECISION);
+CREATE TABLE IF NOT EXISTS jobs (
+  job_id TEXT PRIMARY KEY, case_key TEXT UNIQUE, source TEXT, status TEXT, worker TEXT, reason TEXT,
+  attempts INTEGER DEFAULT 0, not_before DOUBLE PRECISION, created_at DOUBLE PRECISION,
+  updated_at DOUBLE PRECISION);
+CREATE TABLE IF NOT EXISTS spot_checks (
+  case_id TEXT PRIMARY KEY, created_at DOUBLE PRECISION, analyst TEXT, grade TEXT,
+  decided_at DOUBLE PRECISION);
 """
 
 
 class CaseStore:
-    def __init__(self, db_path: Path):
-        self.db = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
-        self.db.row_factory = sqlite3.Row
-        self.db.executescript(SCHEMA)
+    def __init__(self, url: str | Path):
+        self.url = str(url)
+        self.pg = self.url.startswith(("postgresql://", "postgres://"))
+        if self.pg:
+            import psycopg
+            from psycopg.rows import dict_row
 
+            self.db = psycopg.connect(self.url, autocommit=True, row_factory=dict_row)
+            serial = "BIGSERIAL PRIMARY KEY"
+        else:
+            self.db = sqlite3.connect(self.url, check_same_thread=False, isolation_level=None, timeout=30)
+            self.db.row_factory = sqlite3.Row
+            serial = "INTEGER PRIMARY KEY AUTOINCREMENT"
+        for stmt in SCHEMA.format(serial=serial).split(";"):
+            if stmt.strip():
+                self.db.execute(stmt)
+
+    # ---------- dialect ----------
+    def _x(self, sql: str, args: tuple = ()):
+        if self.pg:
+            ignore = "INSERT OR IGNORE INTO" in sql
+            sql = sql.replace("INSERT OR IGNORE INTO", "INSERT INTO").replace("?", "%s")
+            if ignore:
+                sql += " ON CONFLICT DO NOTHING"
+        return self.db.execute(sql, args)
+
+    def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
+        return [dict(r) for r in self._x(sql, args).fetchall()]
+
+    # ---------- cases ----------
     def create(self, case_id: str, org_id: str, incident_id: str) -> None:
         now = time.time()
-        self.db.execute(
-            "INSERT OR IGNORE INTO cases (case_id, org_id, incident_id, status, created_at, updated_at) "
-            "VALUES (?, ?, ?, 'investigating', ?, ?)", (case_id, org_id, incident_id, now, now))
+        self._x("INSERT OR IGNORE INTO cases (case_id, org_id, incident_id, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, 'investigating', ?, ?)", (case_id, org_id, incident_id, now, now))
 
     def update(self, case_id: str, **fields) -> None:
         fields["updated_at"] = time.time()
         cols = ", ".join(f"{k} = ?" for k in fields)
-        self.db.execute(f"UPDATE cases SET {cols} WHERE case_id = ?", (*fields.values(), case_id))
+        self._x(f"UPDATE cases SET {cols} WHERE case_id = ?", (*fields.values(), case_id))
 
     def claim(self, case_id: str, from_status: str, to_status: str) -> bool:
         """Atomic compare-and-set: True only for the one caller that moved the status."""
-        cur = self.db.execute("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
-                              (to_status, time.time(), case_id, from_status))
+        cur = self._x("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
+                      (to_status, time.time(), case_id, from_status))
         return cur.rowcount == 1
 
     def get(self, case_id: str) -> dict | None:
-        row = self.db.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
-        return dict(row) if row else None
+        rows = self._rows("SELECT * FROM cases WHERE case_id = ?", (case_id,))
+        return rows[0] if rows else None
 
     def list_cases(self, status: str | None = None) -> list[dict]:
-        sql, args = "SELECT * FROM cases", ()
         if status:
-            sql, args = sql + " WHERE status = ?", (status,)
-        return [dict(r) for r in self.db.execute(sql + " ORDER BY created_at", args)]
+            return self._rows("SELECT * FROM cases WHERE status = ? ORDER BY created_at", (status,))
+        return self._rows("SELECT * FROM cases ORDER BY created_at")
 
     def audit(self, case_id: str, event: str, **detail) -> None:
-        self.db.execute("INSERT INTO audit VALUES (?, ?, ?, ?)",
-                        (case_id, time.time(), event, json.dumps(detail, default=str)))
+        self._x("INSERT INTO audit (case_id, ts, event, detail_json) VALUES (?, ?, ?, ?)",
+                (case_id, time.time(), event, json.dumps(detail, default=str)))
 
     def audit_log(self, case_id: str) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM audit WHERE case_id = ? ORDER BY rowid", (case_id,))]
+        return self._rows("SELECT case_id, ts, event, detail_json FROM audit WHERE case_id = ? ORDER BY seq",
+                          (case_id,))
 
     def add_approval(self, case_id: str, approver: str, decision: str) -> bool:
         """False when this person already decided on this case (one person never counts twice)."""
-        cur = self.db.execute("INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?)",
-                              (case_id, approver, decision, time.time()))
+        cur = self._x("INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?)", (case_id, approver, decision, time.time()))
         return cur.rowcount == 1
 
     def approvals(self, case_id: str) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM approvals WHERE case_id = ? ORDER BY ts", (case_id,))]
+        return self._rows("SELECT * FROM approvals WHERE case_id = ? ORDER BY ts", (case_id,))
 
     def add_action(self, case_id: str, action: str, target_col: str, target_value: str, approved_by: str) -> None:
-        self.db.execute("INSERT OR IGNORE INTO actions VALUES (?, ?, ?, ?, ?, ?)",
-                        (case_id, action, target_col, target_value, approved_by, time.time()))
+        self._x("INSERT OR IGNORE INTO actions VALUES (?, ?, ?, ?, ?, ?)",
+                (case_id, action, target_col, target_value, approved_by, time.time()))
 
     def actions(self, case_id: str) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM actions WHERE case_id = ?", (case_id,))]
+        return self._rows("SELECT * FROM actions WHERE case_id = ?", (case_id,))
+
+    # ---------- job queue ----------
+    def enqueue(self, key: tuple[str, str], source: str) -> str:
+        """Queues an incident once; returns its job id (the existing one if already queued)."""
+        case_key, now = f"{key[0]}:{key[1]}", time.time()
+        self._x("INSERT OR IGNORE INTO jobs (job_id, case_key, source, status, attempts, not_before, created_at, "
+                "updated_at) VALUES (?, ?, ?, 'queued', 0, 0, ?, ?)", (uuid.uuid4().hex, case_key, source, now, now))
+        return self._rows("SELECT job_id FROM jobs WHERE case_key = ?", (case_key,))[0]["job_id"]
+
+    def claim_job(self, worker: str) -> dict | None:
+        """Hands the oldest ready job to exactly one worker."""
+        now = time.time()
+        pick = ("SELECT job_id FROM jobs WHERE status IN ('queued', 'deferred') AND not_before <= ? "
+                "ORDER BY created_at LIMIT 1")
+        if self.pg:
+            pick += " FOR UPDATE SKIP LOCKED"
+        else:
+            self.db.execute("BEGIN IMMEDIATE")  # SQLite: one writer at a time
+        try:
+            rows = self._rows(f"UPDATE jobs SET status = 'running', worker = ?, attempts = attempts + 1, "
+                              f"updated_at = ? WHERE job_id = ({pick}) RETURNING *", (worker, now, now))
+        finally:
+            if not self.pg:
+                self.db.execute("COMMIT")
+        return rows[0] if rows else None
+
+    def finish_job(self, job_id: str, status: str, reason: str | None = None) -> None:
+        self._x("UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE job_id = ?",
+                (status, reason, time.time(), job_id))
+
+    def defer_job(self, job_id: str, reason: str, delay_s: float = 600) -> None:
+        now = time.time()
+        self._x("UPDATE jobs SET status = 'deferred', reason = ?, not_before = ?, updated_at = ? WHERE job_id = ?",
+                (reason, now + delay_s, now, job_id))
+
+    def jobs(self, status: str | None = None) -> list[dict]:
+        if status:
+            return self._rows("SELECT * FROM jobs WHERE status = ? ORDER BY created_at", (status,))
+        return self._rows("SELECT * FROM jobs ORDER BY created_at")
+
+    # ---------- spot-checks (a sample of auto-closed cases for a human) ----------
+    def add_spot_check(self, case_id: str) -> None:
+        self._x("INSERT OR IGNORE INTO spot_checks (case_id, created_at) VALUES (?, ?)", (case_id, time.time()))
+
+    def spot_checks(self, open_only: bool = True) -> list[dict]:
+        where = " WHERE grade IS NULL" if open_only else ""
+        return self._rows(f"SELECT * FROM spot_checks{where} ORDER BY created_at")
+
+    def record_spot_check(self, case_id: str, analyst: str, grade: str) -> bool:
+        cur = self._x("UPDATE spot_checks SET analyst = ?, grade = ?, decided_at = ? WHERE case_id = ? AND grade IS NULL",
+                      (analyst, grade, time.time(), case_id))
+        return cur.rowcount == 1

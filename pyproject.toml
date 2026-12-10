@@ -22,10 +22,15 @@ dependencies = [
   "langchain-openai>=0.2",
   "langgraph>=0.4",
   "langgraph-checkpoint-sqlite>=2",
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "pyjwt>=2.9",
+  "psycopg[binary]>=3.2",
+  "streamlit>=1.40",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.7", "pre-commit>=4", "dvc>=3.55", "jupyter>=1.1", "nbconvert>=7", "matplotlib>=3.9"]
+dev = ["locust>=2.32", "pytest>=8", "ruff>=0.7", "pre-commit>=4", "dvc>=3.55", "jupyter>=1.1", "nbconvert>=7", "matplotlib>=3.9"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
