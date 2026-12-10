@@ -80,6 +80,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--allow-backup", action="store_true", help="let the local model answer when the cloud fails")
     a = ap.parse_args()
     out = Path("results/phase2")
     out.mkdir(parents=True, exist_ok=True)
@@ -95,7 +96,11 @@ def main() -> None:
                .collect())
     sample = sample.join(actions, on=["OrgId", "IncidentId"], how="left")
 
-    llm = Counting(build_llm_from_env())
+    os.environ.setdefault("GEMINI_MODEL", "gemini-3.1-flash-lite")  # fast on the free tier (500 requests/day)
+    base = build_llm_from_env()
+    if not a.allow_backup:  # results must come from one model, not a silent mix
+        base.providers[1] = ("backup", None)
+    llm = Counting(base)
     guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
     cases = CaseStore(out / "eval_cases.db")
     graph = build_crew(_store(), cases, llm, guard, _model_info(), out / "eval_checkpoints.db")
@@ -119,9 +124,8 @@ def main() -> None:
         if unavailable_in_a_row >= 3:
             stopped = "llm_unavailable x3 (provider limits)"
             break
-    model_name = os.environ.get("OLLAMA_MODEL", "gpt-oss:120b") + " (Ollama Cloud; local backup "
-    model_name += os.environ.get("OLLAMA_LOCAL_MODEL", "qwen3:4b") + ")"
-    summary = summarise(records, a.n, model_name, stopped)
+    label = base.label if a.allow_backup else base.label.split(";")[0] + " (cloud only)"
+    summary = summarise(records, a.n, label, stopped) | {"calls_by_provider": base.calls_by_provider}
     (out / "crew_eval.json").write_text(json.dumps(summary, indent=2))
     (out / "crew_eval_cases.json").write_text(json.dumps(records, indent=2))
     print(json.dumps(summary, indent=2))

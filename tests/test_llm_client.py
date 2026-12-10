@@ -43,6 +43,7 @@ class ScriptedChat:
 
 
 def _llm(primary, backup=None, **kw):
+    kw.setdefault("retries", 0)
     return StructuredLLM(primary, backup, rpm=6000, sleep=lambda s: None, **kw)
 
 
@@ -159,3 +160,21 @@ def test_provider_can_be_forced(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch, gemini_api_key="g-key", ollama_api_key="o-key")
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
     assert "ollama.com" in str(build_llm_from_env().providers[0][1].openai_api_base)
+
+
+def test_temporary_error_is_retried_on_the_same_provider():
+    slept = []
+    primary = ScriptedChat([_http_error(openai.InternalServerError, 503), Answer(grade="TP")])
+    backup = ScriptedChat([Answer(grade="FP")])
+    llm = StructuredLLM(primary, backup, rpm=6000, retries=2, backoff=(2.0, 6.0), sleep=slept.append)
+    assert llm.structured("sys", "user", Answer, Budget()).grade == "TP"
+    assert llm.used == "primary" and backup.calls == 0 and slept == [2.0]
+    assert llm.calls_by_provider == {"primary": 1}
+
+
+def test_refusal_is_not_retried():
+    req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+    refused = openai.APIStatusError("Add usage credits", response=httpx.Response(402, request=req), body=None)
+    primary = ScriptedChat([refused])
+    llm = StructuredLLM(primary, ScriptedChat([Answer(grade="FP")]), rpm=6000, retries=2, sleep=lambda s: None)
+    assert llm.structured("sys", "user", Answer, Budget()).grade == "FP" and primary.calls == 1

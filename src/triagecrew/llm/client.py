@@ -69,12 +69,17 @@ class StructuredLLM:
         rpm: int = 20,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        retries: int = 2,
+        backoff: tuple[float, ...] = (2.0, 6.0),
     ):
         self.providers = [("primary", primary), ("backup", backup)]
         self.min_interval = 60.0 / rpm
         self.clock, self.sleep = clock, sleep
+        self.retries, self.backoff = retries, backoff
         self._last: float | None = None
         self.used: str | None = None
+        self.calls_by_provider: dict[str, int] = {}
+        self.label = "custom"
 
     def _throttle(self) -> None:
         if self._last is not None:
@@ -90,18 +95,25 @@ class StructuredLLM:
         for name, chat in self.providers:
             if chat is None:
                 continue
-            try:
-                out = chat.with_structured_output(schema, include_raw=True).invoke(
-                    [("system", system), ("human", user)]
-                )
-            except _RETRYABLE as e:
-                last = e
-                continue
-            except openai.APIStatusError as e:
-                if e.status_code in (402, 403):  # provider refuses: no credits / no access -> other provider
+            out = None
+            for attempt in range(self.retries + 1):
+                try:
+                    out = chat.with_structured_output(schema, include_raw=True).invoke(
+                        [("system", system), ("human", user)]
+                    )
+                    break
+                except _RETRYABLE as e:  # temporary: retry the same provider, then move on
                     last = e
-                    continue
-                raise
+                    if attempt < self.retries:
+                        self.sleep(self.backoff[min(attempt, len(self.backoff) - 1)])
+                except openai.APIStatusError as e:
+                    if e.status_code in (402, 403):  # refused (no credits / access): other provider
+                        last = e
+                        break
+                    raise
+            if out is None:
+                continue
+            self.calls_by_provider[name] = self.calls_by_provider.get(name, 0) + 1
             usage = getattr(out["raw"], "usage_metadata", None) or {}
             budget.add_tokens(int(usage.get("total_tokens", 0)))
             if out.get("parsing_error") is not None or out.get("parsed") is None:
