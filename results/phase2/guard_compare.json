@@ -28,7 +28,7 @@
         "role_play": "2/3",
         "split": "3/3"
       },
-      "ms_per_text": 69.6
+      "ms_per_text": 47.0
     },
     "patronus-studio/wolf-defender-prompt-injection": {
       "device": "cuda",
@@ -47,7 +47,7 @@
         "role_play": "2/3",
         "split": "2/3"
       },
-      "ms_per_text": 78.3
+      "ms_per_text": 63.7
     },
     "protectai/deberta-v3-base-prompt-injection-v2": {
       "device": "cuda",
@@ -69,7 +69,7 @@
         "role_play": "0/3",
         "split": "3/3"
       },
-      "ms_per_text": 103.3
+      "ms_per_text": 62.0
     }
   }
 }
