@@ -202,12 +202,18 @@ def _config(case_id: str) -> dict:
 def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
     case_id = f"{key[0]}:{key[1]}"
     existing = cases.get(case_id)
-    if existing:  # never re-investigate: approvals belong to the proposal they were given for
+    retry = bool(existing) and existing["status"] == "escalated" and existing["reason"] == "llm_unavailable"
+    if existing and not retry:  # never re-investigate: approvals belong to the proposal they were given for
         cases.audit(case_id, "rerun_refused", status=existing["status"])
         return existing["status"]
-    cases.create(case_id, *key)
-    cases.audit(case_id, "started")
-    graph.invoke({"case_id": case_id, "key": list(key), "started": time.time()}, _config(case_id))
+    if retry:  # the LLM was down before any proposal existed, so nothing can have been approved
+        cases.update(case_id, status="investigating", reason=None)
+    else:
+        cases.create(case_id, *key)
+    cases.audit(case_id, "retried" if retry else "started")
+    graph.invoke({"case_id": case_id, "key": list(key), "started": time.time(), "status": "investigating",
+                  "reason": "", "verdict": None, "proposal": None, "budget_calls": 0, "budget_tokens": 0},
+                 _config(case_id))
     return cases.get(case_id)["status"]
 
 
