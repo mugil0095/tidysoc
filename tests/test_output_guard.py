@@ -50,3 +50,13 @@ def test_no_action_needs_no_approver():
 def test_bad_targets_are_policy_violations(proposal):
     with pytest.raises(PolicyViolation):
         required_approvers(proposal, Blast(), _pack())
+
+
+def test_whole_lines_are_reduced_to_their_id_and_model_score_is_citable():
+    pack = _pack().model_copy(update={"model": {"p_TP": 0.4}})
+    cited = ["ev:1:2:5 | incident | AccountUpn=A", " model:phase1 ", "model | phase1_triage_model | p_TP=0.4"]
+    assert check_citations(cited, pack) == ["model"]  # bare "model" is still not an evidence id
+
+
+def test_model_citation_needs_a_model_block():
+    assert check_citations(["model:phase1"], _pack()) == ["model:phase1"]

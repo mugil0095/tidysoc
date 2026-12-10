@@ -33,7 +33,7 @@ def sanitize(value: object, max_len: int = 300) -> str:
 def render_evidence(pack: EvidencePack) -> str:
     lines = [DATA_HEADER, "<evidence>"]
     if pack.model:
-        lines.append("model | phase1_triage_model | " + "; ".join(f"{k}={sanitize(v)}" for k, v in pack.model.items()))
+        lines.append("model:phase1 | phase1_triage_model | " + "; ".join(f"{k}={sanitize(v)}" for k, v in pack.model.items()))
     for item in pack.items:
         facts = "; ".join(f"{sanitize(k, 60)}={sanitize(v)}" for k, v in item.facts.items())
         lines.append(f"{sanitize(item.evidence_id, 120)} | {sanitize(item.source, 60)} | {facts}")

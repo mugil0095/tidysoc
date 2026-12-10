@@ -76,3 +76,7 @@ def test_ids_and_codes_alone_are_not_sent_to_the_classifier():
     result = guard_case(_pack({"Category": "InitialAccess", "DeviceId": "123", "EntityType": "Machine"}),
                         PromptGuard(client))
     assert client.seen == [] and not result.flagged
+
+
+def test_model_line_has_a_citable_id():
+    assert "\nmodel:phase1 | phase1_triage_model | " in render_evidence(_pack({"a": "1"}))

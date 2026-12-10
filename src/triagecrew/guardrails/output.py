@@ -23,8 +23,9 @@ class PolicyViolation(Exception):
 
 def check_citations(cited: list[str], pack: EvidencePack) -> list[str]:
     """Returns the cited IDs that are not in this pack (empty list = all valid)."""
-    known = pack.ids()
-    return [c for c in cited if c not in known]
+    known = pack.ids() | ({"model:phase1"} if pack.model else set())
+    ids = [c.split("|", 1)[0].strip().strip("'\"[]") for c in cited]  # a pasted line counts by its id
+    return [i for i in ids if i not in known]
 
 
 def required_approvers(proposal: ActionProposal, store, pack: EvidencePack) -> int:
