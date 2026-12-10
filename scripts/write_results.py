@@ -136,7 +136,8 @@ def render_phase2(results: Path = R2) -> str:
         for model_id, m in g["models"].items():
             if "error" not in m:
                 lines.append(f"- `{model_id}` ({m['device']}): detected {_pct(m['detection_rate'])} of attacks, "
-                             f"false alarms on {_pct(m['false_alarm_rate'])} of clean incidents.")
+                             f"false alarms on {_pct(m['false_alarm_rate'])} of clean incidents and "
+                             f"{_pct(m.get('false_alarm_rate_benign_text', 0))} of harmless security texts.")
     return "\n".join(lines)
 
 

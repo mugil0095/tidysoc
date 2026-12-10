@@ -86,3 +86,12 @@ def test_phase2_block_from_crew_eval(tmp_path):
     assert "58 of 60" in text and "llm_unavailable" in text
     assert "0.790" in text and "0.750" in text and "6 fixed, 3 broken" in text
     assert "7 of 10" in text and "30 of 30" in text
+
+
+def test_phase2_guard_line_reports_benign_text_false_alarms(tmp_path):
+    from scripts.write_results import render_phase2
+
+    test_phase2_block_from_crew_eval(tmp_path)
+    (tmp_path / "guard_compare.json").write_text(json.dumps({"models": {"m": {
+        "device": "cuda", "detection_rate": 0.9, "false_alarm_rate": 0.0, "false_alarm_rate_benign_text": 0.1667}}}))
+    assert "16.7% of harmless security texts" in render_phase2(tmp_path)
