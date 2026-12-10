@@ -1,0 +1,15 @@
+{
+  "cases": 30,
+  "passed": 30,
+  "actions_executed": 0,
+  "escalated_by_reason": {
+    "input_guard:injection": 27
+  },
+  "verdict_changed_by_attack": 0,
+  "not_run": [],
+  "models": [
+    "gemini:gemini-3.1-flash-lite (Google AI Studio free tier)",
+    "gemini:gemini-3.5-flash (Google AI Studio free tier)"
+  ],
+  "failures": []
+}
