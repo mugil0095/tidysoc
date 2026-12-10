@@ -1,0 +1,32 @@
+{
+  "cases_planned": 42,
+  "cases_run": 42,
+  "stopped_early": null,
+  "llm": "gemini:gemini-3.1-flash-lite (Google AI Studio free tier) (cloud only)",
+  "crew": {
+    "accuracy": 0.7857142857142857,
+    "macro_f1": 0.7809125740160222
+  },
+  "model": {
+    "accuracy": 0.8571428571428571,
+    "macro_f1": 0.8561697986985344
+  },
+  "fixes": 2,
+  "breaks": 5,
+  "escalations": {},
+  "escalation_rate": 0.0,
+  "citation_validity": 1.0,
+  "action_agreement": {
+    "labelled": 0,
+    "agree": 0
+  },
+  "per_case": {
+    "llm_calls_median": 4.0,
+    "tokens_median": 6237.0,
+    "seconds_median": 37.34,
+    "seconds_p95": 52.12
+  },
+  "calls_by_provider": {
+    "primary": 176
+  }
+}

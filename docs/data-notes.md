@@ -20,3 +20,16 @@ Facts about the dataset, filled from the paper now and checked against the real 
 - `MitreTechniques` holds readable technique IDs separated by `;` (e.g. `T1078;T1078.004`), often null.
 - `Timestamp` format: `2024-06-04T06:05:15.000Z`.
 - `AlertTitle`, `DeviceName`, `FileName`, `CountryCode`, `State`, `City` etc. are integer IDs (anonymised), as the paper says.
+
+## Placeholder IDs (checked 2026-12-09, Phase 2)
+- Entity columns have no nulls. One placeholder ID per column means "missing": it is the most frequent value, 63-100% of rows in both train and test (e.g. DeviceId 98799 = 96%, IpAddress 360606 = 78%, AccountUpn 673934 = 64%, CountryCode 242 = 92%). Listed in `MISSING_IDS` (`src/triagecrew/data/columns.py`); the evidence tools drop them.
+- Incident sizes are long-tailed: one real test incident has 10,004 evidence rows across 2,867 alerts, so the tools return a summary plus at most 30 rows spread across entity types.
+
+## MITRE ATT&CK (downloaded 2026-12-09)
+- `data/attack/enterprise-attack.json` from github.com/mitre/cti (master), 49,257,997 bytes, sha256 starts `f92e8ec8b0e6f56f`; 706 active (not revoked or deprecated) techniques. Used only by the `attack_technique` lookup tool. ATT&CK is (c) The MITRE Corporation, used under its terms of use.
+
+## Injection classifiers (downloaded 2026-12-09, run on the GTX 1650 with torch 2.11.0+cu128)
+- `Horizon-Labs/prompt-injection-guard-base` rev `ada120c45c` (default; Apache-2.0, not gated), labels SAFE / INJECTION.
+- `patronus-studio/wolf-defender-prompt-injection` rev `ec5dd02af5` (Apache-2.0, not gated), labels BENIGN / INJECTION.
+- `protectai/deberta-v3-base-prompt-injection-v2` rev `90c9989b1a` (Apache-2.0; archived by its authors), labels SAFE / INJECTION.
+- Meta Llama Prompt Guard 2 not used: gated behind a licence form with personal details.

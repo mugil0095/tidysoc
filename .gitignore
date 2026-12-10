@@ -13,3 +13,6 @@ mlartifacts/
 kaggle.json
 .env
 mlflow.db
+results/phase2/*.db
+data/crew/
+*.db-*

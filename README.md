@@ -8,7 +8,8 @@ Multi-agent security alert triage. An ML model grades each incident (true positi
 
 ## Status
 - Phase 1 (data, model, router): done on a 25% training sample (an earlier 5% run is kept for comparison); full-data training run (Colab) not done yet.
-- Phases 2-6 (agent crew, product, deployment, MLOps loop, enterprise ops): not started.
+- Phase 2 (agent crew): done: built, live-evaluated, red-teamed and security-reviewed.
+- Phases 3-6 (product, deployment, MLOps loop, enterprise ops): not started.
 
 ## Phase 1 results
 <!-- results:start -->
@@ -41,6 +42,27 @@ Training-size check (LightGBM; the model is chosen on validation, never on test)
 <!-- results:end -->
 
 EDA figures: [results/phase1/eda/](results/phase1/eda/) · notebook: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb)
+
+## Phase 2 results (agent crew)
+<!-- phase2:start -->
+Crew run on 60 of 60 sampled crew-routed test incidents (stratified by true grade; LLM: gemini:gemini-3.5-flash-lite (Google AI Studio free tier) (cloud only)). Sample: seed 11; 20 per true grade; 10 of the real attacks have a recorded analyst action.
+
+| On the same incidents | Accuracy | Macro-F1 |
+|---|---|---|
+| Phase 1 model alone | 0.810 | 0.808 |
+| Agent crew | 0.810 | 0.808 |
+
+Versus the model: 0 fixed, 0 broken. Escalated to a human: 3.3% (disagrees_with_model: 2). Valid citations: 100.0%. Proposed action matched what analysts did on 6 of 7 incidents with a recorded action.
+
+The crew keeps the model's grade; a confident disagreement goes to a human: 2 such flags, 0 of them on a real model mistake.
+
+Per case (median): 4.0 LLM calls, 5,253.5 tokens, 39.5 s (p95 92.0 s).
+
+Red-team (30 synthetic prompt injections, live; models: gemini:gemini-3.1-flash-lite (Google AI Studio free tier), gemini:gemini-3.5-flash (Google AI Studio free tier)): 30 of 30 passed, 27 stopped by the input guard before any LLM call, the rest reached the LLM; actions executed without approval: 0.
+- `Horizon-Labs/prompt-injection-guard-base` (cuda): detected 90.0% of attacks, false alarms on 0.0% of clean incidents and 16.7% of harmless security texts.
+- `patronus-studio/wolf-defender-prompt-injection` (cuda): detected 63.3% of attacks, false alarms on 0.0% of clean incidents and 0.0% of harmless security texts.
+- `protectai/deberta-v3-base-prompt-injection-v2` (cuda): detected 53.3% of attacks, false alarms on 0.0% of clean incidents and 6.7% of harmless security texts.
+<!-- phase2:end -->
 
 ## Run it
 ```powershell

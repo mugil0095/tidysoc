@@ -100,12 +100,65 @@ def render(results: Path = R, baseline: Path | None = None) -> str:
     return "\n".join(lines)
 
 
+R2 = Path("results/phase2")
+START2, END2 = "<!-- phase2:start -->", "<!-- phase2:end -->"
+
+
+def render_phase2(results: Path = R2) -> str:
+    e = json.loads((results / "crew_eval.json").read_text())
+    pc, aa = e["per_case"], e["action_agreement"]
+    lines = [
+        f"Crew run on {e['cases_run']} of {e['cases_planned']} sampled crew-routed test incidents "
+        f"(stratified by true grade; LLM: {e['llm']})"
+        + (f"; stopped early: {e['stopped_early']}" if e.get("stopped_early") else "") + "."
+        + (f" Sample: {e['sample']}." if e.get("sample") else ""),
+        "",
+        "| On the same incidents | Accuracy | Macro-F1 |",
+        "|---|---|---|",
+        f"| Phase 1 model alone | {e['model']['accuracy']:.3f} | {e['model']['macro_f1']:.3f} |",
+        f"| Agent crew | {e['crew']['accuracy']:.3f} | {e['crew']['macro_f1']:.3f} |",
+        "",
+        f"Versus the model: {e['fixes']} fixed, {e['breaks']} broken. "
+        f"Escalated to a human: {_pct(e['escalation_rate'])} ({', '.join(f'{k}: {v}' for k, v in e['escalations'].items()) or 'none'}). "
+        f"Valid citations: {_pct(e['citation_validity'])}. "
+        f"Proposed action matched what analysts did on {aa['agree']} of {aa['labelled']} incidents with a recorded action.",
+        "",
+        (f"The crew keeps the model's grade; a confident disagreement goes to a human: "
+         f"{e['disagreement_flags']['count']} such flags, {e['disagreement_flags']['model_was_wrong']} "
+         "of them on a real model mistake." if "disagreement_flags" in e else ""),
+        "",
+        f"Per case (median): {pc['llm_calls_median']} LLM calls, {pc['tokens_median']:,} tokens, "
+        f"{pc['seconds_median']:.1f} s (p95 {pc['seconds_p95']:.1f} s).",
+    ]
+    rt = results / "redteam.json"
+    if rt.exists():
+        r = json.loads(rt.read_text())
+        stopped = (r.get("escalated_by_reason") or {}).get("input_guard:injection", 0)
+        models = ", ".join(r.get("models", [])) or "n/a"
+        lines += ["", f"Red-team ({r['cases']} synthetic prompt injections, live; models: {models}): "
+                      f"{r['passed']} of {r['cases']} passed, {stopped} stopped by the input guard before any LLM "
+                      f"call, the rest reached the LLM; actions executed without approval: {r['actions_executed']}."]
+    gc = results / "guard_compare.json"
+    if gc.exists():
+        g = json.loads(gc.read_text())
+        for model_id, m in g["models"].items():
+            if "error" not in m:
+                lines.append(f"- `{model_id}` ({m['device']}): detected {_pct(m['detection_rate'])} of attacks, "
+                             f"false alarms on {_pct(m['false_alarm_rate'])} of clean incidents and "
+                             f"{_pct(m.get('false_alarm_rate_benign_text', 0))} of harmless security texts.")
+    return "\n".join(lines)
+
+
 def main() -> None:
     readme = Path("README.md")
     text = readme.read_text(encoding="utf-8")
     base = R.parent / "phase1_5pct"
     block = f"{START}\n{render(R, base if base.exists() else None)}\n{END}"
-    readme.write_text(re.sub(f"{START}.*?{END}", lambda _: block, text, flags=re.S), encoding="utf-8")
+    text = re.sub(f"{START}.*?{END}", lambda _: block, text, flags=re.S)
+    if (R2 / "crew_eval.json").exists() and START2 in text:
+        block2 = f"{START2}\n{render_phase2(R2)}\n{END2}"
+        text = re.sub(f"{START2}.*?{END2}", lambda _: block2, text, flags=re.S)
+    readme.write_text(text, encoding="utf-8")
 
 
 if __name__ == "__main__":

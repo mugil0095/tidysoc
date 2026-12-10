@@ -1,0 +1,39 @@
+{
+  "cases_planned": 60,
+  "cases_run": 60,
+  "stopped_early": null,
+  "llm": "gemini:gemini-3.5-flash-lite (Google AI Studio free tier) (cloud only)",
+  "crew": {
+    "accuracy": 0.8103448275862069,
+    "macro_f1": 0.8081314397103871
+  },
+  "model": {
+    "accuracy": 0.8103448275862069,
+    "macro_f1": 0.8081314397103871
+  },
+  "fixes": 0,
+  "breaks": 0,
+  "escalations": {
+    "disagrees_with_model": 2
+  },
+  "escalation_rate": 0.03333333333333333,
+  "disagreement_flags": {
+    "count": 2,
+    "model_was_wrong": 0
+  },
+  "citation_validity": 1.0,
+  "action_agreement": {
+    "labelled": 7,
+    "agree": 6
+  },
+  "per_case": {
+    "llm_calls_median": 4.0,
+    "tokens_median": 5253.5,
+    "seconds_median": 39.46,
+    "seconds_p95": 92.0
+  },
+  "calls_by_provider": {
+    "primary": 216
+  },
+  "sample": "seed 11; 20 per true grade; 10 of the real attacks have a recorded analyst action"
+}

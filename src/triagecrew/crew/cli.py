@@ -1,0 +1,86 @@
+"""Command line for the crew.
+
+  python -m triagecrew.crew.cli run --org 7 --incident 123     # investigate one incident
+  python -m triagecrew.crew.cli list [--status awaiting_approval]
+  python -m triagecrew.crew.cli show 7:123
+  python -m triagecrew.crew.cli approve 7:123 --as alice
+  python -m triagecrew.crew.cli reject 7:123 --as alice
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+from triagecrew.crew.graph import build_crew, case_summary, decide, run_case
+from triagecrew.crew.store import CaseStore
+
+PROCESSED = Path("data/processed")
+
+
+def _store():
+    from triagecrew.agents.tools import EvidenceStore
+
+    attack = Path("data/attack/enterprise-attack.json")
+    return EvidenceStore(PROCESSED / "evidence_live.parquet", history_path=PROCESSED / "evidence_history.parquet",
+                         attack_path=attack if attack.exists() else None)
+
+
+def _model_info():
+    import polars as pl
+
+    from triagecrew.score import load_scorer
+
+    results = Path("results/phase1")
+    scorer = load_scorer(results, json.loads((results / "metrics.json").read_text())["mlflow_run_id"])
+
+    def info(key):
+        lf = pl.scan_parquet(PROCESSED / "evidence_live.parquet").filter(
+            (pl.col("OrgId").cast(pl.String) == key[0]) & (pl.col("IncidentId").cast(pl.String) == key[1]))
+        row = scorer.score(lf, shap_k=5).row(0, named=True)
+        return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features")} | {
+            "note": "Phase 1 LightGBM score; route: " + row["route"]}
+    return info
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="triagecrew.crew.cli")
+    ap.add_argument("--home", type=Path, default=Path("data/crew"), help="case and checkpoint files")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--org", required=True)
+    r.add_argument("--incident", required=True)
+    ls = sub.add_parser("list")
+    ls.add_argument("--status")
+    sub.add_parser("show").add_argument("case_id")
+    for name in ("approve", "reject"):
+        p = sub.add_parser(name)
+        p.add_argument("case_id")
+        p.add_argument("--as", dest="approver", required=True)
+    a = ap.parse_args(argv)
+
+    a.home.mkdir(parents=True, exist_ok=True)
+    cases = CaseStore(a.home / "cases.db")
+    if a.cmd == "list":
+        for c in cases.list_cases(a.status):
+            print(f"{c['case_id']:>16}  {c['status']:<18} {c['reason'] or ''}")
+        return 0
+    if a.cmd == "show":
+        print(json.dumps(case_summary(cases, a.case_id), indent=2, default=str))
+        return 0
+    if a.cmd == "run":
+        from triagecrew.guardrails.input import DEFAULT_GUARD_MODEL, LocalClassifier, PromptGuard
+        from triagecrew.llm.client import build_llm_from_env
+
+        guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
+        graph = build_crew(_store(), cases, build_llm_from_env(), guard, _model_info(), a.home / "checkpoints.db")
+        print(run_case(graph, cases, (a.org, a.incident)))
+        return 0
+    # approve / reject resume at the approval step, which needs no LLM, guard or model
+    graph = build_crew(None, cases, None, None, None, a.home / "checkpoints.db")
+    print(decide(graph, cases, a.case_id, a.approver, approve=a.cmd == "approve"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
