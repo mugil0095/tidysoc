@@ -27,6 +27,10 @@ from triagecrew.guardrails.output import PolicyViolation, check_citations, requi
 from triagecrew.llm.client import Budget, BudgetExceeded, LLMUnavailable, SchemaError
 
 TP = "TruePositive"
+# The Phase 1 model is the stronger grader (live eval: crew 0.781 vs model 0.856 macro-F1), so the crew
+# never changes the grade: a confident disagreement backed by evidence beyond the model score goes to a
+# human; any other disagreement keeps the model's grade. Threshold fixed a priori.
+OVERRIDE_CONFIDENCE = 0.9
 
 
 class CaseState(TypedDict, total=False):
@@ -105,10 +109,19 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
     @guarded
     def analyst(s: CaseState) -> dict:
         b = budget(s)
-        verdict = once_more_on_schema_error(lambda: analyse(pack_of(s), llm, b))
-        cases.update(s["case_id"], verdict_json=verdict.model_dump_json())
-        cases.audit(s["case_id"], "verdict", grade=verdict.grade, confidence=verdict.confidence)
-        return {"verdict": verdict.model_dump(), **spent(b)}
+        pack = pack_of(s)
+        verdict = once_more_on_schema_error(lambda: analyse(pack, llm, b))
+        model_pred = pack.model.get("pred")
+        override = bool(model_pred) and verdict.grade != model_pred
+        own_evidence = any(c.split("|", 1)[0].strip() != "model:phase1" for c in verdict.cited_evidence)
+        confident = override and verdict.confidence >= OVERRIDE_CONFIDENCE and own_evidence
+        final = model_pred if override else verdict.grade
+        result = verdict.model_dump() | {"llm_grade": verdict.grade, "grade": final, "overrode_model": False}
+        cases.update(s["case_id"], verdict_json=json.dumps(result))
+        cases.audit(s["case_id"], "verdict", grade=final, llm_grade=verdict.grade, confidence=verdict.confidence)
+        if confident:
+            return {"verdict": result, **spent(b), **escalate(s, "disagrees_with_model")}
+        return {"verdict": result, **spent(b)}
 
     @guarded
     def responder(s: CaseState) -> dict:

@@ -25,3 +25,11 @@ def test_summary_counts_fixes_breaks_and_escalations():
     assert s["model"]["accuracy"] == pytest.approx(2 / 4)  # same 4 cases
     assert s["action_agreement"] == {"labelled": 1, "agree": 1}
     assert s["per_case"]["llm_calls_median"] == 4 and s["cases_run"] == 5
+
+
+def test_disagreement_flags_are_counted_with_their_hit_rate():
+    recs = [_r(TP, BP, None, "escalated", "disagrees_with_model"),   # model wrong: useful flag
+            _r(BP, BP, None, "escalated", "disagrees_with_model"),   # model right: false flag
+            _r(FP, FP, FP)]
+    s = summarise(recs, planned=3, llm="x")
+    assert s["disagreement_flags"] == {"count": 2, "model_was_wrong": 1}

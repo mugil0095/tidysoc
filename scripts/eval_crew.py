@@ -42,6 +42,10 @@ def summarise(records: list[dict], planned: int, llm: str, stopped_early: str | 
         "fixes": sum(r["model_pred"] != r["true"] and r["crew_grade"] == r["true"] for r in judged),
         "breaks": sum(r["model_pred"] == r["true"] and r["crew_grade"] != r["true"] for r in judged),
         "escalations": reasons, "escalation_rate": len(escalated) / len(records) if records else 0.0,
+        "disagreement_flags": {
+            "count": sum(r["reason"] == "disagrees_with_model" for r in escalated),
+            "model_was_wrong": sum(r["reason"] == "disagrees_with_model" and r["model_pred"] != r["true"]
+                                   for r in escalated)},
         "citation_validity": 1 - reasons.get("citations", 0) / max(1, len(judged) + reasons.get("citations", 0)),
         "action_agreement": {"labelled": len(labelled),
                              "agree": sum(ACTION[r["analyst_action"]] == r["proposed_action"] for r in labelled)},

@@ -122,6 +122,10 @@ def render_phase2(results: Path = R2) -> str:
         f"Valid citations: {_pct(e['citation_validity'])}. "
         f"Proposed action matched what analysts did on {aa['agree']} of {aa['labelled']} incidents with a recorded action.",
         "",
+        (f"The crew keeps the model's grade; a confident disagreement goes to a human: "
+         f"{e['disagreement_flags']['count']} such flags, {e['disagreement_flags']['model_was_wrong']} "
+         "of them on a real model mistake." if "disagreement_flags" in e else ""),
+        "",
         f"Per case (median): {pc['llm_calls_median']} LLM calls, {pc['tokens_median']:,} tokens, "
         f"{pc['seconds_median']:.1f} s (p95 {pc['seconds_p95']:.1f} s).",
     ]

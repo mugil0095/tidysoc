@@ -48,7 +48,7 @@ def env(tmp_path):
         llm = FakeLLM(script)
         cases = CaseStore(tmp_path / "cases.db")
         graph = build_crew(store or FakeStore(), cases, llm, PromptGuard(guard_client or FakeGuardClient()),
-                           model_info=lambda key: {"p_TP": 0.4, "pred": "TruePositive"},
+                           model_info=lambda key: {"p_TP": 0.4},  # no model grade: tests crew mechanics only
                            checkpoint_path=tmp_path / "checkpoints.db")
         return graph, cases, llm
     return make
@@ -182,3 +182,38 @@ def test_unexpected_api_error_escalates_instead_of_crashing(env):
     graph, cases, _ = env([bad])
     assert run_case(graph, cases, KEY) == "escalated"
     assert cases.get(CASE)["reason"] == "llm_error"
+
+
+@pytest.fixture
+def env_model(tmp_path):
+    def make(script, pred):
+        llm, cases = FakeLLM(script), CaseStore(tmp_path / "cases.db")
+        graph = build_crew(FakeStore(), cases, llm, PromptGuard(FakeGuardClient()),
+                           model_info=lambda key: {"p_TP": 0.1, "pred": pred},
+                           checkpoint_path=tmp_path / "checkpoints.db")
+        return graph, cases, llm
+    return make
+
+
+def test_unsure_override_of_the_model_is_not_accepted(env_model):
+    unsure = TP.model_copy(update={"confidence": 0.8, "agrees_with_model": False})
+    graph, cases, llm = env_model([FINISH, unsure, CONTAIN], pred="BenignPositive")
+    assert run_case(graph, cases, KEY) == "closed_no_action" and llm.calls == 2
+    v = json.loads(cases.get(CASE)["verdict_json"])
+    assert (v["grade"], v["llm_grade"], v["overrode_model"]) == ("BenignPositive", "TruePositive", False)
+
+
+def test_confident_disagreement_goes_to_a_human_instead_of_overruling(env_model):
+    sure = TP.model_copy(update={"confidence": 0.95, "agrees_with_model": False})
+    graph, cases, llm = env_model([FINISH, sure, CONTAIN], pred="BenignPositive")
+    assert run_case(graph, cases, KEY) == "escalated" and llm.calls == 2
+    case = cases.get(CASE)
+    assert case["reason"] == "disagrees_with_model"
+    v = json.loads(case["verdict_json"])
+    assert (v["grade"], v["llm_grade"], v["overrode_model"]) == ("BenignPositive", "TruePositive", False)
+
+
+def test_override_citing_only_the_model_is_not_accepted(env_model):
+    only_model = TP.model_copy(update={"confidence": 0.99, "cited_evidence": ["model:phase1"]})
+    graph, cases, _ = env_model([FINISH, only_model], pred="BenignPositive")
+    assert run_case(graph, cases, KEY) == "closed_no_action"
