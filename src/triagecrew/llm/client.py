@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import openai
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 # errors that mean "try the other provider"; anything else is a bug and propagates
 _RETRYABLE = (
@@ -106,6 +106,8 @@ class StructuredLLM:
                     last = e
                     if attempt < self.retries:
                         self.sleep(self.backoff[min(attempt, len(self.backoff) - 1)])
+                except ValidationError as e:  # the provider's output broke the schema
+                    raise SchemaError(f"{name}: {e.error_count()} validation error(s)") from e
                 except openai.APIStatusError as e:
                     if e.status_code in (402, 403):  # refused (no credits / access): other provider
                         last = e

@@ -27,7 +27,7 @@ class InvestigatorStep(BaseModel):
     entity_col: str | None = None
     entity_value: str | None = None
     technique_id: str | None = None
-    why: str = Field(default="", max_length=300)
+    why: str = Field(default="", max_length=1000)
 
 
 class Verdict(BaseModel):

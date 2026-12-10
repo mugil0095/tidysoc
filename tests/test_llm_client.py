@@ -178,3 +178,20 @@ def test_refusal_is_not_retried():
     primary = ScriptedChat([refused])
     llm = StructuredLLM(primary, ScriptedChat([Answer(grade="FP")]), rpm=6000, retries=2, sleep=lambda s: None)
     assert llm.structured("sys", "user", Answer, Budget()).grade == "FP" and primary.calls == 1
+
+
+def test_validation_error_from_the_provider_becomes_schema_error():
+    from pydantic import ValidationError
+
+    try:
+        Answer(grade=123)
+    except ValidationError as e:
+        err = e
+
+    class Raising(ScriptedChat):
+        def invoke(self, messages):
+            self.calls += 1
+            raise err
+
+    with pytest.raises(SchemaError):
+        _llm(Raising([])).structured("sys", "user", Answer, Budget())
