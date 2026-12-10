@@ -110,7 +110,8 @@ def render_phase2(results: Path = R2) -> str:
     lines = [
         f"Crew run on {e['cases_run']} of {e['cases_planned']} sampled crew-routed test incidents "
         f"(stratified by true grade; LLM: {e['llm']})"
-        + (f"; stopped early: {e['stopped_early']}" if e.get("stopped_early") else "") + ".",
+        + (f"; stopped early: {e['stopped_early']}" if e.get("stopped_early") else "") + "."
+        + (f" Sample: {e['sample']}." if e.get("sample") else ""),
         "",
         "| On the same incidents | Accuracy | Macro-F1 |",
         "|---|---|---|",

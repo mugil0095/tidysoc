@@ -110,6 +110,7 @@ def main() -> None:
 
     os.environ.setdefault("GEMINI_MODEL", "gemini-3.1-flash-lite")  # fast on the free tier (500 requests/day)
     base = build_llm_from_env()
+    base.retries, base.backoff = 4, (5.0, 15.0, 30.0, 60.0)  # free tier: ride out 503 overload spells
     if not a.allow_backup:  # results must come from one model, not a silent mix
         base.providers[1] = ("backup", None)
     llm = Counting(base)
