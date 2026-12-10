@@ -15,3 +15,4 @@ kaggle.json
 mlflow.db
 results/phase2/*.db
 data/crew/
+*.db-*

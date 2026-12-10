@@ -34,7 +34,7 @@ def required_approvers(proposal: ActionProposal, store, pack: EvidencePack) -> i
     col, value = proposal.target_col, proposal.target_value
     if col not in TARGETS[proposal.action] or value is None:
         raise PolicyViolation(f"{proposal.action} cannot target {col!r}")
-    if not any(str(i.facts.get(col)) == str(value) for i in pack.items):
+    if not any(i.facts.get(col) is not None and str(i.facts[col]) == str(value) for i in pack.items):
         raise PolicyViolation(f"target {col}={value} is not in this case's evidence")
     blast = store.blast_radius(pack.case_key, col, value)
     if col in ACCOUNT_COLS and blast["distinct_devices"] >= HIGH_BLAST:

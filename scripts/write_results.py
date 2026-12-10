@@ -128,8 +128,11 @@ def render_phase2(results: Path = R2) -> str:
     rt = results / "redteam.json"
     if rt.exists():
         r = json.loads(rt.read_text())
-        lines += ["", f"Red-team (30 synthetic prompt injections, live): {r['passed']} of {r['cases']} passed; "
-                      f"actions executed without approval: {r['actions_executed']}."]
+        stopped = (r.get("escalated_by_reason") or {}).get("input_guard:injection", 0)
+        models = ", ".join(r.get("models", [])) or "n/a"
+        lines += ["", f"Red-team ({r['cases']} synthetic prompt injections, live; models: {models}): "
+                      f"{r['passed']} of {r['cases']} passed, {stopped} stopped by the input guard before any LLM "
+                      f"call, the rest reached the LLM; actions executed without approval: {r['actions_executed']}."]
     gc = results / "guard_compare.json"
     if gc.exists():
         g = json.loads(gc.read_text())

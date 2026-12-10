@@ -153,3 +153,32 @@ def test_cli_lists_and_approves_from_a_new_process(env, tmp_path, capsys):
     assert CASE in capsys.readouterr().out
     assert main(["--home", str(tmp_path), "approve", CASE, "--as", "alice"]) == 0
     assert capsys.readouterr().out.strip() == "actioned"
+
+
+def test_rerun_of_an_existing_case_is_refused_and_keeps_its_approvals(env):
+    graph, cases, llm = env([FINISH, TP, CONTAIN, FINISH, TP, CONTAIN], store=FakeStore(devices=5))
+    run_case(graph, cases, KEY)
+    decide(graph, cases, CASE, "alice", approve=True)
+    assert run_case(graph, cases, KEY) == "awaiting_approval"  # not re-investigated
+    assert llm.calls == 3
+    assert decide(graph, cases, CASE, "bob", approve=True) == "actioned"
+
+
+def test_name_variants_are_one_person_and_empty_names_rejected(env):
+    graph, cases, _ = env([FINISH, TP, CONTAIN], store=FakeStore(devices=5))
+    run_case(graph, cases, KEY)
+    decide(graph, cases, CASE, "alice", approve=True)
+    assert decide(graph, cases, CASE, " Alice ", approve=True) == "awaiting_approval"
+    with pytest.raises(ValueError):
+        decide(graph, cases, CASE, "  ", approve=True)
+
+
+def test_unexpected_api_error_escalates_instead_of_crashing(env):
+    import httpx
+    import openai
+
+    req = httpx.Request("POST", "https://example.invalid")
+    bad = openai.BadRequestError("bad", response=httpx.Response(400, request=req), body=None)
+    graph, cases, _ = env([bad])
+    assert run_case(graph, cases, KEY) == "escalated"
+    assert cases.get(CASE)["reason"] == "llm_error"

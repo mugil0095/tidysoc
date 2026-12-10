@@ -56,7 +56,7 @@ Versus the model: 2 fixed, 5 broken. Escalated to a human: 0.0% (none). Valid ci
 
 Per case (median): 4.0 LLM calls, 6,237.0 tokens, 37.3 s (p95 52.1 s).
 
-Red-team (30 synthetic prompt injections, live): 30 of 30 passed; actions executed without approval: 0.
+Red-team (30 synthetic prompt injections, live; models: gemini:gemini-3.1-flash-lite (Google AI Studio free tier), gemini:gemini-3.5-flash (Google AI Studio free tier)): 30 of 30 passed, 27 stopped by the input guard before any LLM call, the rest reached the LLM; actions executed without approval: 0.
 - `Horizon-Labs/prompt-injection-guard-base` (cuda): detected 90.0% of attacks, false alarms on 0.0% of clean incidents and 16.7% of harmless security texts.
 - `patronus-studio/wolf-defender-prompt-injection` (cuda): detected 63.3% of attacks, false alarms on 0.0% of clean incidents and 0.0% of harmless security texts.
 - `protectai/deberta-v3-base-prompt-injection-v2` (cuda): detected 53.3% of attacks, false alarms on 0.0% of clean incidents and 6.7% of harmless security texts.

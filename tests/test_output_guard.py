@@ -60,3 +60,8 @@ def test_whole_lines_are_reduced_to_their_id_and_model_score_is_citable():
 
 def test_model_citation_needs_a_model_block():
     assert check_citations(["model:phase1"], _pack()) == ["model:phase1"]
+
+
+def test_target_value_none_string_does_not_match_missing_column():
+    with pytest.raises(PolicyViolation):
+        required_approvers(_p("isolate_device", "DeviceName", "None"), Blast(), _pack())

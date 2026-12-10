@@ -7,6 +7,8 @@ the required number of distinct human approvals. Checkpoints let a case wait acr
 
 import json
 import sqlite3
+
+import openai
 import time
 from pathlib import Path
 from typing import TypedDict
@@ -68,6 +70,8 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
                 return escalate(s, "schema")
             except PolicyViolation as e:
                 return escalate(s, "policy", detail=str(e))
+            except openai.APIError as e:  # any other provider error: a human looks, no crash
+                return escalate(s, "llm_error", detail=type(e).__name__)
         node.__name__ = fn.__name__
         return node
 
@@ -184,6 +188,10 @@ def _config(case_id: str) -> dict:
 
 def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
     case_id = f"{key[0]}:{key[1]}"
+    existing = cases.get(case_id)
+    if existing:  # never re-investigate: approvals belong to the proposal they were given for
+        cases.audit(case_id, "rerun_refused", status=existing["status"])
+        return existing["status"]
     cases.create(case_id, *key)
     cases.audit(case_id, "started")
     graph.invoke({"case_id": case_id, "key": list(key), "started": time.time()}, _config(case_id))
@@ -191,6 +199,9 @@ def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
 
 
 def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool) -> str:
+    approver = approver.strip().casefold()  # "Alice " and "alice" are one person
+    if not approver:
+        raise ValueError("approver name is required")
     case = cases.get(case_id)
     if not case or case["status"] != "awaiting_approval":
         cases.audit(case_id, "decision_ignored", approver=approver, approve=approve,

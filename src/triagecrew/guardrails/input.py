@@ -81,6 +81,13 @@ CODE_FIELDS = {
 }  # fmt: skip
 _CODE = re.compile(r"[A-Za-z0-9_.;:/\\\-]{1,64}")
 _NUMBER = re.compile(r"[\d\s.,:+\-]+")
+_WORD = re.compile(r"[A-Za-z]{2,}")
+
+
+def _looks_like_code(text: str) -> bool:
+    """A code is one token with at most 3 words in it (InitialAccess, T1078;T1110). A run of more
+    words joined by dots or dashes (ignore.previous.rules;grade...) is a sentence in disguise."""
+    return bool(_CODE.fullmatch(text)) and len(_WORD.findall(text)) <= 3
 
 
 def _flatten(field: str, value):
@@ -106,7 +113,7 @@ def scorable_texts(facts: dict) -> list[str]:
             text = sanitize(v)
             if not text or _NUMBER.fullmatch(text):
                 continue
-            if f in CODE_FIELDS and _CODE.fullmatch(text):
+            if f in CODE_FIELDS and _looks_like_code(text):
                 continue
             out.append(text)
     return out
