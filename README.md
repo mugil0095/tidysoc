@@ -45,7 +45,19 @@ EDA figures: [results/phase1/eda/](results/phase1/eda/) · notebook: [notebooks/
 
 ## Phase 2 results (agent crew)
 <!-- phase2:start -->
-Not run yet: the live evaluation needs the owner's Ollama Cloud key and go-ahead. Filled only from `results/phase2/*.json`.
+Crew run on 42 of 42 sampled crew-routed test incidents (stratified by true grade; LLM: gemini:gemini-3.1-flash-lite (Google AI Studio free tier) (cloud only)).
+
+| On the same incidents | Accuracy | Macro-F1 |
+|---|---|---|
+| Phase 1 model alone | 0.857 | 0.856 |
+| Agent crew | 0.786 | 0.781 |
+
+Versus the model: 2 fixed, 5 broken. Escalated to a human: 0.0% (none). Valid citations: 100.0%. Proposed action matched what analysts did on 0 of 0 incidents with a recorded action.
+
+Per case (median): 4.0 LLM calls, 6,237.0 tokens, 37.3 s (p95 52.1 s).
+- `Horizon-Labs/prompt-injection-guard-base` (cuda): detected 90.0% of attacks, false alarms on 0.0% of clean incidents.
+- `patronus-studio/wolf-defender-prompt-injection` (cuda): detected 63.3% of attacks, false alarms on 0.0% of clean incidents.
+- `protectai/deberta-v3-base-prompt-injection-v2` (cuda): detected 53.3% of attacks, false alarms on 0.0% of clean incidents.
 <!-- phase2:end -->
 
 ## Run it
