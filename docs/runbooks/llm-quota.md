@@ -1,0 +1,19 @@
+# Runbook: LLM quota or outage
+
+**Signal:** jobs pile up with status `deferred`, reason `llm_unavailable`; worker log shows `deferred`.
+
+**What the system already does:** a crew case whose LLM calls all fail is escalated with reason `llm_unavailable`,
+and its job is deferred for 10 minutes. When it runs again the case is re-investigated from the start (safe: no
+proposal existed, so nothing was approved). Fast-path incidents keep flowing, because they need no LLM.
+
+**Check**
+1. Which limit: Gemini free tier = 500 requests/day per Flash-Lite model, about 20/day for `gemini-3.5-flash`;
+   a 429 with `generate_content_free_tier_requests` means the daily quota, a 503 means Google is overloaded.
+2. `GET /cases?status=escalated` and look at `reason`.
+
+**Act**
+- Daily quota: wait for the reset (midnight Pacific), or set `GEMINI_MODEL` to another model of the same family
+  and restart the worker.
+- Overload (503): nothing; deferred jobs retry by themselves.
+- Long outage: make sure the local Ollama daemon is running with `qwen3:4b`; the crew falls back to it by
+  itself when Gemini fails (slower and weaker; `calls_by_provider` shows which one answered).

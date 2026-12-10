@@ -6,6 +6,7 @@ Compose and the VM). SQL is written once with `?` placeholders and translated fo
 
 import json
 import sqlite3
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -34,6 +35,7 @@ class CaseStore:
     def __init__(self, url: str | Path):
         self.url = str(url)
         self.pg = self.url.startswith(("postgresql://", "postgres://"))
+        self.lock = threading.RLock()  # one connection, many API threads: one statement (and its fetch) at a time
         if self.pg:
             import psycopg
             from psycopg.rows import dict_row
@@ -49,7 +51,7 @@ class CaseStore:
                 self.db.execute(stmt)
 
     # ---------- dialect ----------
-    def _x(self, sql: str, args: tuple = ()):
+    def _exec(self, sql: str, args: tuple):
         if self.pg:
             ignore = "INSERT OR IGNORE INTO" in sql
             sql = sql.replace("INSERT OR IGNORE INTO", "INSERT INTO").replace("?", "%s")
@@ -57,8 +59,14 @@ class CaseStore:
                 sql += " ON CONFLICT DO NOTHING"
         return self.db.execute(sql, args)
 
+    def _x(self, sql: str, args: tuple = ()) -> int:
+        """Runs one statement; returns the number of rows it changed."""
+        with self.lock:
+            return self._exec(sql, args).rowcount
+
     def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
-        return [dict(r) for r in self._x(sql, args).fetchall()]
+        with self.lock:
+            return [dict(r) for r in self._exec(sql, args).fetchall()]
 
     # ---------- cases ----------
     def create(self, case_id: str, org_id: str, incident_id: str) -> None:
@@ -73,9 +81,8 @@ class CaseStore:
 
     def claim(self, case_id: str, from_status: str, to_status: str) -> bool:
         """Atomic compare-and-set: True only for the one caller that moved the status."""
-        cur = self._x("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
-                      (to_status, time.time(), case_id, from_status))
-        return cur.rowcount == 1
+        return self._x("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
+                       (to_status, time.time(), case_id, from_status)) == 1
 
     def get(self, case_id: str) -> dict | None:
         rows = self._rows("SELECT * FROM cases WHERE case_id = ?", (case_id,))
@@ -96,8 +103,8 @@ class CaseStore:
 
     def add_approval(self, case_id: str, approver: str, decision: str) -> bool:
         """False when this person already decided on this case (one person never counts twice)."""
-        cur = self._x("INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?)", (case_id, approver, decision, time.time()))
-        return cur.rowcount == 1
+        return self._x("INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?)",
+                       (case_id, approver, decision, time.time())) == 1
 
     def approvals(self, case_id: str) -> list[dict]:
         return self._rows("SELECT * FROM approvals WHERE case_id = ? ORDER BY ts", (case_id,))
@@ -124,14 +131,15 @@ class CaseStore:
                 "ORDER BY created_at LIMIT 1")
         if self.pg:
             pick += " FOR UPDATE SKIP LOCKED"
-        else:
-            self.db.execute("BEGIN IMMEDIATE")  # SQLite: one writer at a time
-        try:
-            rows = self._rows(f"UPDATE jobs SET status = 'running', worker = ?, attempts = attempts + 1, "
-                              f"updated_at = ? WHERE job_id = ({pick}) RETURNING *", (worker, now, now))
-        finally:
+        with self.lock:
             if not self.pg:
-                self.db.execute("COMMIT")
+                self.db.execute("BEGIN IMMEDIATE")  # SQLite: one writer at a time across processes
+            try:
+                rows = self._rows(f"UPDATE jobs SET status = 'running', worker = ?, attempts = attempts + 1, "
+                                  f"updated_at = ? WHERE job_id = ({pick}) RETURNING *", (worker, now, now))
+            finally:
+                if not self.pg:
+                    self.db.execute("COMMIT")
         return rows[0] if rows else None
 
     def finish_job(self, job_id: str, status: str, reason: str | None = None) -> None:
@@ -157,6 +165,5 @@ class CaseStore:
         return self._rows(f"SELECT * FROM spot_checks{where} ORDER BY created_at")
 
     def record_spot_check(self, case_id: str, analyst: str, grade: str) -> bool:
-        cur = self._x("UPDATE spot_checks SET analyst = ?, grade = ?, decided_at = ? WHERE case_id = ? AND grade IS NULL",
-                      (analyst, grade, time.time(), case_id))
-        return cur.rowcount == 1
+        return self._x("UPDATE spot_checks SET analyst = ?, grade = ?, decided_at = ? WHERE case_id = ? "
+                       "AND grade IS NULL", (analyst, grade, time.time(), case_id)) == 1

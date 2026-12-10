@@ -47,3 +47,21 @@ def test_spot_checks_store_the_analyst_verdict(url):
     assert s.spot_checks() == []
     [done] = s.spot_checks(open_only=False)
     assert (done["analyst"], done["grade"]) == ("carol", "FalsePositive")
+
+
+def test_one_store_is_safe_across_threads(url):
+    from concurrent.futures import ThreadPoolExecutor
+
+    s = CaseStore(url)
+    for i in range(50):
+        s.create(f"1:{i}", "1", str(i))
+
+    def work(i):
+        for _ in range(40):
+            s.audit(f"1:{i % 50}", "read")
+            s.get(f"1:{i % 50}")
+            s.list_cases()
+            s.claim(f"1:{i % 50}", "investigating", "investigating")
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(work, range(64)))  # re-raises any error from a thread
+    assert len(s.audit_log("1:0")) == 80  # threads 0 and 50
