@@ -3,7 +3,7 @@
 from triagecrew.agents import prompts
 from triagecrew.agents.schemas import EvidencePack, InvestigatorStep
 from triagecrew.guardrails.input import render_evidence
-from triagecrew.llm.client import Budget
+from triagecrew.llm.client import Budget, SchemaError
 
 
 def _lookup(step: InvestigatorStep, pack: EvidencePack, store):
@@ -17,7 +17,11 @@ def _lookup(step: InvestigatorStep, pack: EvidencePack, store):
 def investigate(pack: EvidencePack, store, llm, budget: Budget, max_tools: int = 3) -> EvidencePack:
     pack = pack.model_copy(deep=True)
     for _ in range(max_tools):
-        step = llm.structured(prompts.INVESTIGATOR, render_evidence(pack) + "\n\nNext lookup?", InvestigatorStep, budget)
+        ask = render_evidence(pack) + "\n\nNext lookup?"
+        try:
+            step = llm.structured(prompts.INVESTIGATOR, ask, InvestigatorStep, budget)
+        except SchemaError:  # one retry, like the analyst and responder; a second failure escalates
+            step = llm.structured(prompts.INVESTIGATOR, ask, InvestigatorStep, budget)
         if step.action == "finish":
             break
         item = _lookup(step, pack, store)

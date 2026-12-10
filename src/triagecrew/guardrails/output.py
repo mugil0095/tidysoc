@@ -41,4 +41,6 @@ def required_approvers(proposal: ActionProposal, store, pack: EvidencePack) -> i
         return 2
     if col in DEVICE_COLS and blast["distinct_accounts"] >= HIGH_BLAST:
         return 2
+    if col in TARGETS["block_indicator"] and max(blast["distinct_accounts"], blast["distinct_devices"]) >= HIGH_BLAST:
+        return 2  # blocking an indicator seen across many accounts or devices is broad
     return 1

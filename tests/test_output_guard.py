@@ -65,3 +65,8 @@ def test_model_citation_needs_a_model_block():
 def test_target_value_none_string_does_not_match_missing_column():
     with pytest.raises(PolicyViolation):
         required_approvers(_p("isolate_device", "DeviceName", "None"), Blast(), _pack())
+
+
+def test_blocking_a_widely_seen_indicator_needs_two_approvers():
+    assert required_approvers(_p("block_indicator", "IpAddress", "I"), Blast(accounts=5), _pack()) == 2
+    assert required_approvers(_p("block_indicator", "IpAddress", "I"), Blast(accounts=1), _pack()) == 1

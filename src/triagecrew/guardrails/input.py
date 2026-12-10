@@ -122,7 +122,13 @@ def scorable_texts(facts: dict) -> list[str]:
 def guard_case(pack: EvidencePack, guard: PromptGuard) -> GuardResult:
     """One text per evidence item (so an injection split across fields is scored as a whole), built
     only from attacker-writable parts; items with nothing writable are not sent to the classifier."""
-    texts = [(i.evidence_id, " ".join(parts)) for i in pack.items if (parts := scorable_texts(i.facts))]
+    texts = []
+    for item in pack.items:
+        parts = scorable_texts(item.facts)
+        if parts:
+            texts.append((item.evidence_id, " ".join(parts)))
+            if len(parts) > 1:  # each field alone too: padding one field cannot push another past the window
+                texts += [(item.evidence_id, p) for p in parts]
     return guard.check(texts)
 
 

@@ -35,6 +35,12 @@ class CaseStore:
         cols = ", ".join(f"{k} = ?" for k in fields)
         self.db.execute(f"UPDATE cases SET {cols} WHERE case_id = ?", (*fields.values(), case_id))
 
+    def claim(self, case_id: str, from_status: str, to_status: str) -> bool:
+        """Atomic compare-and-set: True only for the one caller that moved the status."""
+        cur = self.db.execute("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
+                              (to_status, time.time(), case_id, from_status))
+        return cur.rowcount == 1
+
     def get(self, case_id: str) -> dict | None:
         row = self.db.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
         return dict(row) if row else None

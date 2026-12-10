@@ -215,13 +215,16 @@ def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool) 
     approver = approver.strip().casefold()  # "Alice " and "alice" are one person
     if not approver:
         raise ValueError("approver name is required")
-    case = cases.get(case_id)
-    if not case or case["status"] != "awaiting_approval":
+    if not cases.claim(case_id, "awaiting_approval", "deciding"):  # one decision at a time
+        case = cases.get(case_id)
         cases.audit(case_id, "decision_ignored", approver=approver, approve=approve,
                     status=case["status"] if case else None)
         return case["status"] if case else "unknown"
     cases.audit(case_id, "decision", approver=approver, approve=approve)
-    graph.invoke(Command(resume={"approver": approver, "approve": approve}), _config(case_id))
+    try:
+        graph.invoke(Command(resume={"approver": approver, "approve": approve}), _config(case_id))
+    finally:
+        cases.claim(case_id, "deciding", "awaiting_approval")  # still waiting (or the resume failed)
     return cases.get(case_id)["status"]
 
 

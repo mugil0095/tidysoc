@@ -64,3 +64,10 @@ def test_responder_only_for_true_positive():
     assert respond(_pack(), TP, FakeLLM([proposal]), Budget()) == proposal
     with pytest.raises(ValueError):
         respond(_pack(), BP, FakeLLM([proposal]), Budget())
+
+
+def test_investigator_retries_one_malformed_step():
+    from triagecrew.llm.client import SchemaError
+
+    pack = investigate(_pack(), FakeStore(), FakeLLM([SchemaError("bad"), InvestigatorStep(action="finish")]), Budget())
+    assert [i.evidence_id for i in pack.items] == ["ev:1:2:summary"]

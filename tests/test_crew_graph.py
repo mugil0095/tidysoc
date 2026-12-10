@@ -217,3 +217,19 @@ def test_override_citing_only_the_model_is_not_accepted(env_model):
     only_model = TP.model_copy(update={"confidence": 0.99, "cited_evidence": ["model:phase1"]})
     graph, cases, _ = env_model([FINISH, only_model], pred="BenignPositive")
     assert run_case(graph, cases, KEY) == "closed_no_action"
+
+
+def test_concurrent_decision_is_ignored_while_another_is_in_progress(env):
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    cases.update(CASE, status="deciding")  # another approver's decision is being applied right now
+    assert decide(graph, cases, CASE, "bob", approve=False) == "deciding"
+    cases.update(CASE, status="awaiting_approval")
+    assert decide(graph, cases, CASE, "alice", approve=True) == "actioned"
+
+
+def test_two_approver_case_returns_to_waiting_between_decisions(env):
+    graph, cases, _ = env([FINISH, TP, CONTAIN], store=FakeStore(devices=5))
+    run_case(graph, cases, KEY)
+    assert decide(graph, cases, CASE, "alice", approve=True) == "awaiting_approval"
+    assert cases.get(CASE)["status"] == "awaiting_approval"
