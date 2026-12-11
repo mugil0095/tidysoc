@@ -1,0 +1,27 @@
+artifact_path: file:///C:/Users/me/Downloads/Projects/triagecrew/mlartifacts/models/m-461c93f214de4b01ab3a7e4436952bfe/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.skops
+    predict_fn: predict
+    python_version: 3.12.0
+  sklearn:
+    code: null
+    pickled_model: model.skops
+    serialization_format: skops
+    sklearn_version: 1.9.1
+    skops_trusted_types:
+    - collections.OrderedDict
+    - lightgbm.basic.Booster
+    - lightgbm.sklearn.LGBMClassifier
+    - sklearn.calibration._CalibratedClassifier
+mlflow_version: 3.18.1
+model_id: m-461c93f214de4b01ab3a7e4436952bfe
+model_size_bytes: 16198126
+model_uuid: m-461c93f214de4b01ab3a7e4436952bfe
+prompts: null
+run_id: 8d30c510084f4a09b30f6083c60867fb
+utc_time_created: '2026-12-09 11:56:55.189520'

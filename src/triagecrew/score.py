@@ -57,9 +57,7 @@ class Scorer:
         )
 
 
-def load_scorer(results_dir: Path, run_id: str, tracking_uri: str = "sqlite:///mlflow.db") -> Scorer:
-    pre = Path(results_dir) / "preprocessing"
-    mlflow.set_tracking_uri(tracking_uri)
+def _scorer(pre: Path, load) -> Scorer:
     return Scorer(
         vocabs=json.loads((pre / "vocabs.json").read_text()),
         columns=json.loads((pre / "feature_columns.json").read_text()),
@@ -68,6 +66,17 @@ def load_scorer(results_dir: Path, run_id: str, tracking_uri: str = "sqlite:///m
             for p in sorted(pre.glob("encoder_*.json"))
         },
         threshold=json.loads((pre / "router_threshold.json").read_text())["threshold"],
-        model=mlflow.sklearn.load_model(f"runs:/{run_id}/lgbm"),
-        raw_model=mlflow.sklearn.load_model(f"runs:/{run_id}/lgbm_raw"),
+        model=load("lgbm"),
+        raw_model=load("lgbm_raw"),
     )
+
+
+def load_scorer(results_dir: Path, run_id: str, tracking_uri: str = "sqlite:///mlflow.db") -> Scorer:
+    mlflow.set_tracking_uri(tracking_uri)
+    return _scorer(Path(results_dir) / "preprocessing", lambda name: mlflow.sklearn.load_model(f"runs:/{run_id}/{name}"))
+
+
+def load_bundle(bundle: Path) -> Scorer:
+    """Portable model folder written by scripts/export_model.py: no MLflow database or absolute paths."""
+    bundle = Path(bundle)
+    return _scorer(bundle / "preprocessing", lambda name: mlflow.sklearn.load_model(str(bundle / name)))

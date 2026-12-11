@@ -1,0 +1,71 @@
+# docker compose up -d        (copy .env.example to .env first)
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: triagecrew
+      POSTGRES_USER: triagecrew
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U triagecrew -d triagecrew"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    image: ${TRIAGECREW_IMAGE:-triagecrew:local}
+    build: .
+    environment: &app_env
+      DATABASE_URL: postgresql://triagecrew:${POSTGRES_PASSWORD}@postgres:5432/triagecrew
+      TRIAGECREW_JWT_KEY: ${TRIAGECREW_JWT_KEY:?set TRIAGECREW_JWT_KEY in .env (32+ characters)}
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+
+  worker:
+    image: ${TRIAGECREW_IMAGE:-triagecrew:local}
+    build: .
+    command: ["python", "-m", "triagecrew.worker"]
+    environment:
+      <<: *app_env
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    volumes:
+      - ./data/processed:/app/data/processed:ro   # GUIDE evidence (not in the image or the repo)
+      - ./data/attack:/app/data/attack:ro
+      - hfcache:/home/app/.cache/huggingface
+    depends_on:
+      api: {condition: service_healthy}         # the api creates the tables first
+    healthcheck: {disable: true}
+    restart: unless-stopped
+    profiles: [worker]                         # needs the data folders; start with --profile worker
+
+  console:
+    image: ${TRIAGECREW_IMAGE:-triagecrew:local}
+    build: .
+    command: ["streamlit", "run", "src/triagecrew/console/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    environment:
+      TRIAGECREW_API: http://api:8000
+    depends_on: [api]
+    ports: ["127.0.0.1:8501:8501"]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8501/_stcore/health"]
+    restart: unless-stopped
+
+  backup:
+    image: postgres:17
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["sh", "/backup.sh"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  hfcache:
