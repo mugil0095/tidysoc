@@ -31,7 +31,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-guard = ["torch>=2.4", "transformers>=4.44"]  # the prompt-injection classifier (worker only)
+guard = ["torch>=2.4", "transformers>=4.44",
+         "filelock>=4.3", "setuptools>=84.1"]  # floors: the PyTorch CPU index ships older, vulnerable copies
 dev = ["locust>=2.32", "pytest>=8", "ruff>=0.7", "pre-commit>=4", "dvc>=3.55", "jupyter>=1.1", "nbconvert>=7", "matplotlib>=3.9"]
 
 [tool.setuptools.packages.find]
