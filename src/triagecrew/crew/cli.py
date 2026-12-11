@@ -29,16 +29,17 @@ def _store():
 def _model_info():
     import polars as pl
 
-    from triagecrew.score import load_scorer
+    from triagecrew.score import load_bundle, load_scorer
 
-    results = Path("results/phase1")
-    scorer = load_scorer(results, json.loads((results / "metrics.json").read_text())["mlflow_run_id"])
+    bundle, results = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")), Path("results/phase1")
+    scorer = load_bundle(bundle) if bundle.exists() else \
+        load_scorer(results, json.loads((results / "metrics.json").read_text())["mlflow_run_id"])
 
     def info(key):
         lf = pl.scan_parquet(PROCESSED / "evidence_live.parquet").filter(
             (pl.col("OrgId").cast(pl.String) == key[0]) & (pl.col("IncidentId").cast(pl.String) == key[1]))
         row = scorer.score(lf, shap_k=5).row(0, named=True)
-        return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features")} | {
+        return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features", "route")} | {
             "note": "Phase 1 LightGBM score; route: " + row["route"]}
     return info
 
@@ -60,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     a.home.mkdir(parents=True, exist_ok=True)
-    cases = CaseStore(a.home / "cases.db")
+    db = os.environ.get("DATABASE_URL")  # Postgres in Compose; SQLite files under --home otherwise
+    cases = CaseStore(db or a.home / "cases.db")
     if a.cmd == "list":
         for c in cases.list_cases(a.status):
             print(f"{c['case_id']:>16}  {c['status']:<18} {c['reason'] or ''}")
@@ -73,11 +75,11 @@ def main(argv: list[str] | None = None) -> int:
         from triagecrew.llm.client import build_llm_from_env
 
         guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
-        graph = build_crew(_store(), cases, build_llm_from_env(), guard, _model_info(), a.home / "checkpoints.db")
+        graph = build_crew(_store(), cases, build_llm_from_env(), guard, _model_info(), db or a.home / "checkpoints.db")
         print(run_case(graph, cases, (a.org, a.incident)))
         return 0
     # approve / reject resume at the approval step, which needs no LLM, guard or model
-    graph = build_crew(None, cases, None, None, None, a.home / "checkpoints.db")
+    graph = build_crew(None, cases, None, None, None, db or a.home / "checkpoints.db")
     print(decide(graph, cases, a.case_id, a.approver, approve=a.cmd == "approve"))
     return 0
 

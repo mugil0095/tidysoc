@@ -1,0 +1,71 @@
+{
+  "fast_path_worker": {
+    "incidents": 2000,
+    "routed": {
+      "fast_path": 1283,
+      "crew": 717
+    },
+    "seconds": 287.5,
+    "incidents_per_s": 7.0,
+    "per_incident_ms_p50": 139.5,
+    "per_incident_ms_p95": 153.0,
+    "spot_checks": 29
+  },
+  "api": {
+    "users": 20,
+    "seconds": 60,
+    "backend": "SQLite, 1 Uvicorn worker",
+    "all": {
+      "requests": 969,
+      "failures": 0,
+      "p50_ms": 6.0,
+      "p95_ms": 19.0,
+      "rps": 16.4
+    },
+    "endpoints": {
+      "/cases": {
+        "requests": 20,
+        "failures": 0,
+        "p50_ms": 110.0,
+        "p95_ms": 160.0,
+        "rps": 0.3
+      },
+      "/cases/{id}": {
+        "requests": 455,
+        "failures": 0,
+        "p50_ms": 6.0,
+        "p95_ms": 13.0,
+        "rps": 7.7
+      },
+      "/cases?status=": {
+        "requests": 303,
+        "failures": 0,
+        "p50_ms": 5.0,
+        "p95_ms": 10.0,
+        "rps": 5.1
+      },
+      "/cases?status=escalated": {
+        "requests": 20,
+        "failures": 0,
+        "p50_ms": 18.0,
+        "p95_ms": 30.0,
+        "rps": 0.3
+      },
+      "/healthz": {
+        "requests": 82,
+        "failures": 0,
+        "p50_ms": 4.0,
+        "p95_ms": 6.0,
+        "rps": 1.4
+      },
+      "/incidents": {
+        "requests": 89,
+        "failures": 0,
+        "p50_ms": 13.0,
+        "p95_ms": 18.0,
+        "rps": 1.5
+      }
+    }
+  },
+  "machine": "developer laptop (Windows 11, 14 GB RAM)"
+}

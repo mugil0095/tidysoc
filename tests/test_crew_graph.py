@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from tests.fakes import FakeGuardClient, FakeLLM
-from triagecrew.agents.schemas import ActionProposal, EvidenceItem, InvestigatorStep, Verdict
+from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
+from triagecrew.agents.schemas import ActionProposal, InvestigatorStep, Verdict
 from triagecrew.crew.graph import build_crew, decide, run_case
 from triagecrew.crew.store import CaseStore
 from triagecrew.guardrails.input import PromptGuard
@@ -13,45 +13,11 @@ KEY = ("1", "2")
 CASE = "1:2"
 
 
-class FakeStore:
-    def __init__(self, title="Sign-in from new device", devices=1):
-        self.title, self.devices = title, devices
-
-    def incident_items(self, key, max_rows=30):
-        return [EvidenceItem(evidence_id=f"ev:{key[0]}:{key[1]}:summary", source="incident_summary", facts={"alerts": 2}),
-                EvidenceItem(evidence_id=f"ev:{key[0]}:{key[1]}:7", source="incident",
-                             facts={"AccountUpn": "A", "AlertTitle": self.title})]
-
-    def entity_history(self, key, col, value):
-        return EvidenceItem(evidence_id=f"hist:{col}:{value}", source="entity_history", facts={"is_new_device": True})
-
-    def similar_incidents(self, key, k=3):
-        return EvidenceItem(evidence_id=f"sim:{key[0]}:{key[1]}", source="similar_incidents", facts={"incidents": []})
-
-    def attack_technique(self, tid):
-        return EvidenceItem(evidence_id=f"attck:{tid}", source="mitre_attack", facts={"found": False})
-
-    def blast_radius(self, key, col, value):
-        return {"distinct_devices": self.devices, "distinct_accounts": 1}
-
-
 FINISH = InvestigatorStep(action="finish")
 TP = Verdict(grade="TruePositive", confidence=0.9, cited_evidence=["ev:1:2:7"], agrees_with_model=True, summary="s")
 BP = TP.model_copy(update={"grade": "BenignPositive"})
 CONTAIN = ActionProposal(action="contain_account", target_col="AccountUpn", target_value="A", reason="r",
                          cited_evidence=["ev:1:2:7"])
-
-
-@pytest.fixture
-def env(tmp_path):
-    def make(script, store=None, guard_client=None):
-        llm = FakeLLM(script)
-        cases = CaseStore(tmp_path / "cases.db")
-        graph = build_crew(store or FakeStore(), cases, llm, PromptGuard(guard_client or FakeGuardClient()),
-                           model_info=lambda key: {"p_TP": 0.4},  # no model grade: tests crew mechanics only
-                           checkpoint_path=tmp_path / "checkpoints.db")
-        return graph, cases, llm
-    return make
 
 
 def _actions(cases):
@@ -129,7 +95,7 @@ def test_unknown_citation_escalates(env):
     assert cases.get(CASE)["reason"] == "citations"
 
 
-def test_approval_survives_a_restart(env, tmp_path):
+def test_approval_survives_a_restart(env):
     graph, cases, _ = env([FINISH, TP, CONTAIN])
     run_case(graph, cases, KEY)
     graph2, cases2, _ = env([])  # new process: fresh graph on the same checkpoint and case files
@@ -144,7 +110,9 @@ def test_every_case_is_audited(env):
     assert json.loads(cases.get(CASE)["verdict_json"])["grade"] == "BenignPositive"
 
 
-def test_cli_lists_and_approves_from_a_new_process(env, tmp_path, capsys):
+def test_cli_lists_and_approves_from_a_new_process(env, db, tmp_path, capsys, monkeypatch):
+    if str(db[0]).startswith("postgres"):
+        monkeypatch.setenv("DATABASE_URL", db[0])
     from triagecrew.crew.cli import main
 
     graph, cases, _ = env([FINISH, TP, CONTAIN])
@@ -185,12 +153,12 @@ def test_unexpected_api_error_escalates_instead_of_crashing(env):
 
 
 @pytest.fixture
-def env_model(tmp_path):
+def env_model(db):
     def make(script, pred):
-        llm, cases = FakeLLM(script), CaseStore(tmp_path / "cases.db")
+        llm, cases = FakeLLM(script), CaseStore(db[0])
         graph = build_crew(FakeStore(), cases, llm, PromptGuard(FakeGuardClient()),
                            model_info=lambda key: {"p_TP": 0.1, "pred": pred},
-                           checkpoint_path=tmp_path / "checkpoints.db")
+                           checkpoint_path=db[1])
         return graph, cases, llm
     return make
 

@@ -9,6 +9,7 @@ Multi-agent security alert triage. An ML model grades each incident (true positi
 ## Status
 - Phase 1 (data, model, router): done on a 25% training sample (an earlier 5% run is kept for comparison); full-data training run (Colab) not done yet.
 - Phase 2 (agent crew): done: built, live-evaluated, red-teamed and security-reviewed.
+- Phase 3 (product): API, worker, replayer, console and load test done locally; Docker Compose and the cloud deployment are next.
 - Phases 3-6 (product, deployment, MLOps loop, enterprise ops): not started.
 
 ## Phase 1 results
@@ -64,6 +65,13 @@ Red-team (30 synthetic prompt injections, live; models: gemini:gemini-3.5-flash-
 - `protectai/deberta-v3-base-prompt-injection-v2` (cuda): detected 53.3% of attacks, false alarms on 0.0% of clean incidents and 6.7% of harmless security texts.
 <!-- phase2:end -->
 
+## Phase 3 results (product, measured locally)
+<!-- phase3:start -->
+Worker on 2,000 replayed test incidents with the real Phase 1 scorer (developer laptop (Windows 11, 14 GB RAM)): 1,283 auto-closed, 717 routed to the crew (not run here, to save LLM quota); 7.0 incidents/s, 140 ms each (p95 153 ms); 29 sampled for analyst spot-checks.
+
+API under Locust (20 users, 60 s, SQLite, 1 Uvicorn worker): 969 requests, 0 failed, p50 6 ms, p95 19 ms.
+<!-- phase3:end -->
+
 ## Run it
 ```powershell
 py -3.12 -m venv .venv; .venv\Scripts\pip install -e .[dev]
@@ -73,4 +81,13 @@ py -3.12 -m venv .venv; .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\python -c "from pathlib import Path; from triagecrew.data.convert import sample_incidents as s; s(Path('data/processed/train.parquet'), Path('data/processed/train_sample25.parquet'), 0.25)"
 .venv\Scripts\python -m triagecrew.pipeline --train data/processed/train_sample25.parquet --test data/processed/test.parquet --out results/phase1
 .venv\Scripts\python scripts\write_results.py   # refreshes the results block above
+```
+
+Run the product locally (three terminals; `TRIAGECREW_JWT_KEY` = any secret of 32+ characters you choose):
+```powershell
+.venv\Scripts\uvicorn --factory triagecrew.api.app:from_env --port 8000
+.venv\Scripts\python -m triagecrew.worker
+.venv\Scripts\streamlit run src/triagecrew/console/app.py
+.venv\Scripts\python -m triagecrew.replay --limit 200 --speed 2       # feed incidents
+.venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver   # a console token
 ```

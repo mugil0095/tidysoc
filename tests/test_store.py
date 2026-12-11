@@ -1,0 +1,65 @@
+"""Queue and spot-check storage. Runs on SQLite; also on Postgres when TEST_DATABASE_URL is set."""
+
+import pytest
+
+from triagecrew.crew.store import CaseStore
+
+
+@pytest.fixture
+def url(db):
+    return db[0]
+
+
+def test_a_job_is_claimed_by_one_worker_only(url):
+    a, b = CaseStore(url), CaseStore(url)
+    job = a.enqueue(("1", "2"), source="replay")
+    first, second = a.claim_job("w1"), b.claim_job("w2")
+    assert first["job_id"] == job and first["worker"] == "w1"
+    assert second is None
+
+
+def test_deferred_job_comes_back_after_its_delay(url):
+    s = CaseStore(url)
+    s.enqueue(("1", "2"), source="replay")
+    job = s.claim_job("w1")
+    s.defer_job(job["job_id"], "llm_quota", delay_s=3600)
+    assert s.claim_job("w1") is None  # not before its time
+    s.defer_job(job["job_id"], "llm_quota", delay_s=0)
+    again = s.claim_job("w1")
+    assert again["job_id"] == job["job_id"] and again["attempts"] == 2
+
+
+def test_finished_job_is_not_claimed_and_duplicates_are_ignored(url):
+    s = CaseStore(url)
+    j = s.enqueue(("1", "2"), source="api")
+    assert s.enqueue(("1", "2"), source="api") == j  # same incident queued once
+    s.finish_job(s.claim_job("w")["job_id"], "done")
+    assert s.claim_job("w") is None
+
+
+def test_spot_checks_store_the_analyst_verdict(url):
+    s = CaseStore(url)
+    s.add_spot_check("1:2")
+    assert [c["case_id"] for c in s.spot_checks()] == ["1:2"]
+    s.record_spot_check("1:2", "carol", "FalsePositive")
+    assert s.spot_checks() == []
+    [done] = s.spot_checks(open_only=False)
+    assert (done["analyst"], done["grade"]) == ("carol", "FalsePositive")
+
+
+def test_one_store_is_safe_across_threads(url):
+    from concurrent.futures import ThreadPoolExecutor
+
+    s = CaseStore(url)
+    for i in range(50):
+        s.create(f"1:{i}", "1", str(i))
+
+    def work(i):
+        for _ in range(40):
+            s.audit(f"1:{i % 50}", "read")
+            s.get(f"1:{i % 50}")
+            s.list_cases()
+            s.claim(f"1:{i % 50}", "investigating", "investigating")
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(work, range(64)))  # re-raises any error from a thread
+    assert len(s.audit_log("1:0")) == 80  # threads 0 and 50

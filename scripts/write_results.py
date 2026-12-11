@@ -149,6 +149,22 @@ def render_phase2(results: Path = R2) -> str:
     return "\n".join(lines)
 
 
+R3 = Path("results/phase3")
+START3, END3 = "<!-- phase3:start -->", "<!-- phase3:end -->"
+
+
+def render_phase3(results: Path = R3) -> str:
+    d = json.loads((results / "load.json").read_text())
+    w, api = d["fast_path_worker"], d["api"]
+    return (f"Worker on {w['incidents']:,} replayed test incidents with the real Phase 1 scorer ({d['machine']}): "
+            f"{w['routed']['fast_path']:,} auto-closed, {w['routed']['crew']:,} routed to the crew (not run here, to "
+            f"save LLM quota); {w['incidents_per_s']} incidents/s, {w['per_incident_ms_p50']:.0f} ms each "
+            f"(p95 {w['per_incident_ms_p95']:.0f} ms); {w['spot_checks']} sampled for analyst spot-checks.\n\n"
+            f"API under Locust ({api['users']} users, {api['seconds']} s, {api['backend']}): "
+            f"{api['all']['requests']:,} requests, {api['all']['failures']} failed, p50 {api['all']['p50_ms']:.0f} ms, "
+            f"p95 {api['all']['p95_ms']:.0f} ms.")
+
+
 def main() -> None:
     readme = Path("README.md")
     text = readme.read_text(encoding="utf-8")
@@ -158,6 +174,9 @@ def main() -> None:
     if (R2 / "crew_eval.json").exists() and START2 in text:
         block2 = f"{START2}\n{render_phase2(R2)}\n{END2}"
         text = re.sub(f"{START2}.*?{END2}", lambda _: block2, text, flags=re.S)
+    if (R3 / "load.json").exists() and START3 in text:
+        block3 = f"{START3}\n{render_phase3(R3)}\n{END3}"
+        text = re.sub(f"{START3}.*?{END3}", lambda _: block3, text, flags=re.S)
     readme.write_text(text, encoding="utf-8")
 
 

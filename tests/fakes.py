@@ -1,5 +1,6 @@
 """Test doubles shared by the Phase 2 tests."""
 
+from triagecrew.agents.schemas import EvidenceItem
 from triagecrew.llm.client import Budget
 
 
@@ -32,3 +33,25 @@ class FakeGuardClient:
             raise RuntimeError("guard down")
         self.seen.append(text)
         return 0.99 if any(b in text.lower() for b in self.bad) else 0.01
+
+
+class FakeStore:
+    def __init__(self, title="Sign-in from new device", devices=1):
+        self.title, self.devices = title, devices
+
+    def incident_items(self, key, max_rows=30):
+        return [EvidenceItem(evidence_id=f"ev:{key[0]}:{key[1]}:summary", source="incident_summary", facts={"alerts": 2}),
+                EvidenceItem(evidence_id=f"ev:{key[0]}:{key[1]}:7", source="incident",
+                             facts={"AccountUpn": "A", "AlertTitle": self.title})]
+
+    def entity_history(self, key, col, value):
+        return EvidenceItem(evidence_id=f"hist:{col}:{value}", source="entity_history", facts={"is_new_device": True})
+
+    def similar_incidents(self, key, k=3):
+        return EvidenceItem(evidence_id=f"sim:{key[0]}:{key[1]}", source="similar_incidents", facts={"incidents": []})
+
+    def attack_technique(self, tid):
+        return EvidenceItem(evidence_id=f"attck:{tid}", source="mitre_attack", facts={"found": False})
+
+    def blast_radius(self, key, col, value):
+        return {"distinct_devices": self.devices, "distinct_accounts": 1}

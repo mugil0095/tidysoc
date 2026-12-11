@@ -22,10 +22,18 @@ dependencies = [
   "langchain-openai>=0.2",
   "langgraph>=0.4",
   "langgraph-checkpoint-sqlite>=2",
+  "langgraph-checkpoint-postgres>=2",
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "pyjwt>=2.9",
+  "psycopg[binary]>=3.2",
+  "streamlit>=1.40",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.7", "pre-commit>=4", "dvc>=3.55", "jupyter>=1.1", "nbconvert>=7", "matplotlib>=3.9"]
+guard = ["torch>=2.4", "transformers>=4.44",
+         "filelock>=4.3", "setuptools>=84.1"]  # floors: the PyTorch CPU index ships older, vulnerable copies
+dev = ["locust>=2.32", "pytest>=8", "ruff>=0.7", "pre-commit>=4", "dvc>=3.55", "jupyter>=1.1", "nbconvert>=7", "matplotlib>=3.9"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -35,5 +43,12 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B905"]  # long lines are the formatter's call; zip lengths are equal by construction
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "triagecrew.api.auth.require"]
