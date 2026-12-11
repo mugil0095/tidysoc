@@ -7,12 +7,11 @@ the required number of distinct human approvals. Checkpoints let a case wait acr
 
 import json
 import sqlite3
-
-import openai
 import time
 from pathlib import Path
 from typing import TypedDict
 
+import openai
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -48,7 +47,7 @@ class CaseState(TypedDict, total=False):
     budget_tokens: int
 
 
-def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_info, checkpoint_path: Path,
+def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_info, checkpoint_path: Path | str,
                max_tools: int = 3):
     def budget(s: CaseState) -> Budget:
         return Budget(clock=time.time, started=s["started"], calls=s.get("budget_calls", 0),
@@ -191,8 +190,20 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
     g.add_conditional_edges("approval", lambda s: "act" if s.get("status") == "approved" else "finish", ["act", "finish"])
     g.add_edge("act", "finish")
     g.add_edge("finish", END)
-    saver = SqliteSaver(sqlite3.connect(str(checkpoint_path), check_same_thread=False))
-    return g.compile(checkpointer=saver)
+    return g.compile(checkpointer=_checkpointer(str(checkpoint_path)))
+
+
+def _checkpointer(where: str):
+    """Paused cases live here, so an approval still works after a restart: Postgres URL or SQLite file."""
+    if where.startswith(("postgresql://", "postgres://")):
+        import psycopg
+        from langgraph.checkpoint.postgres import PostgresSaver
+        from psycopg.rows import dict_row
+
+        saver = PostgresSaver(psycopg.connect(where, autocommit=True, prepare_threshold=0, row_factory=dict_row))
+        saver.setup()
+        return saver
+    return SqliteSaver(sqlite3.connect(where, check_same_thread=False))
 
 
 def _config(case_id: str) -> dict:

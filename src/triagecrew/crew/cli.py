@@ -60,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     a.home.mkdir(parents=True, exist_ok=True)
-    cases = CaseStore(a.home / "cases.db")
+    db = os.environ.get("DATABASE_URL")  # Postgres in Compose; SQLite files under --home otherwise
+    cases = CaseStore(db or a.home / "cases.db")
     if a.cmd == "list":
         for c in cases.list_cases(a.status):
             print(f"{c['case_id']:>16}  {c['status']:<18} {c['reason'] or ''}")
@@ -73,11 +74,11 @@ def main(argv: list[str] | None = None) -> int:
         from triagecrew.llm.client import build_llm_from_env
 
         guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
-        graph = build_crew(_store(), cases, build_llm_from_env(), guard, _model_info(), a.home / "checkpoints.db")
+        graph = build_crew(_store(), cases, build_llm_from_env(), guard, _model_info(), db or a.home / "checkpoints.db")
         print(run_case(graph, cases, (a.org, a.incident)))
         return 0
     # approve / reject resume at the approval step, which needs no LLM, guard or model
-    graph = build_crew(None, cases, None, None, None, a.home / "checkpoints.db")
+    graph = build_crew(None, cases, None, None, None, db or a.home / "checkpoints.db")
     print(decide(graph, cases, a.case_id, a.approver, approve=a.cmd == "approve"))
     return 0
 

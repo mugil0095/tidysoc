@@ -1,15 +1,13 @@
 """Queue and spot-check storage. Runs on SQLite; also on Postgres when TEST_DATABASE_URL is set."""
 
-import os
-
 import pytest
 
 from triagecrew.crew.store import CaseStore
 
 
 @pytest.fixture
-def url(tmp_path):
-    return os.environ.get("TEST_DATABASE_URL") or str(tmp_path / "cases.db")
+def url(db):
+    return db[0]
 
 
 def test_a_job_is_claimed_by_one_worker_only(url):

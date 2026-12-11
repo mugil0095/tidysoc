@@ -3,7 +3,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.test_crew_graph import CASE, CONTAIN, FINISH, KEY, TP, FakeStore, env  # noqa: F401 (env is a fixture)
+from tests.fakes import FakeStore
+from tests.test_crew_graph import CASE, CONTAIN, FINISH, KEY, TP
 from triagecrew.api.app import create_app
 from triagecrew.api.auth import issue_token
 from triagecrew.crew.graph import run_case

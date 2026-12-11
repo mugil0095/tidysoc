@@ -75,7 +75,7 @@ def main() -> None:
     cases = CaseStore(os.environ.get("DATABASE_URL") or home / "cases.db")
     guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
     info = _model_info()
-    crew = build_crew(_store(), cases, build_llm_from_env(), guard, info, home / "checkpoints.db")
+    crew = build_crew(_store(), cases, build_llm_from_env(), guard, info, os.environ.get("DATABASE_URL") or home / "checkpoints.db")
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())

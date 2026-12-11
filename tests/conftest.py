@@ -1,3 +1,5 @@
+import os
+
 import polars as pl
 import pytest
 
@@ -13,3 +15,40 @@ def _evidence(rows: list[dict]) -> pl.DataFrame:
 @pytest.fixture
 def make_evidence():
     return _evidence
+
+
+TABLES = ("cases", "audit", "approvals", "actions", "jobs", "spot_checks",
+          "checkpoints", "checkpoint_writes", "checkpoint_blobs", "checkpoint_migrations")
+
+
+@pytest.fixture
+def db(tmp_path):
+    """(case store, checkpoints): Postgres when TEST_DATABASE_URL is set (CI), else SQLite files."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        return str(tmp_path / "cases.db"), tmp_path / "checkpoints.db"
+    import psycopg
+
+    with psycopg.connect(url, autocommit=True) as conn:
+        for table in TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+    return url, url
+
+
+@pytest.fixture
+def env(db):
+    """make(script, store=None, guard_client=None) -> (crew graph, case store, fake LLM); each call is a
+    fresh process on the same database, so calling it twice simulates a restart."""
+    from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
+    from triagecrew.crew.graph import build_crew
+    from triagecrew.crew.store import CaseStore
+    from triagecrew.guardrails.input import PromptGuard
+
+    def make(script, store=None, guard_client=None):
+        llm = FakeLLM(script)
+        cases = CaseStore(db[0])
+        graph = build_crew(store or FakeStore(), cases, llm, PromptGuard(guard_client or FakeGuardClient()),
+                           model_info=lambda key: {"p_TP": 0.4},  # no model grade: tests crew mechanics only
+                           checkpoint_path=db[1])
+        return graph, cases, llm
+    return make

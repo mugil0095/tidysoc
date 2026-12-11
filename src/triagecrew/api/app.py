@@ -112,5 +112,5 @@ def from_env() -> FastAPI:
     home.mkdir(parents=True, exist_ok=True)
     cases = CaseStore(os.environ.get("DATABASE_URL") or home / "cases.db")
     # decisions resume at the approval step, which needs no LLM, guard, evidence or model
-    graph = build_crew(None, cases, None, None, None, home / "checkpoints.db")
+    graph = build_crew(None, cases, None, None, None, os.environ.get("DATABASE_URL") or home / "checkpoints.db")
     return create_app(cases, graph)

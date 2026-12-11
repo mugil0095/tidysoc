@@ -1,7 +1,7 @@
 """Data contract for GUIDE evidence: a Pandera schema for in-memory batches and a lazy check
 that runs on full files before any feature is built."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandera.polars as pa
 import polars as pl
@@ -31,7 +31,7 @@ def check_evidence(evidence: pl.LazyFrame, now: datetime | None = None) -> dict:
         raise ValueError(f"missing columns: {missing}")
     raw = pl.col("Timestamp").cast(pl.String)
     ts = raw.str.to_datetime(TS_FORMAT, strict=False, time_zone="UTC")
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     stats = evidence.select(
         rows=pl.len(),
         null_keys=(pl.col("OrgId").is_null() | pl.col("IncidentId").is_null()).sum(),
