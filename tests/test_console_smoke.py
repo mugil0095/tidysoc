@@ -13,7 +13,7 @@ DETAIL = CASE | {"verdict": {"grade": "TruePositive", "confidence": 0.9, "summar
 
 
 def test_asks_for_a_token_first():
-    at = AppTest.from_file(APP).run()
+    at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception and "token" in at.info[0].value
 
 
@@ -25,7 +25,7 @@ def test_shows_case_and_sends_the_token(monkeypatch):
         body = [CASE] if url.endswith("/cases") else DETAIL
         return httpx.Response(200, json=body, request=httpx.Request(method, url))
     monkeypatch.setattr(httpx, "request", fake)
-    at = AppTest.from_file(APP)
+    at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["token"] = "tok"
     at.run()
     assert not at.exception
