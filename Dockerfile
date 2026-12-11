@@ -1,7 +1,8 @@
 # One image for api, worker and console (the command picks the role).
 FROM python:3.12-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 curl \
+# upgrade: the slim base lags Debian security fixes (glibc, OpenSSL, zstd)
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends libgomp1 curl \
     && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     MLFLOW_DISABLE_TELEMETRY=true HF_HOME=/home/app/.cache/huggingface \
