@@ -54,34 +54,28 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: Check server files (Caddyfile, Compose with all profiles, VM script)
+      - name: Check server files (Caddyfile, Compose with all profiles, VM script, Space entry)
         run: |
           docker run --rm -e DOMAIN=example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          POSTGRES_PASSWORD=x TRIAGECREW_JWT_KEY=x docker compose --profile public --profile worker config -q
+          POSTGRES_PASSWORD=x TRIAGECREW_JWT_KEY=x docker compose --profile public config -q
           sh -n deploy/setup_vm.sh
-      - name: Space mode (one container runs API + console; SQLite)
-        run: |
-          docker run -d --name space -p 7860:7860 -e TRIAGECREW_JWT_KEY="$(openssl rand -hex 32)" triagecrew:local
-          for i in $(seq 60); do curl -fs localhost:7860/_stcore/health && break; sleep 2; done
-          curl -fs localhost:7860/_stcore/health
-          docker exec space curl -fs localhost:8000/healthz
-          docker rm -f space
-      - name: Compose smoke test (Postgres, API, console, backup; restart keeps data)
+          python3 -m py_compile deploy/space_app.py scripts/push_space.py
+      - name: Compose smoke test (Postgres + app + backup; login enforced; restart keeps data)
         run: |
           printf 'POSTGRES_PASSWORD=%s\nTRIAGECREW_JWT_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
-          docker compose up -d --no-build postgres api console backup
-          for i in $(seq 60); do curl -fs localhost:8000/healthz && break; sleep 2; done
-          TOKEN=$(docker compose exec -T api python -m triagecrew.api.token_cli --sub ci --role admin)
+          docker compose up -d --no-build postgres app backup
+          for i in $(seq 90); do curl -fs localhost:7860/api/healthz && break; sleep 2; done
+          TOKEN=$(docker compose exec -T app python -m triagecrew.api.token_cli --sub ci --role admin)
           H="Authorization: Bearer $TOKEN"
-          JOB=$(curl -fs -H "$H" -H 'Content-Type: application/json' -d '{"org_id":"1","incident_id":"2"}' localhost:8000/incidents)
-          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/cases)" = 401
-          curl -fs -H "$H" localhost:8000/cases
-          docker compose restart api
-          for i in $(seq 60); do curl -fs localhost:8000/healthz && break; sleep 2; done
-          AGAIN=$(curl -fs -H "$H" -H 'Content-Type: application/json' -d '{"org_id":"1","incident_id":"2"}' localhost:8000/incidents)
+          JOB=$(curl -fs -H "$H" -H 'Content-Type: application/json' -d '{"org_id":"1","incident_id":"2"}' localhost:7860/api/incidents)
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:7860/api/cases)" = 401
+          curl -fs -H "$H" localhost:7860/api/cases
+          curl -fs localhost:7860/ | grep -qi "<html"
+          docker compose restart app
+          for i in $(seq 90); do curl -fs localhost:7860/api/healthz && break; sleep 2; done
+          AGAIN=$(curl -fs -H "$H" -H 'Content-Type: application/json' -d '{"org_id":"1","incident_id":"2"}' localhost:7860/api/incidents)
           test "$JOB" = "$AGAIN"   # same job id after a restart: the queue lives in Postgres
-          for i in $(seq 30); do curl -fs localhost:8501/_stcore/health && break; sleep 2; done
           ls backups/triagecrew-*.sql.gz
       - name: Logs on failure
         if: failure()

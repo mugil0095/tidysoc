@@ -12,10 +12,5 @@
 	request_body {
 		max_size 64KB
 	}
-	handle_path /api/* {
-		reverse_proxy api:8000
-	}
-	handle {
-		reverse_proxy console:8501
-	}
+	reverse_proxy app:7860   # API at /api, console at /
 }

@@ -5,6 +5,7 @@
 3. PromptGuard: an injection classifier scores every evidence item; errors fail closed.
 """
 
+import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -148,7 +149,8 @@ class LocalClassifier:
         from transformers import pipeline
 
         self.model_id = model_id
-        self.device = 0 if torch.cuda.is_available() else -1
+        # GUARD_DEVICE=cpu: ZeroGPU reports CUDA outside its GPU functions, where it cannot run
+        self.device = 0 if torch.cuda.is_available() and os.environ.get("GUARD_DEVICE") != "cpu" else -1
         self.pipe = pipeline("text-classification", model=model_id, device=self.device, top_k=None)
 
     def score(self, text: str) -> float:

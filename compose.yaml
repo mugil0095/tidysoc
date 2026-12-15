@@ -1,4 +1,5 @@
 # docker compose up -d        (copy .env.example to .env first)
+# app = API at /api + console at / + worker thread (when ./data/processed holds the GUIDE evidence), one port.
 services:
   postgres:
     image: postgres:17
@@ -13,47 +14,35 @@ services:
       retries: 20
     restart: unless-stopped
 
-  api:
+  app:
     image: ${TRIAGECREW_IMAGE:-triagecrew:local}
     build: .
-    environment: &app_env
-      ROLE: api
+    environment:
       DATABASE_URL: postgresql://triagecrew:${POSTGRES_PASSWORD}@postgres:5432/triagecrew
       TRIAGECREW_JWT_KEY: ${TRIAGECREW_JWT_KEY:?set TRIAGECREW_JWT_KEY in .env (32+ characters)}
-    depends_on:
-      postgres: {condition: service_healthy}
-    ports: ["127.0.0.1:8000:8000"]
-    restart: unless-stopped
-
-  worker:
-    image: ${TRIAGECREW_IMAGE:-triagecrew:local}
-    build: .
-    command: ["python", "-m", "triagecrew.worker"]
-    environment:
-      <<: *app_env
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      REPLAY_LIMIT: ${REPLAY_LIMIT:-}
     volumes:
-      - ./data/processed:/app/data/processed:ro   # GUIDE evidence (not in the image or the repo)
+      - ./data/processed:/app/data/processed:ro   # GUIDE evidence (not in the image or the repo); optional
       - ./data/attack:/app/data/attack:ro
       - hfcache:/home/app/.cache/huggingface
     depends_on:
-      api: {condition: service_healthy}         # the api creates the tables first
-    healthcheck: {disable: true}
+      postgres: {condition: service_healthy}
+    ports: ["127.0.0.1:7860:7860"]
     restart: unless-stopped
-    profiles: [worker]                         # needs the data folders; start with --profile worker
 
-  console:
-    image: ${TRIAGECREW_IMAGE:-triagecrew:local}
-    build: .
-    command: ["streamlit", "run", "src/triagecrew/console/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+  caddy:
+    image: caddy:2
     environment:
-      TRIAGECREW_API: http://api:8000
-    depends_on: [api]
-    ports: ["127.0.0.1:8501:8501"]
-    healthcheck:
-      test: ["CMD", "curl", "-fs", "http://localhost:8501/_stcore/health"]
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [app]
     restart: unless-stopped
+    profiles: [public]                         # only on a server with a public IP
 
   backup:
     image: postgres:17
@@ -66,18 +55,6 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
     restart: unless-stopped
-
-  caddy:
-    image: caddy:2
-    environment:
-      DOMAIN: ${DOMAIN:-localhost}
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddydata:/data
-    depends_on: [api, console]
-    restart: unless-stopped
-    profiles: [public]                         # only on the server
 
 volumes:
   pgdata:

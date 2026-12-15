@@ -62,7 +62,8 @@ def run(cases: CaseStore, model_info, crew, stop: threading.Event, poll_s: float
         print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model_info, crew, rng), flush=True)
 
 
-def main() -> None:
+def build_worker() -> tuple:
+    """(case store, model scorer, crew graph) from the environment, ready for run()."""
     from pathlib import Path
 
     from triagecrew.crew.cli import _model_info, _store
@@ -72,14 +73,18 @@ def main() -> None:
 
     home = Path(os.environ.get("TRIAGECREW_HOME", "data/crew"))
     home.mkdir(parents=True, exist_ok=True)
-    cases = CaseStore(os.environ.get("DATABASE_URL") or home / "cases.db")
+    db = os.environ.get("DATABASE_URL")
+    cases = CaseStore(db or home / "cases.db")
     guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
     info = _model_info()
-    crew = build_crew(_store(), cases, build_llm_from_env(), guard, info, os.environ.get("DATABASE_URL") or home / "checkpoints.db")
+    return cases, info, build_crew(_store(), cases, build_llm_from_env(), guard, info, db or home / "checkpoints.db")
+
+
+def main() -> None:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    run(cases, info, crew, stop)
+    run(*build_worker(), stop)
 
 
 if __name__ == "__main__":

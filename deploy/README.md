@@ -1,35 +1,38 @@
-# Deploy (free, no credit card): Hugging Face Space + Neon Postgres
+# Deploy (free, no credit card): Hugging Face Gradio Space on ZeroGPU + Neon Postgres
 
-One Docker container on a Hugging Face Space runs the console (public HTTPS), the API and the worker.
-Cases, approvals and paused investigations live in Neon Postgres, so they survive Space restarts.
-GitHub Actions publishes `main` to the Space after CI passes.
+One process on a Hugging Face Space serves the console at `/` and the API at `/api`, and runs the worker as a
+background thread (`src/triagecrew/serve.py`, started by `deploy/space_app.py`, published as `app.py`).
+Hugging Face's free tier runs only Gradio apps on ZeroGPU hardware (Docker and CPU-basic Spaces are paid);
+the crew itself runs on the CPU. Cases, approvals and paused investigations live in Neon Postgres, so they
+survive Space restarts. GitHub Actions publishes `main` to the Space after CI passes.
 
 ## 1. Accounts (you, once; no card needed)
-- **Hugging Face**: huggingface.co. Settings, Access Tokens: make a **write** token (for GitHub and the data upload)
-  and a **read** token (for the Space to download the data).
-- **Neon**: neon.tech, new project, region **AWS US East** (close to Hugging Face). Copy the **direct** connection
-  string (not the pooled one), it looks like `postgresql://user:pass@ep-....neon.tech/neondb?sslmode=require`.
+- **Hugging Face**: Settings, Access Tokens: a **write** token (GitHub publishing + the data upload) and a **read**
+  token (the Space downloads the data). Free ZeroGPU hosting needs a verified email and an account over 30 days old.
+- **Neon**: neon.tech, new project, region **AWS US East**. Copy the **direct** connection string (pooling off):
+  `postgresql://user:pass@ep-....neon.tech/neondb?sslmode=require`.
 
-## 2. Data for the worker (you, once, from this PC)
+## 2. Data for the worker (you, once, from this PC, in PowerShell)
 ```powershell
-$env:HF_TOKEN = "<write token>"
+$env:HF_TOKEN = Read-Host "Paste the WRITE token"; $env:PYTHONNOUSERSITE = 1
 .venv\Scripts\python scripts\upload_data.py <hf-name>/triagecrew-evidence
 Remove-Item Env:HF_TOKEN
 ```
 Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 
 ## 3. The Space (you, once)
-1. huggingface.co/new-space: name `triagecrew`, SDK **Docker**, hardware **CPU basic (free)**, **public**.
-2. Space settings, Variables and secrets:
-   - Secrets: `DATABASE_URL` = the Neon string, `TRIAGECREW_JWT_KEY` = output of
-     `.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"` (keep a copy: you need it to make
-     login tokens), `GEMINI_API_KEY` = your Gemini key, `HF_TOKEN` = the **read** token.
-   - Variables: `HF_DATA_REPO` = `<hf-name>/triagecrew-evidence`; optional `REPLAY_LIMIT` = `200` to feed 200 test
-     incidents slowly (one every 20 s; crew cases use the Gemini free quota).
-3. GitHub repo, Settings, Secrets and variables, Actions: secret `HF_TOKEN` = the **write** token; variable
-   `HF_SPACE` = `<hf-name>/triagecrew`.
+1. huggingface.co/new-space, Manual setup: name `triagecrew`, SDK **Gradio**, template **Blank**, hardware
+   **ZeroGPU (Free)**, visibility **Public**. Create.
+2. Space, Settings, Variables and secrets:
+   - Secrets: `DATABASE_URL` = the Neon string; `TRIAGECREW_JWT_KEY` = output of
+     `.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"` (keep a copy for login tokens);
+     `GEMINI_API_KEY` = your Gemini key; `HF_TOKEN` = the **read** token.
+   - Variables: `HF_DATA_REPO` = `<hf-name>/triagecrew-evidence`; optional `REPLAY_LIMIT` = `200` (feeds 200 test
+     incidents, one every 20 s; crew cases use the Gemini free quota).
+3. GitHub repo, Settings, Secrets and variables, Actions: secret `HF_TOKEN` = the **write** token
+   (`gh secret set HF_TOKEN -R <owner>/triagecrew` prompts for it); variable `HF_SPACE` = `<hf-name>/triagecrew`.
 4. GitHub, Actions, deploy, Run workflow (main). The first build takes 10-20 minutes.
-   The app is then at `https://<hf-name>-triagecrew.hf.space`.
+   The app is then at `https://<hf-name>-triagecrew.hf.space` (API at `/api/healthz`).
 
 ## 4. Use it
 - Login tokens (on this PC, with the same key as the Space secret):
@@ -43,6 +46,6 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 - Roll back: Actions, deploy, Run workflow with an older commit.
 
 ## Alternative: your own Linux VM
-`compose.yaml` with `--profile public` adds Caddy (HTTPS on 80/443) in front of the same services.
-`deploy/setup_vm.sh <hostname>` prepares a fresh Ubuntu VM (Docker, firewall, `.env` with random secrets); then copy
-the repo to `/opt/triagecrew` and run `docker compose --profile public --profile worker up -d --build`.
+`compose.yaml` runs the same app with its own Postgres and nightly backups; `--profile public` adds Caddy (HTTPS on
+80/443). `deploy/setup_vm.sh <hostname>` prepares a fresh Ubuntu VM (Docker, firewall, `.env` with random secrets);
+then copy the repo to `/opt/triagecrew` and run `docker compose --profile public up -d --build`.

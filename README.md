@@ -83,11 +83,11 @@ py -3.12 -m venv .venv; .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\python scripts\write_results.py   # refreshes the results block above
 ```
 
-Run the product locally (three terminals; `TRIAGECREW_JWT_KEY` = any secret of 32+ characters you choose):
+Run the product locally (`TRIAGECREW_JWT_KEY` = any secret of 32+ characters you choose): one process serves the
+console at http://localhost:7860 and the API at /api, and runs the worker when the GUIDE evidence is present.
 ```powershell
-.venv\Scripts\uvicorn --factory triagecrew.api.app:from_env --port 8000
-.venv\Scripts\python -m triagecrew.worker
-.venv\Scripts\streamlit run src/triagecrew/console/app.py
+.venv\Scripts\python -m triagecrew.serve
 .venv\Scripts\python -m triagecrew.replay --limit 200 --speed 2       # feed incidents
 .venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver   # a console token
 ```
+Deployment (free Hugging Face Space + Neon Postgres, or your own VM): `deploy/README.md`.
