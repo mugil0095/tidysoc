@@ -1,0 +1,14 @@
+# Hourly outside check of the public API; scripts/uptime_report.py turns the run history into a number.
+name: uptime
+on:
+  schedule: [{cron: "17 * * * *"}]
+  workflow_dispatch:
+permissions: {contents: read}
+
+jobs:
+  check:
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - env: {DOMAIN: "${{ vars.DOMAIN }}"}
+        run: curl -fsS --max-time 20 -o /dev/null -w "%{http_code} in %{time_total}s\n" "https://$DOMAIN/api/healthz"

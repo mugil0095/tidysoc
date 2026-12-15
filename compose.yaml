@@ -66,6 +66,19 @@ services:
       postgres: {condition: service_healthy}
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [api, console]
+    restart: unless-stopped
+    profiles: [public]                         # only on the server
+
 volumes:
   pgdata:
   hfcache:
+  caddydata:

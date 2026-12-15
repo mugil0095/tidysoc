@@ -1,0 +1,21 @@
+# Public entry point: HTTPS (automatic Let's Encrypt certificate) for the console and the API.
+# DOMAIN comes from .env, e.g. 140-238-1-2.sslip.io (free hostname that points at the VM's IP).
+{$DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+	request_body {
+		max_size 64KB
+	}
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy console:8501
+	}
+}
