@@ -93,3 +93,15 @@ def test_decisions_are_rate_limited_per_person(api):
     codes = [client.post(f"/cases/{CASE}/decision", json={"approve": False}, headers=tok("alice", "approver")).status_code
              for _ in range(3)]
     assert codes[-1] == 429
+
+
+def test_health_shows_worker_stage_and_status_needs_login(env, monkeypatch):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    cases.enqueue(("1", "2"), "replay")
+    worker = {"stage": "failed", "error": "RuntimeError: boom"}
+    client = TestClient(create_app(cases, graph, worker=worker))
+    assert client.get("/healthz").json() == {"ok": True, "worker": "failed"}  # no error text in public
+    assert client.get("/status").status_code == 401
+    st = client.get("/status", headers=tok("v", "viewer")).json()
+    assert st["worker"] == worker and st["jobs"] == {"queued": 1} and st["cases"] == {}

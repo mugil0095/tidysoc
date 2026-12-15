@@ -47,6 +47,18 @@ def checked(case_id: str) -> str:
     return case_id
 
 
+def system_status(token: str) -> str:
+    try:
+        st = call(token, "GET", "/status")
+    except ApiError as e:
+        return str(e)
+    w = st.get("worker") or {"stage": "not run here", "error": None}
+    parts = [f"**Worker:** {w['stage']}" + (f" ({w['error']})" if w.get("error") else ""),
+             "**Jobs:** " + (", ".join(f"{k} {v}" for k, v in sorted(st["jobs"].items())) or "none"),
+             "**Cases:** " + (", ".join(f"{k} {v}" for k, v in sorted(st["cases"].items())) or "none")]
+    return " · ".join(parts)
+
+
 def list_cases(token: str, status: str):
     try:
         rows = call(token, "GET", "/cases", params={} if status == "all" else {"status": status})
@@ -126,6 +138,7 @@ def build() -> gr.Blocks:
                 refresh = gr.Button("Refresh")
             table = gr.Dataframe(headers=COLUMNS, interactive=False)
             listed = gr.Markdown()
+            system = gr.Markdown()
             case_id = gr.Textbox(label="Case (click a row, or type org:incident)")
             open_case = gr.Button("Open case")
             detail = gr.Markdown()
@@ -134,6 +147,7 @@ def build() -> gr.Blocks:
                 reject = gr.Button("Reject", variant="stop")
             outcome = gr.Markdown()
             refresh.click(list_cases, [token, status], [table, listed])
+            refresh.click(system_status, [token], system)
             table.select(_row_id, None, case_id)
             open_case.click(case_detail, [token, case_id], detail)
             approve.click(lambda t, c: decide(t, c, True), [token, case_id], outcome)

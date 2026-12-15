@@ -55,3 +55,13 @@ def test_no_call_without_token_or_with_a_malformed_case_id(api):
 
 def test_ui_builds():
     assert console.build() is not None
+
+
+def test_system_status_line(monkeypatch):
+    def fake(method, url, headers, **kw):
+        body = {"worker": {"stage": "running", "error": None}, "jobs": {"queued": 3, "done": 5},
+                "cases": {"auto_closed": 4, "awaiting_approval": 1}}
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+    monkeypatch.setattr(httpx, "request", fake)
+    line = console.system_status("tok")
+    assert "running" in line and "queued 3" in line and "auto_closed 4" in line

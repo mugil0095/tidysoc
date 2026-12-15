@@ -5,7 +5,7 @@
 
 import os
 import time
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Literal
 
@@ -38,7 +38,8 @@ class SpotCheck(BaseModel):
     grade: Literal["TruePositive", "BenignPositive", "FalsePositive"]
 
 
-def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30) -> FastAPI:
+def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: dict | None = None) -> FastAPI:
+    """`worker`: a live dict {stage, error} kept by whoever runs the worker (serve.py), if any."""
     app = FastAPI(title="triagecrew", docs_url=None, redoc_url=None)
     recent: dict[str, deque] = defaultdict(deque)  # shortcut: per-process limiter; move to Postgres/Redis if >1 API replica
 
@@ -63,8 +64,13 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30) -> FastA
         return case
 
     @app.get("/healthz")
-    def healthz():
-        return {"ok": True}
+    def healthz():  # public: the worker's stage only, never its error text
+        return {"ok": True} | ({"worker": worker["stage"]} if worker is not None else {})
+
+    @app.get("/status")
+    def status(_: User = Depends(require("viewer"))):
+        return {"worker": worker, "jobs": dict(Counter(j["status"] for j in cases.jobs())),
+                "cases": dict(Counter(c["status"] for c in cases.list_cases()))}
 
     @app.post("/incidents")
     def submit(body: Incident, user: User = Depends(require("admin"))):
@@ -106,11 +112,11 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30) -> FastA
     return app
 
 
-def from_env() -> FastAPI:
+def from_env(worker: dict | None = None) -> FastAPI:
     check_key(os.environ.get("TRIAGECREW_JWT_KEY"))  # refuse to start without a strong key
     home = Path(os.environ.get("TRIAGECREW_HOME", "data/crew"))
     home.mkdir(parents=True, exist_ok=True)
     cases = CaseStore(os.environ.get("DATABASE_URL") or home / "cases.db")
     # decisions resume at the approval step, which needs no LLM, guard, evidence or model
     graph = build_crew(None, cases, None, None, None, os.environ.get("DATABASE_URL") or home / "checkpoints.db")
-    return create_app(cases, graph)
+    return create_app(cases, graph, worker=worker)

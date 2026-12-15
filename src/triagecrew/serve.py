@@ -18,11 +18,12 @@ from triagecrew.console.app import build as build_console
 from triagecrew.crew.store import CaseStore
 
 EVIDENCE = Path("data/processed/evidence_live.parquet")
+WORKER = {"stage": "starting", "error": None}  # shown by /api/healthz (stage) and /api/status (both)
 
 
 def build_app() -> FastAPI:
     root = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    root.mount("/api", from_env())  # creates the tables and checkpoints before any thread starts
+    root.mount("/api", from_env(worker=WORKER))  # creates the tables and checkpoints before any thread starts
     # ssr_mode off: Hugging Face sets GRADIO_SSR_MODE, which starts a Node server on our port before we bind it
     return gr.mount_gradio_app(root, build_console(), path="", ssr_mode=False)
 
@@ -31,10 +32,12 @@ def background(stop: threading.Event) -> None:
     try:
         repo = os.environ.get("HF_DATA_REPO")
         if repo and not EVIDENCE.exists():
+            WORKER["stage"] = "downloading data"
             from huggingface_hub import snapshot_download
 
             snapshot_download(repo, repo_type="dataset", local_dir="data")
         if not EVIDENCE.exists():
+            WORKER["stage"] = "no data"
             print("no GUIDE evidence: console and API only, no worker", flush=True)
             return
         if os.environ.get("REPLAY_LIMIT"):  # feed test incidents slowly; already-queued ones are skipped
@@ -46,8 +49,13 @@ def background(stop: threading.Event) -> None:
                                      "limit": int(os.environ["REPLAY_LIMIT"])}).start()
         from triagecrew.worker import build_worker, run
 
-        run(*build_worker(), stop)
-    except Exception:
+        WORKER["stage"] = "loading models"
+        parts = build_worker()
+        WORKER["stage"] = "running"
+        run(*parts, stop)
+        WORKER["stage"] = "stopped"
+    except Exception as e:
+        WORKER.update(stage="failed", error=f"{type(e).__name__}: {e}"[:500])
         # shortcut: a dead worker shows only in the log and a growing queue; add a health flag if this bites
         traceback.print_exc()
 
