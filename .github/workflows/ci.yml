@@ -54,6 +54,12 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+      - name: Check server files (Caddyfile, Compose with all profiles, VM script)
+        run: |
+          docker run --rm -e DOMAIN=example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          POSTGRES_PASSWORD=x TRIAGECREW_JWT_KEY=x docker compose --profile public --profile worker config -q
+          sh -n deploy/setup_vm.sh
       - name: Compose smoke test (Postgres, API, console, backup; restart keeps data)
         run: |
           printf 'POSTGRES_PASSWORD=%s\nTRIAGECREW_JWT_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
