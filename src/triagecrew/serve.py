@@ -23,7 +23,8 @@ EVIDENCE = Path("data/processed/evidence_live.parquet")
 def build_app() -> FastAPI:
     root = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     root.mount("/api", from_env())  # creates the tables and checkpoints before any thread starts
-    return gr.mount_gradio_app(root, build_console(), path="")
+    # ssr_mode off: Hugging Face sets GRADIO_SSR_MODE, which starts a Node server on our port before we bind it
+    return gr.mount_gradio_app(root, build_console(), path="", ssr_mode=False)
 
 
 def background(stop: threading.Event) -> None:
