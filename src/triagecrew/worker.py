@@ -25,8 +25,11 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
     try:
         info = model_info(key)
         if info["route"] == "fast_path":
-            if not cases.get(case_id):
-                cases.create(case_id, *key)
+            existing = cases.get(case_id)
+            # a case left escalated by an LLM outage has no proposal, so the model's routing can still close it
+            if not existing or (existing["status"] == "escalated" and existing["reason"] == "llm_unavailable"):
+                if not existing:
+                    cases.create(case_id, *key)
                 cases.update(case_id, status="auto_closed", reason=f"model:{info['pred']}",
                              verdict_json=json.dumps({"grade": info["pred"], "source": "phase1_model"} | info,
                                                      default=str))

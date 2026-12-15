@@ -50,3 +50,11 @@ def test_unexpected_error_escalates_the_case_and_fails_the_job(env):
     assert process(cases.claim_job("w"), cases, broken, graph, rng=random.Random(0)) == "failed"
     assert cases.get("3:4")["status"] == "escalated" and cases.get("3:4")["reason"] == "worker_error"
     assert cases.jobs("failed")[0]["reason"] == "RuntimeError"
+
+
+def test_a_deferred_case_that_now_takes_the_fast_path_is_closed(env):
+    graph, cases, _ = env([LLMUnavailable("quota")])
+    cases.enqueue(("1", "2"), "replay")
+    assert process(cases.claim_job("w"), cases, info_for(set()), graph, rng=random.Random(0), defer_s=0) == "deferred"
+    assert process(cases.claim_job("w"), cases, info_for({"1:2"}), graph, rng=random.Random(0)) == "auto_closed"
+    assert cases.get("1:2")["status"] == "auto_closed"
