@@ -196,11 +196,11 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
 def _checkpointer(where: str):
     """Paused cases live here, so an approval still works after a restart: Postgres URL or SQLite file."""
     if where.startswith(("postgresql://", "postgres://")):
-        import psycopg
         from langgraph.checkpoint.postgres import PostgresSaver
-        from psycopg.rows import dict_row
 
-        saver = PostgresSaver(psycopg.connect(where, autocommit=True, prepare_threshold=0, row_factory=dict_row))
+        from triagecrew.crew.store import pg_pool
+
+        saver = PostgresSaver(pg_pool(where))
         saver.setup()
         return saver
     return SqliteSaver(sqlite3.connect(where, check_same_thread=False))

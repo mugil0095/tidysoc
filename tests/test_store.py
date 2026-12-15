@@ -63,3 +63,16 @@ def test_one_store_is_safe_across_threads(url):
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(work, range(64)))  # re-raises any error from a thread
     assert len(s.audit_log("1:0")) == 80  # threads 0 and 50
+
+
+def test_postgres_store_survives_dropped_connections(url):
+    if not url.startswith("postgres"):
+        pytest.skip("Postgres only (CI)")
+    import psycopg
+
+    s = CaseStore(url)
+    s.create("1:1", "1", "1")
+    with psycopg.connect(url, autocommit=True) as admin:  # what a server restart or Neon's idle suspend does
+        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                      "WHERE datname = current_database() AND pid <> pg_backend_pid()")
+    assert s.get("1:1")["status"] == "investigating"

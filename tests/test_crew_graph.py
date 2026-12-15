@@ -95,6 +95,19 @@ def test_unknown_citation_escalates(env):
     assert cases.get(CASE)["reason"] == "citations"
 
 
+def test_approval_survives_dropped_database_connections(env, db):
+    if not str(db[0]).startswith("postgres"):
+        pytest.skip("Postgres only (CI)")
+    import psycopg
+
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    with psycopg.connect(db[0], autocommit=True) as admin:
+        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                      "WHERE datname = current_database() AND pid <> pg_backend_pid()")
+    assert decide(graph, cases, CASE, "alice", approve=True) == "actioned"
+
+
 def test_approval_survives_a_restart(env):
     graph, cases, _ = env([FINISH, TP, CONTAIN])
     run_case(graph, cases, KEY)

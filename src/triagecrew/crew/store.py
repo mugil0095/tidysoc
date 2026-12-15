@@ -31,16 +31,22 @@ CREATE TABLE IF NOT EXISTS spot_checks (
 """
 
 
+def pg_pool(url: str):
+    """Postgres connections that survive the server dropping them (restarts, Neon's idle suspend)."""
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    return ConnectionPool(url, min_size=1, max_size=4, open=True, check=ConnectionPool.check_connection,
+                          kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None})
+
+
 class CaseStore:
     def __init__(self, url: str | Path):
         self.url = str(url)
         self.pg = self.url.startswith(("postgresql://", "postgres://"))
-        self.lock = threading.RLock()  # one connection, many API threads: one statement (and its fetch) at a time
+        self.lock = threading.RLock()  # SQLite: one connection, many API threads: one statement (and its fetch) at a time
         if self.pg:
-            import psycopg
-            from psycopg.rows import dict_row
-
-            self.db = psycopg.connect(self.url, autocommit=True, row_factory=dict_row)
+            self.pool = pg_pool(self.url)
             serial = "BIGSERIAL PRIMARY KEY"
         else:
             self.db = sqlite3.connect(self.url, check_same_thread=False, isolation_level=None, timeout=30)
@@ -48,25 +54,28 @@ class CaseStore:
             serial = "INTEGER PRIMARY KEY AUTOINCREMENT"
         for stmt in SCHEMA.format(serial=serial).split(";"):
             if stmt.strip():
-                self.db.execute(stmt)
+                self._x(stmt)
 
     # ---------- dialect ----------
-    def _exec(self, sql: str, args: tuple):
+    def _run(self, sql: str, args: tuple, fetch: bool):
         if self.pg:
             ignore = "INSERT OR IGNORE INTO" in sql
             sql = sql.replace("INSERT OR IGNORE INTO", "INSERT INTO").replace("?", "%s")
             if ignore:
                 sql += " ON CONFLICT DO NOTHING"
-        return self.db.execute(sql, args)
+            with self.pool.connection() as conn:  # checked on checkout: a dropped connection is replaced
+                cur = conn.execute(sql, args)
+                return [dict(r) for r in cur.fetchall()] if fetch else cur.rowcount
+        with self.lock:
+            cur = self.db.execute(sql, args)
+            return [dict(r) for r in cur.fetchall()] if fetch else cur.rowcount
 
     def _x(self, sql: str, args: tuple = ()) -> int:
         """Runs one statement; returns the number of rows it changed."""
-        with self.lock:
-            return self._exec(sql, args).rowcount
+        return self._run(sql, args, fetch=False)
 
     def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
-        with self.lock:
-            return [dict(r) for r in self._exec(sql, args).fetchall()]
+        return self._run(sql, args, fetch=True)
 
     # ---------- cases ----------
     def create(self, case_id: str, org_id: str, incident_id: str) -> None:
@@ -129,16 +138,16 @@ class CaseStore:
         now = time.time()
         pick = ("SELECT job_id FROM jobs WHERE status IN ('queued', 'deferred') AND not_before <= ? "
                 "ORDER BY created_at LIMIT 1")
-        if self.pg:
-            pick += " FOR UPDATE SKIP LOCKED"
-        with self.lock:
-            if not self.pg:
+        update = (f"UPDATE jobs SET status = 'running', worker = ?, attempts = attempts + 1, updated_at = ? "
+                  f"WHERE job_id = ({pick}{' FOR UPDATE SKIP LOCKED' if self.pg else ''}) RETURNING *")
+        if self.pg:  # one statement; row locks keep two workers apart
+            rows = self._rows(update, (worker, now, now))
+        else:
+            with self.lock:
                 self.db.execute("BEGIN IMMEDIATE")  # SQLite: one writer at a time across processes
-            try:
-                rows = self._rows(f"UPDATE jobs SET status = 'running', worker = ?, attempts = attempts + 1, "
-                                  f"updated_at = ? WHERE job_id = ({pick}) RETURNING *", (worker, now, now))
-            finally:
-                if not self.pg:
+                try:
+                    rows = self._rows(update, (worker, now, now))
+                finally:
                     self.db.execute("COMMIT")
         return rows[0] if rows else None
 
