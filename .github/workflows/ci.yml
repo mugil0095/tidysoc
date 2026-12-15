@@ -60,6 +60,13 @@ jobs:
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           POSTGRES_PASSWORD=x TRIAGECREW_JWT_KEY=x docker compose --profile public --profile worker config -q
           sh -n deploy/setup_vm.sh
+      - name: Space mode (one container runs API + console; SQLite)
+        run: |
+          docker run -d --name space -p 7860:7860 -e TRIAGECREW_JWT_KEY="$(openssl rand -hex 32)" triagecrew:local
+          for i in $(seq 60); do curl -fs localhost:7860/_stcore/health && break; sleep 2; done
+          curl -fs localhost:7860/_stcore/health
+          docker exec space curl -fs localhost:8000/healthz
+          docker rm -f space
       - name: Compose smoke test (Postgres, API, console, backup; restart keeps data)
         run: |
           printf 'POSTGRES_PASSWORD=%s\nTRIAGECREW_JWT_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env

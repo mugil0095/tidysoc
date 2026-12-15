@@ -1,46 +1,48 @@
-# Deploy to an Oracle Always Free VM
+# Deploy (free, no credit card): Hugging Face Space + Neon Postgres
 
-The VM builds and runs the Compose stack; GitHub Actions copies the code there after CI passes on `main`.
-Public: HTTPS only (Caddy, automatic certificate). Postgres, the API and the console are not exposed directly.
+One Docker container on a Hugging Face Space runs the console (public HTTPS), the API and the worker.
+Cases, approvals and paused investigations live in Neon Postgres, so they survive Space restarts.
+GitHub Actions publishes `main` to the Space after CI passes.
 
-## 1. Oracle account and VM (you, once)
-1. Sign up at cloud.oracle.com (Always Free; a card is asked for identity checks).
-2. Create a compute instance: image **Ubuntu 24.04**, shape **VM.Standard.A1.Flex** (Ampere, ARM) with **2 OCPU / 12 GB**,
-   your SSH public key, public IPv4 on.
-3. Networking → the instance's VCN → security list → add **ingress** rules for TCP **80** and **443** from `0.0.0.0/0`.
-4. Note the public IP, e.g. `140.238.1.2`. Your free hostname is `140-238-1-2.sslip.io` (sslip.io maps it to the IP).
+## 1. Accounts (you, once; no card needed)
+- **Hugging Face**: huggingface.co. Settings, Access Tokens: make a **write** token (for GitHub and the data upload)
+  and a **read** token (for the Space to download the data).
+- **Neon**: neon.tech, new project, region **AWS US East** (close to Hugging Face). Copy the **direct** connection
+  string (not the pooled one), it looks like `postgresql://user:pass@ep-....neon.tech/neondb?sslmode=require`.
 
-## 2. Set up the VM (you, once)
+## 2. Data for the worker (you, once, from this PC)
 ```powershell
-scp deploy/setup_vm.sh ubuntu@<ip>:
-ssh ubuntu@<ip> "sh setup_vm.sh <ip-with-dashes>.sslip.io"
-ssh ubuntu@<ip> "nano /opt/triagecrew/.env"        # paste your Gemini key after GEMINI_API_KEY=
+$env:HF_TOKEN = "<write token>"
+.venv\Scripts\python scripts\upload_data.py <hf-name>/triagecrew-evidence
+Remove-Item Env:HF_TOKEN
 ```
-`.env` gets a random database password and login key; it never leaves the VM.
+Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 
-Optional, for the worker (the API and console run without it): copy the GUIDE evidence files (about 180 MB).
-```powershell
-ssh ubuntu@<ip> "mkdir -p /opt/triagecrew/data/processed /opt/triagecrew/data/attack"
-scp data/processed/evidence_live.parquet data/processed/evidence_history.parquet ubuntu@<ip>:/opt/triagecrew/data/processed/
-scp data/attack/enterprise-attack.json ubuntu@<ip>:/opt/triagecrew/data/attack/
-```
-
-## 3. Let GitHub deploy (you, once)
-1. Make a deploy key on your PC (no passphrase) and allow it on the VM:
-   ```powershell
-   ssh-keygen -t ed25519 -N '""' -f $HOME\.ssh\triagecrew_deploy
-   type $HOME\.ssh\triagecrew_deploy.pub | ssh ubuntu@<ip> "cat >> ~/.ssh/authorized_keys"
-   ssh-keyscan -t ed25519 <ip>
-   ```
-2. GitHub repo → Settings → Secrets and variables → Actions:
-   - Secrets: `VM_HOST` = the IP, `VM_USER` = `ubuntu`, `VM_SSH_KEY` = contents of `triagecrew_deploy` (the private
-     file), `VM_KNOWN_HOSTS` = the `ssh-keyscan` output line.
-   - Variables: `DOMAIN` = `<ip-with-dashes>.sslip.io`, `DEPLOY_ENABLED` = `true`.
-3. Actions → deploy → Run workflow (main). Then open `https://<DOMAIN>/`.
+## 3. The Space (you, once)
+1. huggingface.co/new-space: name `triagecrew`, SDK **Docker**, hardware **CPU basic (free)**, **public**.
+2. Space settings, Variables and secrets:
+   - Secrets: `DATABASE_URL` = the Neon string, `TRIAGECREW_JWT_KEY` = output of
+     `.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"` (keep a copy: you need it to make
+     login tokens), `GEMINI_API_KEY` = your Gemini key, `HF_TOKEN` = the **read** token.
+   - Variables: `HF_DATA_REPO` = `<hf-name>/triagecrew-evidence`; optional `REPLAY_LIMIT` = `200` to feed 200 test
+     incidents slowly (one every 20 s; crew cases use the Gemini free quota).
+3. GitHub repo, Settings, Secrets and variables, Actions: secret `HF_TOKEN` = the **write** token; variable
+   `HF_SPACE` = `<hf-name>/triagecrew`.
+4. GitHub, Actions, deploy, Run workflow (main). The first build takes 10-20 minutes.
+   The app is then at `https://<hf-name>-triagecrew.hf.space`.
 
 ## 4. Use it
-- Tokens for people: `ssh ubuntu@<ip> "cd /opt/triagecrew && docker compose exec api python -m triagecrew.api.token_cli --sub alice --role approver"`
-- Feed incidents: `docker compose exec worker python -m triagecrew.replay --limit 200 --speed 1` (on the VM).
-- Uptime: the `uptime` workflow checks `https://<DOMAIN>/api/healthz` every hour; `python scripts/uptime_report.py --hours 72`
-  writes `results/phase3/uptime.json`.
-- Roll back: Actions → deploy → Run workflow with an older commit.
+- Login tokens (on this PC, with the same key as the Space secret):
+  ```powershell
+  $env:TRIAGECREW_JWT_KEY = "<the key>"
+  .venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver
+  ```
+  Paste the token in the console's sidebar. Roles: viewer, analyst, approver, admin.
+- Uptime: the `uptime` workflow checks the Space every hour (this also keeps a free Space awake);
+  `python scripts\uptime_report.py --hours 72` writes `results/phase3/uptime.json`.
+- Roll back: Actions, deploy, Run workflow with an older commit.
+
+## Alternative: your own Linux VM
+`compose.yaml` with `--profile public` adds Caddy (HTTPS on 80/443) in front of the same services.
+`deploy/setup_vm.sh <hostname>` prepares a fresh Ubuntu VM (Docker, firewall, `.env` with random secrets); then copy
+the repo to `/opt/triagecrew` and run `docker compose --profile public --profile worker up -d --build`.
