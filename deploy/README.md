@@ -14,9 +14,8 @@ survive Space restarts. GitHub Actions publishes `main` to the Space after CI pa
 
 ## 2. Data for the worker (you, once, from this PC, in PowerShell)
 ```powershell
-$env:HF_TOKEN = Read-Host "Paste the WRITE token"; $env:PYTHONNOUSERSITE = 1
-.venv\Scripts\python scripts\upload_data.py <hf-name>/triagecrew-evidence
-Remove-Item Env:HF_TOKEN
+$env:PYTHONNOUSERSITE = 1
+.venv\Scripts\python scripts\upload_data.py <hf-name>/triagecrew-evidence    # asks for the WRITE token, hidden
 ```
 Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 
