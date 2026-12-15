@@ -21,7 +21,7 @@ services:
       DATABASE_URL: postgresql://triagecrew:${POSTGRES_PASSWORD}@postgres:5432/triagecrew
       TRIAGECREW_JWT_KEY: ${TRIAGECREW_JWT_KEY:?set TRIAGECREW_JWT_KEY in .env (32+ characters)}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}           # empty: the built-in chain of free models
       REPLAY_LIMIT: ${REPLAY_LIMIT:-}
     volumes:
       - ./data/processed:/app/data/processed:ro   # GUIDE evidence (not in the image or the repo); optional

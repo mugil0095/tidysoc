@@ -25,7 +25,7 @@ sudo netfilter-persistent save
 sudo mkdir -p "$APP" && sudo chown "$USER" "$APP"
 if [ ! -f "$APP/.env" ]; then
   umask 077
-  printf 'POSTGRES_PASSWORD=%s\nTRIAGECREW_JWT_KEY=%s\nDOMAIN=%s\nGEMINI_API_KEY=\nGEMINI_MODEL=gemini-3.5-flash-lite\n' \
+  printf 'POSTGRES_PASSWORD=%s\nTRIAGECREW_JWT_KEY=%s\nDOMAIN=%s\nGEMINI_API_KEY=\n' \
     "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$DOMAIN" > "$APP/.env"
 fi
 echo "Done. Next: put your Gemini key in $APP/.env (nano $APP/.env), then log out and back in."

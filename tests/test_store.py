@@ -76,3 +76,13 @@ def test_postgres_store_survives_dropped_connections(url):
         admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                       "WHERE datname = current_database() AND pid <> pg_backend_pid()")
     assert s.get("1:1")["status"] == "investigating"
+
+
+def test_a_job_left_running_by_a_dead_worker_is_claimed_again(url):
+    s = CaseStore(url)
+    s.enqueue(("1", "2"), source="replay")
+    job = s.claim_job("w-dead")
+    assert s.claim_job("w-new") is None  # still within its lease
+    s._x("UPDATE jobs SET updated_at = 0 WHERE job_id = ?", (job["job_id"],))  # lease long expired
+    again = s.claim_job("w-new")
+    assert again["job_id"] == job["job_id"] and again["worker"] == "w-new" and again["attempts"] == 2

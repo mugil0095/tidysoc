@@ -47,6 +47,14 @@ def _llm(primary, backup=None, **kw):
     return StructuredLLM(primary, backup, rpm=6000, sleep=lambda s: None, **kw)
 
 
+def test_next_model_is_tried_before_the_backup():
+    out_of_quota = _http_error(openai.RateLimitError, 429)
+    second, local = ScriptedChat([Answer(grade="TP")]), ScriptedChat([])
+    llm = _llm(ScriptedChat([out_of_quota]), local, fallbacks=[("gemini-b", second)])
+    assert llm.structured("sys", "user", Answer, Budget()).grade == "TP"
+    assert llm.used == "gemini-b" and local.calls == 0
+
+
 def test_backup_used_on_rate_limit():
     llm = _llm(ScriptedChat([_http_error(openai.RateLimitError, 429)]), ScriptedChat([Answer(grade="TP")]))
     out = llm.structured("sys", "user", Answer, Budget())
@@ -118,7 +126,7 @@ def test_key_file_used_when_env_var_missing(tmp_path, monkeypatch):
     assert primary is not None and primary.openai_api_key.get_secret_value() == "secret-123"
 
 
-@pytest.mark.parametrize("status", [402, 403])
+@pytest.mark.parametrize("status", [402, 403, 404])  # no credits / no access / model gone
 def test_backup_used_when_primary_refuses_payment_or_access(status):
     req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
     refused = openai.APIStatusError("Add usage credits", response=httpx.Response(status, request=req), body=None)
@@ -195,3 +203,15 @@ def test_validation_error_from_the_provider_becomes_schema_error():
 
     with pytest.raises(SchemaError):
         _llm(Raising([])).structured("sys", "user", Answer, Budget())
+
+
+def test_gemini_model_chain_from_env(tmp_path, monkeypatch):
+    from triagecrew.llm.client import build_llm_from_env
+
+    _home(tmp_path, monkeypatch, gemini_api_key="g-key")
+    names = [chat.model_name for _, chat in build_llm_from_env().providers if chat is not None]
+    assert names[0] == "gemini-3.5-flash-lite" and len(names) >= 3 and names[-1] == "qwen3:4b"
+    monkeypatch.setenv("GEMINI_MODEL", "m-one, m-two")
+    llm = build_llm_from_env()
+    assert [c.model_name for _, c in llm.providers if c is not None] == ["m-one", "m-two", "qwen3:4b"]
+    assert "m-one -> m-two" in llm.label

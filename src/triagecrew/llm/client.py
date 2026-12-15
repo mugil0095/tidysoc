@@ -67,12 +67,14 @@ class StructuredLLM:
         primary,
         backup=None,
         rpm: int = 20,
+        fallbacks: list[tuple[str, object]] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         retries: int = 2,
         backoff: tuple[float, ...] = (2.0, 6.0),
     ):
-        self.providers = [("primary", primary), ("backup", backup)]
+        # tried in order: primary, then each fallback (e.g. other free models, each with its own quota), then backup
+        self.providers = [("primary", primary), *(fallbacks or []), ("backup", backup)]
         self.min_interval = 60.0 / rpm
         self.clock, self.sleep = clock, sleep
         self.retries, self.backoff = retries, backoff
@@ -109,7 +111,7 @@ class StructuredLLM:
                 except ValidationError as e:  # the provider's output broke the schema
                     raise SchemaError(f"{name}: {e.error_count()} validation error(s)") from e
                 except openai.APIStatusError as e:
-                    if e.status_code in (402, 403):  # refused (no credits / access): other provider
+                    if e.status_code in (402, 403, 404):  # no credits / no access / model gone: next provider
                         last = e
                         break
                     raise
@@ -148,7 +150,8 @@ def _gemini_key() -> str | None:
 
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-DEFAULT_GEMINI_MODEL = "gemini-flash-latest"  # Google's alias for the current Flash model
+# free-tier models tried in turn, each with its own daily quota (Flash-Lite family: 500 requests/day each)
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-lite-latest"
 
 
 def build_llm_from_env() -> StructuredLLM:
@@ -158,11 +161,12 @@ def build_llm_from_env() -> StructuredLLM:
 
     gemini, ollama = _gemini_key(), _ollama_key()
     provider = os.environ.get("LLM_PROVIDER") or ("gemini" if gemini else "ollama")
-    primary, label, rpm = None, "none", 20
+    primary, fallbacks, label, rpm = None, [], "none", 20
     if provider == "gemini" and gemini:
-        model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
-        primary = ChatOpenAI(base_url=GEMINI_URL, model=model, api_key=gemini, timeout=90, max_retries=0)
-        label, rpm = f"gemini:{model} (Google AI Studio free tier)", 8  # free tier allows ~10/min
+        models = [m.strip() for m in (os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).split(",") if m.strip()]
+        chats = [ChatOpenAI(base_url=GEMINI_URL, model=m, api_key=gemini, timeout=90, max_retries=0) for m in models]
+        primary, fallbacks = chats[0], list(zip(models[1:], chats[1:], strict=True))
+        label, rpm = f"gemini:{' -> '.join(models)} (Google AI Studio free tier)", 8  # free tier allows ~10/min
     elif provider == "ollama" and ollama:
         model = os.environ.get("OLLAMA_MODEL", "gpt-oss:120b")
         primary = ChatOpenAI(base_url=os.environ.get("OLLAMA_BASE_URL", "https://ollama.com/v1"),
@@ -176,6 +180,6 @@ def build_llm_from_env() -> StructuredLLM:
         timeout=180,
         max_retries=0,
     )
-    llm = StructuredLLM(primary, backup, rpm=int(os.environ.get("LLM_RPM", rpm)))
+    llm = StructuredLLM(primary, backup, rpm=int(os.environ.get("LLM_RPM", rpm)), fallbacks=fallbacks)
     llm.label = f"{label}; backup local {local}"
     return llm

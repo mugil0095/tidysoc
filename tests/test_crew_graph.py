@@ -108,6 +108,12 @@ def test_approval_survives_dropped_database_connections(env, db):
     assert decide(graph, cases, CASE, "alice", approve=True) == "actioned"
 
 
+def test_a_case_cut_off_mid_investigation_is_investigated_again(env):
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    cases.create(CASE, *KEY)  # a previous worker died while investigating: no proposal, so nothing approved
+    assert run_case(graph, cases, KEY) == "awaiting_approval"
+
+
 def test_approval_survives_a_restart(env):
     graph, cases, _ = env([FINISH, TP, CONTAIN])
     run_case(graph, cases, KEY)

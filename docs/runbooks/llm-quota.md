@@ -12,8 +12,9 @@ proposal existed, so nothing was approved). Fast-path incidents keep flowing, be
 2. `GET /cases?status=escalated` and look at `reason`.
 
 **Act**
-- Daily quota: wait for the reset (midnight Pacific), or set `GEMINI_MODEL` to another model of the same family
-  and restart the worker.
+- Daily quota: the worker already moves through a chain of free models (`GEMINI_MODEL`, comma-separated; default
+  gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-flash-lite-latest). If all are spent, wait for the reset
+  (midnight Pacific) or add another model to the chain.
 - Overload (503): nothing; deferred jobs retry by themselves.
 - Long outage: make sure the local Ollama daemon is running with `qwen3:4b`; the crew falls back to it by
   itself when Gemini fails (slower and weaker; `calls_by_provider` shows which one answered).

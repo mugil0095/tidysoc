@@ -213,11 +213,14 @@ def _config(case_id: str) -> dict:
 def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
     case_id = f"{key[0]}:{key[1]}"
     existing = cases.get(case_id)
-    retry = bool(existing) and existing["status"] == "escalated" and existing["reason"] == "llm_unavailable"
+    # re-run only when no proposal can exist yet, so nothing can have been approved: the LLM was down, or the
+    # worker died mid-investigation (its job is handed out again only after its lease ran out)
+    retry = bool(existing) and (existing["status"] == "investigating"
+                                or (existing["status"] == "escalated" and existing["reason"] == "llm_unavailable"))
     if existing and not retry:  # never re-investigate: approvals belong to the proposal they were given for
         cases.audit(case_id, "rerun_refused", status=existing["status"])
         return existing["status"]
-    if retry:  # the LLM was down before any proposal existed, so nothing can have been approved
+    if retry:
         cases.update(case_id, status="investigating", reason=None)
     else:
         cases.create(case_id, *key)

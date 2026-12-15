@@ -133,20 +133,21 @@ class CaseStore:
                 "updated_at) VALUES (?, ?, ?, 'queued', 0, 0, ?, ?)", (uuid.uuid4().hex, case_key, source, now, now))
         return self._rows("SELECT job_id FROM jobs WHERE case_key = ?", (case_key,))[0]["job_id"]
 
-    def claim_job(self, worker: str) -> dict | None:
-        """Hands the oldest ready job to exactly one worker."""
+    def claim_job(self, worker: str, lease_s: float = 1800) -> dict | None:
+        """Hands the oldest ready job to exactly one worker. A job still 'running' after `lease_s` belonged to a
+        worker that died (restart, crash) and is handed out again; a crew case takes about 40 s (p95 90 s)."""
         now = time.time()
-        pick = ("SELECT job_id FROM jobs WHERE status IN ('queued', 'deferred') AND not_before <= ? "
-                "ORDER BY created_at LIMIT 1")
+        pick = ("SELECT job_id FROM jobs WHERE (status IN ('queued', 'deferred') AND not_before <= ?) "
+                "OR (status = 'running' AND updated_at < ?) ORDER BY created_at LIMIT 1")
         update = (f"UPDATE jobs SET status = 'running', worker = ?, attempts = attempts + 1, updated_at = ? "
                   f"WHERE job_id = ({pick}{' FOR UPDATE SKIP LOCKED' if self.pg else ''}) RETURNING *")
         if self.pg:  # one statement; row locks keep two workers apart
-            rows = self._rows(update, (worker, now, now))
+            rows = self._rows(update, (worker, now, now, now - lease_s))
         else:
             with self.lock:
                 self.db.execute("BEGIN IMMEDIATE")  # SQLite: one writer at a time across processes
                 try:
-                    rows = self._rows(update, (worker, now, now))
+                    rows = self._rows(update, (worker, now, now, now - lease_s))
                 finally:
                     self.db.execute("COMMIT")
         return rows[0] if rows else None
