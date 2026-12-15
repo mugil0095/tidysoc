@@ -4,6 +4,7 @@
 """
 
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -30,7 +31,12 @@ def requirements() -> str:
     """Runtime dependencies for the Space: the package's own plus the guard's; Gradio comes from sdk_version."""
     meta = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
     deps = meta["dependencies"] + meta["optional-dependencies"]["guard"]
-    return "\n".join(d for d in deps if not d.startswith("gradio")) + "\n"
+    pins = {p.split("==")[0].lower(): p for p in Path("models/phase1/requirements-lock.txt").read_text().split()}
+
+    def name(dep: str) -> str:
+        return re.split(r"[\[<>=!~ ]", dep, maxsplit=1)[0].lower()
+    out = [pins.pop(name(d), d) for d in deps if name(d) != "gradio"]  # training versions replace loose ones
+    return "\n".join(out + sorted(pins.values())) + "\n"
 
 
 def stage(to: Path) -> None:

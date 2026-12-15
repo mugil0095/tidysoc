@@ -6,11 +6,18 @@
 import json
 import shutil
 import sqlite3
+from importlib.metadata import version
 from pathlib import Path
 
 import mlflow
+import polars as pl
+
+from triagecrew.crew.cli import _model_info
 
 RESULTS, OUT = Path("results/phase1"), Path("models/phase1")
+# varied scores: fast path at p 0.000 (scored 0.284 under other library versions) and crew-routed ones
+EXTRA = ("388:313789", "1033:116499", "279:89124")
+LOCK = ("scikit-learn", "lightgbm", "numpy", "scipy", "skops", "mlflow", "polars", "pyarrow", "pandas", "shap", "duckdb")
 
 if __name__ == "__main__":
     run_id = json.loads((RESULTS / "metrics.json").read_text())["mlflow_run_id"]
@@ -23,4 +30,13 @@ if __name__ == "__main__":
             shutil.move(got, OUT / name)
     shutil.rmtree(OUT / "_tmp")
     (OUT / "SOURCE.txt").write_text(f"Phase 1 MLflow run {run_id}; trained on a 25% GUIDE sample (CDLA-Permissive-2.0).\n")
+    # the exact versions this model scores correctly with (deployments install these)
+    (OUT / "requirements-lock.txt").write_text("".join(f"{p}=={version(p)}\n" for p in LOCK))
+    # p(TP) of a few test incidents, re-checked by the worker at start-up
+    info = _model_info()
+    keys = (pl.scan_parquet("data/processed/evidence_live.parquet").group_by("OrgId", "IncidentId")
+            .agg(pl.col("Timestamp").min().alias("t")).sort("t", "OrgId", "IncidentId").head(5).collect())
+    picked = [f"{o}:{i}" for o, i, _ in keys.iter_rows()] + list(EXTRA)
+    golden = {k: float(info(tuple(k.split(":")))["p_TP"]) for k in picked}
+    (OUT / "golden.json").write_text(json.dumps(golden, indent=2))
     print(sorted(p.name for p in OUT.iterdir()))

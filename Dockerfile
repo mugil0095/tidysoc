@@ -12,8 +12,9 @@ WORKDIR /app
 RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4"
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install ".[guard]"
 COPY models ./models
+# the model scores correctly only with the library versions it was trained with
+RUN pip install ".[guard]" -c models/phase1/requirements-lock.txt
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /app/data && chown app /app/data
 USER app

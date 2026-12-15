@@ -77,6 +77,13 @@ def build_worker() -> tuple:
     cases = CaseStore(db or home / "cases.db")
     guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
     info = _model_info()
+    golden = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")) / "golden.json"
+    if golden.exists():  # refuse to route with a model that scores differently from training
+        import json
+
+        from triagecrew.score import check_golden
+
+        check_golden(info, json.loads(golden.read_text()))
     return cases, info, build_crew(_store(), cases, build_llm_from_env(), guard, info, db or home / "checkpoints.db")
 
 

@@ -80,3 +80,13 @@ def load_bundle(bundle: Path) -> Scorer:
     """Portable model folder written by scripts/export_model.py: no MLflow database or absolute paths."""
     bundle = Path(bundle)
     return _scorer(bundle / "preprocessing", lambda name: mlflow.sklearn.load_model(str(bundle / name)))
+
+
+def check_golden(model_info, golden: dict[str, float], tol: float = 1e-4) -> None:
+    """Re-scores incidents whose p(TP) was recorded at export; a different library version (scikit-learn,
+    LightGBM, numpy) can change the scores silently, which would mis-route incidents."""
+    off = {k: (want, model_info(tuple(k.split(":")))["p_TP"]) for k, want in golden.items()}
+    off = {k: (w, g) for k, (w, g) in off.items() if abs(w - g) > tol}
+    if off:
+        raise RuntimeError("model scores differ from training (library versions?): "
+                           + ", ".join(f"{k} expected {w:.4f} got {g:.4f}" for k, (w, g) in off.items()))
