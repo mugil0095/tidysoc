@@ -31,5 +31,5 @@ jobs:
       - name: Check the public URL answers
         env: {HF_SPACE: "${{ vars.HF_SPACE }}"}
         run: |
-          URL="https://$(echo "$HF_SPACE" | tr '/_.' '---' | tr 'A-Z' 'a-z').hf.space/_stcore/health"
-          for i in $(seq 30); do curl -fsS "$URL" && exit 0; sleep 10; done; exit 1
+          URL="https://$(echo "$HF_SPACE" | tr '/_.' '---' | tr 'A-Z' 'a-z').hf.space/api/healthz"
+          for i in $(seq 30); do curl -fsS "$URL" | grep -q "\"ok\":true" && exit 0; sleep 10; done; exit 1

@@ -12,5 +12,5 @@ jobs:
     steps:
       - env: {HF_SPACE: "${{ vars.HF_SPACE }}"}
         run: |
-          URL="https://$(echo "$HF_SPACE" | tr '/_.' '---' | tr 'A-Z' 'a-z').hf.space/_stcore/health"
-          curl -fsS --max-time 60 -o /dev/null -w "%{http_code} in %{time_total}s\n" "$URL"
+          URL="https://$(echo "$HF_SPACE" | tr '/_.' '---' | tr 'A-Z' 'a-z').hf.space/api/healthz"
+          curl -fsS --max-time 60 "$URL" | grep "\"ok\":true"
