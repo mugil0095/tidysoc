@@ -21,7 +21,7 @@ if __name__ == "__main__":
     up = sum(r["conclusion"] == "success" for r in checks)
     out = {"window_hours": a.hours, "checks": len(checks), "up": up,
            "availability": round(up / len(checks), 4) if checks else None,
-           "method": "GitHub Actions hourly HTTPS GET /api/healthz from outside the VM"}
+           "method": "GitHub Actions hourly HTTPS GET of the public Space health endpoint"}
     Path("results/phase3").mkdir(parents=True, exist_ok=True)
     Path("results/phase3/uptime.json").write_text(json.dumps(out, indent=2))
     print(out)

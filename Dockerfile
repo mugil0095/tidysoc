@@ -15,9 +15,11 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install ".[guard]"
 COPY models ./models
+COPY deploy/start.sh ./deploy/start.sh
 
-RUN useradd --create-home --uid 10001 app && mkdir -p /app/data && chown app /app/data
+RUN useradd --create-home --uid 1000 app && mkdir -p /app/data && chown app /app/data
 USER app
-EXPOSE 8000 8501
+ENV ROLE=all
+EXPOSE 7860 8000 8501
 HEALTHCHECK --interval=30s --timeout=5s CMD curl -fs http://localhost:8000/healthz || exit 1
-CMD ["uvicorn", "--factory", "triagecrew.api.app:from_env", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["bash", "deploy/start.sh"]

@@ -17,6 +17,7 @@ services:
     image: ${TRIAGECREW_IMAGE:-triagecrew:local}
     build: .
     environment: &app_env
+      ROLE: api
       DATABASE_URL: postgresql://triagecrew:${POSTGRES_PASSWORD}@postgres:5432/triagecrew
       TRIAGECREW_JWT_KEY: ${TRIAGECREW_JWT_KEY:?set TRIAGECREW_JWT_KEY in .env (32+ characters)}
     depends_on:

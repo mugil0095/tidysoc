@@ -1,4 +1,4 @@
-# Hourly outside check of the public API; scripts/uptime_report.py turns the run history into a number.
+# Hourly outside check of the public app; scripts/uptime_report.py turns the run history into a number.
 name: uptime
 on:
   schedule: [{cron: "17 * * * *"}]
@@ -7,8 +7,10 @@ permissions: {contents: read}
 
 jobs:
   check:
-    if: vars.DEPLOY_ENABLED == 'true'
+    if: vars.HF_SPACE != ''
     runs-on: ubuntu-latest
     steps:
-      - env: {DOMAIN: "${{ vars.DOMAIN }}"}
-        run: curl -fsS --max-time 20 -o /dev/null -w "%{http_code} in %{time_total}s\n" "https://$DOMAIN/api/healthz"
+      - env: {HF_SPACE: "${{ vars.HF_SPACE }}"}
+        run: |
+          URL="https://$(echo "$HF_SPACE" | tr '/_.' '---' | tr 'A-Z' 'a-z').hf.space/_stcore/health"
+          curl -fsS --max-time 60 -o /dev/null -w "%{http_code} in %{time_total}s\n" "$URL"

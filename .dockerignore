@@ -3,4 +3,5 @@
 !README.md
 !src/
 !models/
+!deploy/start.sh
 **/__pycache__
