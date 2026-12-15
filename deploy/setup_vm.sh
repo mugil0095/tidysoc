@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-time setup of a fresh Ubuntu 24.04 VM (Oracle Always Free, Ampere A1).
+# One-time setup of a fresh Ubuntu 24.04 VM (any cloud; tested design: Oracle Always Free, Ampere A1).
 #   sh setup_vm.sh <public hostname>      e.g. sh setup_vm.sh 140-238-1-2.sslip.io
 set -eu
 DOMAIN="${1:?usage: sh setup_vm.sh <public hostname, e.g. 140-238-1-2.sslip.io>}"
