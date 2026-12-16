@@ -221,7 +221,8 @@ def build() -> gr.Blocks:
         gr.Markdown("# triagecrew console\nSecurity alert triage: a model routes each incident, an agent crew "
                     "investigates the risky ones, and people approve any action.")
         with gr.Row():
-            gr.LoginButton()
+            if os.environ.get("SYSTEM") == "spaces":  # elsewhere Gradio fakes the sign-in and needs an HF login
+                gr.LoginButton()
             who = gr.Markdown()
         with gr.Accordion("Access token (only if you were given one)", open=False):
             token = gr.Textbox(label="Access token", type="password", placeholder="paste the token you were given")

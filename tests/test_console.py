@@ -53,8 +53,9 @@ def test_no_call_without_token_or_with_a_malformed_case_id(api):
     assert api == []
 
 
-def test_ui_builds():
-    assert console.build() is not None
+def test_ui_builds_without_hf_sign_in_off_a_space(monkeypatch):
+    monkeypatch.delenv("SYSTEM", raising=False)
+    assert not console.build().expects_oauth  # off a Space Gradio would need this machine's own HF login
 
 
 def test_system_status_line(monkeypatch):
