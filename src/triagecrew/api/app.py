@@ -140,13 +140,17 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         return {"ok": True}
 
     @app.get("/model/health")
-    def model_health(hours: int = Query(24, ge=1, le=720), _: User = Depends(require("viewer"))):
-        """Drift of the last `hours` of scored incidents against the training profile, plus the daily mix."""
+    def model_health(hours: int = Query(24, ge=1, le=720), user: User = Depends(require("viewer"))):
+        """Drift of the last `hours` of scored incidents against the training profile, plus the daily mix.
+        Others' uploads are left out: even a count and mix could tell a visitor about someone's incident."""
         if drift_reference is None:
             return {"available": False, "detail": "no drift reference for this model"}
-        now = time.time()
+        now, owners = time.time(), cases.org_owners()
         recent = cases.scored(since=now - hours * 3600, limit=MAX_N)
-        rows = cases.scored(since=now - 14 * 86400, features=False)
+        capped = len(recent) == MAX_N
+        recent = [r for r in recent if not hidden(r["case_id"], user, owners)]
+        rows = [r for r in cases.scored(since=now - 14 * 86400, features=False)
+                if not hidden(r["case_id"], user, owners)]
         X = np.array([r["features"] for r in recent], dtype=float)  # empty window: report() needs no columns
         by_day = defaultdict(list)
         for r in rows:
@@ -154,7 +158,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         daily = [{"day": d, "n": len(p), "pred_mix": {k: round(v / len(p), 4) for k, v in sorted(Counter(p).items())}}
                  for d, p in sorted(by_day.items())]
         return report(drift_reference, X, [r["pred"] for r in recent]) | {
-            "hours": hours, "capped": len(recent) == MAX_N, "daily": daily}
+            "hours": hours, "capped": capped, "daily": daily}
 
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("analyst"))):

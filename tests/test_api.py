@@ -1,5 +1,6 @@
 import json
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -199,3 +200,21 @@ def test_model_health_compares_recent_incidents_with_the_reference(env, monkeypa
     assert empty.get("/model/health", headers=tok("v", "viewer")).json()["level"] == "too_few"
     assert TestClient(create_app(cases, graph)).get("/model/health", headers=tok("v", "viewer")).json() == \
         {"available": False, "detail": "no drift reference for this model"}
+
+
+def test_model_health_leaves_out_other_peoples_uploads(env, monkeypatch):
+    from triagecrew.drift import profile
+
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    ref = profile(np.zeros((10, 1)), ["TruePositive"] * 10, ["n_alerts"])
+    bob_org = cases.tenant_org("bob")
+    cases.add_scored("7:1", "BenignPositive", 0.1, [0.0])
+    cases.add_scored(f"{bob_org}:5", "TruePositive", 0.9, [0.0])
+    client = TestClient(create_app(cases, graph, drift_reference=ref))
+    seen = {who: client.get("/model/health", headers=tok(who, role)).json()
+            for who, role in (("public:guest", "viewer"), ("bob", "analyst"), ("root", "admin"))}
+    assert seen["public:guest"]["daily"][0] == {"day": seen["public:guest"]["daily"][0]["day"], "n": 1,
+                                                 "pred_mix": {"BenignPositive": 1.0}}
+    assert seen["public:guest"]["n"] == 1
+    assert seen["bob"]["n"] == 2 and seen["root"]["n"] == 2  # his own upload; admins see all
