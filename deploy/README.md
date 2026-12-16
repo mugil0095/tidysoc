@@ -34,12 +34,15 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
    The app is then at `https://<hf-name>-triagecrew.hf.space` (API at `/api/healthz`).
 
 ## 4. Use it
-- Login tokens (on this PC, with the same key as the Space secret):
-  ```powershell
-  $env:TRIAGECREW_JWT_KEY = "<the key>"
-  .venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver
-  ```
-  Paste the token in the console's sidebar. Roles: viewer, analyst, approver, admin.
+- **Visitors** (not signed in) see a read-only demo: cases, verdicts, evidence and audit trails.
+- **Sign in with Hugging Face** (button at the top of the console). The Space owner is admin; the Space variable
+  `TRIAGECREW_ROLES` gives others a role, e.g. `alice:approver,bob:viewer`; everyone else signed in is an analyst
+  (can grade spot-checks and upload alerts).
+- **Upload alerts** (tab): a CSV in GUIDE's columns, up to 5,000 rows / 2 MB (an example is shown in the tab).
+  Text values are replaced by pseudonymous numbers before storage; each uploader gets their own organisation
+  number, and their cases are visible only to them and admins. Uploads are kept in Postgres, so they survive restarts.
+- Tokens are still possible for scripts or people without a Hugging Face account
+  (`.venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver`, asks for the login key).
 - Uptime: the `uptime` workflow checks the Space every hour (this also keeps a free Space awake);
   `python scripts\uptime_report.py --hours 72` writes `results/phase3/uptime.json`.
 - Roll back: Actions, deploy, Run workflow with an older commit.

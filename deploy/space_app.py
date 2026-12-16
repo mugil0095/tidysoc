@@ -4,6 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, "src")
+os.environ.setdefault("PUBLIC_DEMO", "1")  # visitors who are not signed in can look around, read-only
 os.environ.setdefault("GUARD_DEVICE", "cpu")  # ZeroGPU's GPU exists only inside @spaces.GPU calls; the guard uses CPU
 
 try:

@@ -38,10 +38,13 @@ def _is_missing(col: str, value) -> bool:
 
 
 class EvidenceStore:
-    def __init__(self, live_path: Path, history_path: Path | None = None, attack_path: Path | None = None):
+    def __init__(self, live_path: Path, history_path: Path | None = None, attack_path: Path | None = None,
+                 uploads: Path | None = None):
+        """`uploads`: a file pattern for uploaded alerts; re-read on every query, so new uploads need no restart."""
         self.con = duckdb.connect()
         cols, core = ", ".join(GUIDE_COLUMNS), ", ".join(CORE_COLUMNS)
-        self.con.execute(f"CREATE VIEW live AS SELECT {cols}, {_TS} AS ts FROM read_parquet({_q(live_path)})")
+        files = f"[{_q(live_path)}, {_q(uploads)}]" if uploads else _q(live_path)
+        self.con.execute(f"CREATE VIEW live AS SELECT {cols}, {_TS} AS ts FROM read_parquet({files}, union_by_name=true)")
         if history_path:
             self.con.execute(
                 f"CREATE VIEW history AS SELECT {core}, {_TS} AS ts FROM read_parquet({_q(history_path)})"

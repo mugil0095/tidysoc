@@ -86,3 +86,12 @@ def test_a_job_left_running_by_a_dead_worker_is_claimed_again(url):
     s._x("UPDATE jobs SET updated_at = 0 WHERE job_id = ?", (job["job_id"],))  # lease long expired
     again = s.claim_job("w-new")
     assert again["job_id"] == job["job_id"] and again["worker"] == "w-new" and again["attempts"] == 2
+
+
+def test_each_uploader_gets_one_org_and_uploads_are_kept(url):
+    s = CaseStore(url)
+    a, b = s.tenant_org("alice"), s.tenant_org("bob")
+    assert a != b and a >= 1_000_000 and s.tenant_org("alice") == a
+    assert s.org_owners() == {a: "alice", b: "bob"}
+    up = s.add_upload(a, "alice", b"PAR1data")
+    assert [(u["upload_id"], u["org_id"], u["data"]) for u in s.uploads()] == [(up, a, b"PAR1data")]

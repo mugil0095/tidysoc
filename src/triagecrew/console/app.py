@@ -1,5 +1,8 @@
 """Analyst console (Gradio). Talks to the API only; the token lives in the browser session, never on disk.
 
+Who you are: a pasted token, else your Hugging Face sign-in (the Space owner is admin, TRIAGECREW_ROLES names
+others, everyone else is an analyst), else with PUBLIC_DEMO a read-only guest.
+
 Served by `python -m triagecrew.serve` (API at /api, console at /).
 """
 
@@ -10,11 +13,14 @@ import re
 import gradio as gr
 import httpx
 
+from triagecrew.api.auth import issue_token
+from triagecrew.ingest import MAX_ROWS, REQUIRED, TEMPLATE
+
 STATUSES = ["awaiting_approval", "escalated", "auto_closed", "closed_no_action", "actioned", "rejected",
             "investigating", "all"]
 GRADES = ["TruePositive", "BenignPositive", "FalsePositive"]
 COLUMNS = ["case_id", "status", "reason", "approvers_needed"]
-CASE_ID = re.compile(r"^\d{1,12}:\d{1,12}$")
+CASE_ID = re.compile(r"^\d{1,15}:\d{1,15}$")
 
 
 class ApiError(Exception):
@@ -25,10 +31,32 @@ def api_base() -> str:
     return os.environ.get("TRIAGECREW_API") or f"http://127.0.0.1:{os.environ.get('PORT', '7860')}/api"
 
 
-def call(token: str, method: str, path: str, **kw):
+def role_for(username: str) -> str:
+    name = username.strip().casefold()
+    if name == os.environ.get("SPACE_AUTHOR_NAME", "").casefold():  # set by Hugging Face: the Space's owner
+        return "admin"
+    pairs = (p.split(":", 1) for p in os.environ.get("TRIAGECREW_ROLES", "").split(",") if ":" in p)
+    roles = {u.strip().casefold(): r.strip() for u, r in pairs}
+    return roles.get(name, os.environ.get("TRIAGECREW_DEFAULT_ROLE", "analyst"))
+
+
+def session_token(token: str, profile) -> str:
+    """The token this browser acts with; minted here because the console and the API share one key."""
+    if token.strip():
+        return token.strip()
+    key = os.environ.get("TRIAGECREW_JWT_KEY")
+    if profile is not None and key:
+        return issue_token(profile.username, role_for(profile.username), 60, key)
+    if os.environ.get("PUBLIC_DEMO") == "1" and key:
+        return issue_token("public:guest", "viewer", 60, key)  # ":" is never in a Hugging Face user name
+    return ""
+
+
+def call(token: str, method: str, path: str, content_type: str | None = None, **kw):
     if not token.strip():
-        raise ApiError("Paste your access token first.")
-    r = httpx.request(method, api_base() + path, headers={"Authorization": f"Bearer {token.strip()}"}, timeout=30, **kw)
+        raise ApiError("Sign in with Hugging Face (top) or paste an access token first.")
+    headers = {"Authorization": f"Bearer {token.strip()}"} | ({"Content-Type": content_type} if content_type else {})
+    r = httpx.request(method, api_base() + path, headers=headers, timeout=60, **kw)
     if r.status_code in (401, 403):
         raise ApiError("Not allowed: the token is invalid, expired, or its role cannot do this.")
     if r.status_code >= 400:
@@ -123,18 +151,69 @@ def spot_save(token: str, case_id: str, grade: str) -> str:
     return f"Saved {grade} for {case_id.strip()}."
 
 
+def upload_alerts(token: str, data: bytes | None) -> str:
+    if not data:
+        return "Please choose a CSV file first."
+    try:
+        res = call(token, "POST", "/alerts", content_type="text/csv", content=data)
+    except ApiError as e:
+        return str(e)
+    return (f"Queued {res['rows']} alert row(s) in {len(res['incidents'])} incident(s) for your organisation "
+            f"{res['org_id']}. They appear under Cases as the worker gets to them.")
+
+
+def whoami(profile) -> str:
+    if profile is not None:
+        return f"Signed in as **{profile.username}** ({role_for(profile.username)})."
+    if os.environ.get("PUBLIC_DEMO") == "1":
+        return "Not signed in: read-only demo. Sign in to grade, decide or upload."
+    return "Not signed in."
+
+
 def _row_id(evt: gr.SelectData) -> str:
     return str(evt.row_value[0])
 
 
 def build() -> gr.Blocks:
+    # Gradio fills `profile` with the signed-in Hugging Face user (None when not signed in)
+    def h_list(t, st, profile: gr.OAuthProfile | None):
+        return list_cases(session_token(t, profile), st)
+
+    def h_status(t, profile: gr.OAuthProfile | None):
+        return system_status(session_token(t, profile))
+
+    def h_detail(t, c, profile: gr.OAuthProfile | None):
+        return case_detail(session_token(t, profile), c)
+
+    def h_approve(t, c, profile: gr.OAuthProfile | None):
+        return decide(session_token(t, profile), c, True)
+
+    def h_reject(t, c, profile: gr.OAuthProfile | None):
+        return decide(session_token(t, profile), c, False)
+
+    def h_spots(t, profile: gr.OAuthProfile | None):
+        return spot_list(session_token(t, profile))
+
+    def h_spot_save(t, c, g, profile: gr.OAuthProfile | None):
+        return spot_save(session_token(t, profile), c, g)
+
+    def h_upload(t, data, profile: gr.OAuthProfile | None):
+        return upload_alerts(session_token(t, profile), data)
+
+    def h_who(profile: gr.OAuthProfile | None):
+        return whoami(profile)
+
     with gr.Blocks(title="triagecrew") as ui:
         gr.Markdown("# triagecrew console\nSecurity alert triage: a model routes each incident, an agent crew "
                     "investigates the risky ones, and people approve any action.")
-        token = gr.Textbox(label="Access token", type="password", placeholder="paste the token you were given")
+        with gr.Row():
+            gr.LoginButton()
+            who = gr.Markdown()
+        with gr.Accordion("Access token (only if you were given one)", open=False):
+            token = gr.Textbox(label="Access token", type="password", placeholder="paste the token you were given")
         with gr.Tab("Cases"):
             with gr.Row():
-                status = gr.Dropdown(STATUSES, value="awaiting_approval", label="Status")
+                status = gr.Dropdown(STATUSES, value="all", label="Status")
                 refresh = gr.Button("Refresh")
             table = gr.Dataframe(headers=COLUMNS, interactive=False)
             listed = gr.Markdown()
@@ -146,12 +225,12 @@ def build() -> gr.Blocks:
                 approve = gr.Button("Approve", variant="primary")
                 reject = gr.Button("Reject", variant="stop")
             outcome = gr.Markdown()
-            refresh.click(list_cases, [token, status], [table, listed])
-            refresh.click(system_status, [token], system)
+            refresh.click(h_list, [token, status], [table, listed])
+            refresh.click(h_status, [token], system)
             table.select(_row_id, None, case_id)
-            open_case.click(case_detail, [token, case_id], detail)
-            approve.click(lambda t, c: decide(t, c, True), [token, case_id], outcome)
-            reject.click(lambda t, c: decide(t, c, False), [token, case_id], outcome)
+            open_case.click(h_detail, [token, case_id], detail)
+            approve.click(h_approve, [token, case_id], outcome)
+            reject.click(h_reject, [token, case_id], outcome)
         with gr.Tab("Spot-checks"):
             gr.Markdown("A 2% random sample of auto-closed cases. Your grade is stored as a label for retraining.")
             spot_refresh = gr.Button("Refresh")
@@ -161,7 +240,20 @@ def build() -> gr.Blocks:
             grade = gr.Dropdown(GRADES, value="FalsePositive", label="Your grade")
             save = gr.Button("Save grade")
             saved = gr.Markdown()
-            spot_refresh.click(spot_list, [token], [spots, spot_msg])
+            spot_refresh.click(h_spots, [token], [spots, spot_msg])
             spots.select(_row_id, None, spot_id)
-            save.click(spot_save, [token, spot_id, grade], saved)
+            save.click(h_spot_save, [token, spot_id, grade], saved)
+        with gr.Tab("Upload alerts"):
+            gr.Markdown(
+                f"Upload a CSV of your own alerts (up to {MAX_ROWS:,} rows, 2 MB) in GUIDE's columns. Required: "
+                f"{', '.join(REQUIRED)}; the other GUIDE columns are optional. Names, addresses and other text are "
+                "replaced by pseudonymous numbers before anything is stored. Your cases are visible only to you "
+                "and the admins. Note: the model was trained on GUIDE's organisations, so its scores for new "
+                "organisations are rougher.")
+            gr.Code(TEMPLATE, label="Example file (copy into a .csv)")
+            file = gr.File(label="Your CSV", file_types=[".csv"], type="binary")
+            send = gr.Button("Upload", variant="primary")
+            sent = gr.Markdown()
+            send.click(h_upload, [token, file], sent)
+        ui.load(h_who, None, who)
     return ui

@@ -123,3 +123,15 @@ def test_large_incident_is_capped_with_a_summary(make_evidence, tmp_path):
     assert s["mitre_techniques"] == ["T1078", "T1110"]
     types = [i.facts["EntityType"] for i in items[1:]]
     assert {"User", "Ip", "Machine"} <= set(types)  # rows spread across entity types
+
+
+def test_uploaded_alerts_are_seen_without_a_restart(make_evidence, tmp_path):
+    live, up = tmp_path / "live.parquet", tmp_path / "uploads"
+    up.mkdir()
+    make_evidence([{"OrgId": 1, "IncidentId": 1, "AlertId": 1, "Timestamp": "2024-06-04T06:05:15.000Z"}]).write_parquet(live)
+    make_evidence([]).write_parquet(up / "_empty.parquet")
+    store = EvidenceStore(live, uploads=up / "*.parquet")
+    make_evidence([{"Id": 77, "OrgId": 1000001, "IncidentId": 5, "AlertId": 9, "Timestamp": "2024-06-04T06:05:15.000Z",
+                    "Category": "InitialAccess"}]).write_parquet(up / "a.parquet")
+    items = store.incident_items(("1000001", "5"))
+    assert items and "InitialAccess" in str([i.facts for i in items])

@@ -9,7 +9,7 @@ Multi-agent security alert triage. An ML model grades each incident (true positi
 ## Status
 - Phase 1 (data, model, router): done on a 25% training sample (an earlier 5% run is kept for comparison); full-data training run (Colab) not done yet.
 - Phase 2 (agent crew): done: built, live-evaluated, red-teamed and security-reviewed.
-- Phase 3 (product): live at https://mugil3007-triagecrew.hf.space (console; API under /api, login required). CI on every push: tests on SQLite and Postgres, secret scan, image scan, Compose test; deploys after CI passes.
+- Phase 3 (product): live at https://mugil3007-triagecrew.hf.space: a read-only demo for visitors, Hugging Face sign-in with roles, upload of your own alerts (pseudonymised, visible only to you); API under /api. CI on every push: tests on SQLite and Postgres, secret scan, image scan, Compose test; deploys after CI passes.
 - Phases 3-6 (product, deployment, MLOps loop, enterprise ops): not started.
 
 ## Phase 1 results

@@ -22,7 +22,11 @@ def _store():
     from triagecrew.agents.tools import EvidenceStore
 
     attack = Path("data/attack/enterprise-attack.json")
+    from triagecrew.ingest import UPLOADS
+
+    uploads = UPLOADS / "*.parquet" if (UPLOADS / "_empty.parquet").exists() else None  # restore() creates it
     return EvidenceStore(PROCESSED / "evidence_live.parquet", history_path=PROCESSED / "evidence_history.parquet",
+                         uploads=uploads,
                          attack_path=attack if attack.exists() else None)
 
 
@@ -36,7 +40,10 @@ def _model_info():
         load_scorer(results, json.loads((results / "metrics.json").read_text())["mlflow_run_id"])
 
     def info(key):
-        lf = pl.scan_parquet(PROCESSED / "evidence_live.parquet").filter(
+        from triagecrew.ingest import UPLOADS
+
+        files = [PROCESSED / "evidence_live.parquet", *sorted(UPLOADS.glob("*.parquet"))]  # uploads join as they come
+        lf = pl.scan_parquet(files).filter(
             (pl.col("OrgId").cast(pl.String) == key[0]) & (pl.col("IncidentId").cast(pl.String) == key[1]))
         row = scorer.score(lf, shap_k=5).row(0, named=True)
         return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features", "route")} | {

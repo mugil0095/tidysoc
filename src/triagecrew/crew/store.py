@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   job_id TEXT PRIMARY KEY, case_key TEXT UNIQUE, source TEXT, status TEXT, worker TEXT, reason TEXT,
   attempts INTEGER DEFAULT 0, not_before DOUBLE PRECISION, created_at DOUBLE PRECISION,
   updated_at DOUBLE PRECISION);
+CREATE TABLE IF NOT EXISTS tenants (username TEXT PRIMARY KEY, org_id BIGINT UNIQUE);
+CREATE TABLE IF NOT EXISTS uploads (
+  upload_id TEXT PRIMARY KEY, org_id BIGINT, owner TEXT, created_at DOUBLE PRECISION, data TEXT);
 CREATE TABLE IF NOT EXISTS spot_checks (
   case_id TEXT PRIMARY KEY, created_at DOUBLE PRECISION, analyst TEXT, grade TEXT,
   decided_at DOUBLE PRECISION);
@@ -177,3 +180,30 @@ class CaseStore:
     def record_spot_check(self, case_id: str, analyst: str, grade: str) -> bool:
         return self._x("UPDATE spot_checks SET analyst = ?, grade = ?, decided_at = ? WHERE case_id = ? "
                        "AND grade IS NULL", (analyst, grade, time.time(), case_id)) == 1
+
+    # ---------- tenants and uploads (people's own alerts) ----------
+    def tenant_org(self, username: str) -> int:
+        """The uploader's own organisation number (from 1,000,000, above GUIDE's); created on first use."""
+        for _ in range(5):  # two first uploads at once can race for the same number: try the next one
+            rows = self._rows("SELECT org_id FROM tenants WHERE username = ?", (username,))
+            if rows:
+                return int(rows[0]["org_id"])
+            self._x("INSERT OR IGNORE INTO tenants (username, org_id) "
+                    "SELECT ?, COALESCE(MAX(org_id), 999999) + 1 FROM tenants", (username,))
+        raise RuntimeError("could not assign an organisation number")
+
+    def org_owners(self) -> dict[int, str]:
+        return {int(r["org_id"]): r["username"] for r in self._rows("SELECT org_id, username FROM tenants")}
+
+    def add_upload(self, org_id: int, owner: str, data: bytes) -> str:
+        from triagecrew.ingest import encode, new_upload_id
+
+        upload_id = new_upload_id()
+        self._x("INSERT INTO uploads VALUES (?, ?, ?, ?, ?)", (upload_id, org_id, owner, time.time(), encode(data)))
+        return upload_id
+
+    def uploads(self) -> list[dict]:
+        from triagecrew.ingest import decode
+
+        return [r | {"data": decode(r["data"])} for r in self._rows("SELECT * FROM uploads ORDER BY created_at")]
+

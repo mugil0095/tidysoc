@@ -105,3 +105,40 @@ def test_health_shows_worker_stage_and_status_needs_login(env, monkeypatch):
     assert client.get("/status").status_code == 401
     st = client.get("/status", headers=tok("v", "viewer")).json()
     assert st["worker"] == worker and st["jobs"] == {"queued": 1} and st["cases"] == {}
+
+
+CSV = (b"IncidentId,AlertId,Timestamp,DetectorId,Category,EntityType,EvidenceRole\n"
+       b"INC-9,1,2024-06-04T06:05:15.000Z,7,InitialAccess,User,Impacted\n"
+       b"INC-9,2,2024-06-04T06:06:15.000Z,7,InitialAccess,Ip,Related\n")
+
+
+def test_analyst_uploads_alerts_into_their_own_org(api, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # upload files land under ./data/uploads
+    client, cases = api()
+    headers = tok("alice", "analyst") | {"Content-Type": "text/csv"}
+    r = client.post("/alerts", content=CSV, headers=headers).json()
+    org = cases.tenant_org("alice")
+    assert r["org_id"] == org and r["rows"] == 2 and len(r["incidents"]) == 1
+    assert [j["case_key"] for j in cases.jobs()] == [f"{org}:{r['incidents'][0]}"]
+    assert (tmp_path / "data" / "uploads").glob("*.parquet")
+    assert client.post("/alerts", content=CSV, headers=tok("v", "viewer") | {"Content-Type": "text/csv"}).status_code == 403
+    bad = client.post("/alerts", content=b"IncidentId\n1\n", headers=headers)
+    assert bad.status_code == 422 and "missing columns" in bad.json()["detail"]
+    big = client.post("/alerts", content=b"x" * (2 * 1024 * 1024 + 1), headers=headers)
+    assert big.status_code == 413
+
+
+def test_other_peoples_uploaded_cases_are_hidden(api):
+    client, cases = api()
+    bob_org = cases.tenant_org("bob")
+    cases.create(f"{bob_org}:5", str(bob_org), "5")
+    cases.add_spot_check(f"{bob_org}:5")
+    seen = lambda who, role: [c["case_id"] for c in client.get("/cases", headers=tok(who, role)).json()]  # noqa: E731
+    assert f"{bob_org}:5" in seen("bob", "analyst") and f"{bob_org}:5" in seen("root", "admin")
+    assert seen("alice", "approver") == [CASE]  # GUIDE cases stay visible to everyone
+    assert client.get(f"/cases/{bob_org}:5", headers=tok("alice", "approver")).status_code == 404
+    r = client.post(f"/cases/{bob_org}:5/decision", json={"approve": True}, headers=tok("alice", "approver"))
+    assert r.status_code == 404
+    assert client.get("/spot-checks", headers=tok("alice", "analyst")).json() == []
+    assert client.post(f"/spot-checks/{bob_org}:5", json={"grade": "FalsePositive"},
+                       headers=tok("alice", "analyst")).status_code == 404

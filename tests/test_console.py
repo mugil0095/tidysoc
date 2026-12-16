@@ -65,3 +65,43 @@ def test_system_status_line(monkeypatch):
     monkeypatch.setattr(httpx, "request", fake)
     line = console.system_status("tok")
     assert "running" in line and "queued 3" in line and "auto_closed 4" in line
+
+
+class Profile:
+    def __init__(self, username):
+        self.username = username
+
+
+def _claims(token):
+    import jwt
+    return jwt.decode(token, "k" * 40, algorithms=["HS256"])
+
+
+def test_who_you_are_decides_the_token(monkeypatch):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", "k" * 40)
+    monkeypatch.setenv("SPACE_AUTHOR_NAME", "Mugil3007")
+    monkeypatch.setenv("TRIAGECREW_ROLES", "alice:approver, bob:viewer")
+    monkeypatch.delenv("PUBLIC_DEMO", raising=False)
+    assert console.session_token(" pasted ", None) == "pasted"  # a pasted token always wins
+    assert _claims(console.session_token("", Profile("Mugil3007")))["role"] == "admin"  # the Space owner
+    assert _claims(console.session_token("", Profile("Alice")))["role"] == "approver"
+    assert _claims(console.session_token("", Profile("bob")))["role"] == "viewer"
+    assert _claims(console.session_token("", Profile("carol")))["role"] == "analyst"  # anyone else signed in
+    assert console.session_token("", None) == ""  # not signed in, no demo
+    monkeypatch.setenv("PUBLIC_DEMO", "1")
+    guest = _claims(console.session_token("", None))
+    assert guest["role"] == "viewer" and guest["sub"] == "public:guest"  # ":" cannot be a Hugging Face name
+
+
+def test_upload_sends_the_csv(monkeypatch):
+    seen = {}
+
+    def fake(method, url, headers, **kw):
+        seen.update(method=method, url=url, ctype=headers.get("Content-Type"), body=kw.get("content"))
+        return httpx.Response(200, json={"org_id": 1000001, "rows": 2, "incidents": ["7"]},
+                              request=httpx.Request(method, url))
+    monkeypatch.setattr(httpx, "request", fake)
+    msg = console.upload_alerts("tok", b"IncidentId,...\n")
+    assert seen["url"].endswith("/alerts") and seen["ctype"] == "text/csv" and seen["body"] == b"IncidentId,...\n"
+    assert "2 alert row(s)" in msg and "1000001" in msg
+    assert "choose a CSV" in console.upload_alerts("tok", None)

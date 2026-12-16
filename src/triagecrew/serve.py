@@ -40,15 +40,17 @@ def background(stop: threading.Event) -> None:
             WORKER["stage"] = "no data"
             print("no GUIDE evidence: console and API only, no worker", flush=True)
             return
+        db = os.environ.get("DATABASE_URL") or Path(os.environ.get("TRIAGECREW_HOME", "data/crew")) / "cases.db"
         if os.environ.get("REPLAY_LIMIT"):  # feed test incidents slowly; already-queued ones are skipped
             from triagecrew.replay import replay
 
-            db = os.environ.get("DATABASE_URL") or Path(os.environ.get("TRIAGECREW_HOME", "data/crew")) / "cases.db"
             threading.Thread(target=replay, daemon=True, args=(CaseStore(db), EVIDENCE),
                              kwargs={"speed": float(os.environ.get("REPLAY_SPEED", "0.05")),
                                      "limit": int(os.environ["REPLAY_LIMIT"])}).start()
+        from triagecrew.ingest import restore
         from triagecrew.worker import build_worker, run
 
+        restore(CaseStore(db))  # uploaded alerts back on this disk (a restarted Space starts empty)
         WORKER["stage"] = "loading models"
         parts = build_worker()
         WORKER["stage"] = "running"

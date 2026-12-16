@@ -1,0 +1,67 @@
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from triagecrew.data.columns import GUIDE_COLUMNS, MISSING_IDS
+from triagecrew.ingest import SCHEMA, TEMPLATE, parse_upload
+
+GOOD = (b"IncidentId,AlertId,Timestamp,DetectorId,Category,EntityType,EvidenceRole,AccountUpn,IncidentGrade\n"
+        b"5,1,2024-06-04T06:05:15.000Z,7,InitialAccess,User,Impacted,alice@corp.com,TruePositive\n"
+        b"5,2,2024-06-04T06:06:15.000Z,7,InitialAccess,Ip,Related,,\n")
+
+
+def test_upload_becomes_guide_rows_for_the_uploaders_org():
+    df = parse_upload(GOOD, org_id=1_000_001)
+    assert df.columns == GUIDE_COLUMNS and df.height == 2
+    assert df["OrgId"].to_list() == [1_000_001, 1_000_001]
+    assert df["IncidentGrade"].null_count() == 2  # analyst labels are never taken from uploads
+    upn = df["AccountUpn"].to_list()
+    assert upn[0] > 10**12 and upn[0] == parse_upload(GOOD, org_id=1_000_001)["AccountUpn"][0]  # stable pseudonym
+    assert upn[1] == int(MISSING_IDS["AccountUpn"])  # empty -> GUIDE's "missing" placeholder
+    assert df["DeviceId"].to_list() == [int(MISSING_IDS["DeviceId"])] * 2  # absent column -> placeholder
+
+
+def test_schema_matches_the_evidence_file():
+    assert dict(parse_upload(GOOD, org_id=1_000_001).schema) == SCHEMA
+    live = Path("data/processed/evidence_live.parquet")
+    if not live.exists():
+        pytest.skip("GUIDE evidence not present (CI)")
+    assert dict(pl.read_parquet_schema(live)) == SCHEMA
+
+
+@pytest.mark.parametrize("body, msg", [
+    (b"IncidentId,AlertId\n1,2\n", "missing columns"),
+    (GOOD.replace(b"2024-06-04T06:05:15.000Z", b"yesterday"), "Timestamp"),
+    (GOOD.split(b"\n")[0] + b"\n", "no rows"),
+    (b"\xff\xfe not csv", "CSV"),
+])
+def test_bad_uploads_are_refused_with_a_reason(body, msg):
+    with pytest.raises(ValueError, match=msg):
+        parse_upload(body, org_id=1)
+
+
+def test_row_limit():
+    rows = GOOD.split(b"\n")
+    with pytest.raises(ValueError, match="at most 2"):
+        parse_upload(rows[0] + b"\n" + b"\n".join([rows[1]] * 3) + b"\n", org_id=1, max_rows=2)
+
+
+def test_template_is_a_valid_upload():
+    assert parse_upload(TEMPLATE.encode(), org_id=9).height >= 1
+
+
+def test_restore_rewrites_upload_files_after_a_restart(tmp_path, monkeypatch):
+    from triagecrew.crew.store import CaseStore
+    from triagecrew.ingest import restore, save
+
+    monkeypatch.chdir(tmp_path)
+    store = CaseStore(str(tmp_path / "c.db"))
+    org = store.tenant_org("alice")
+    keys = save(store, parse_upload(GOOD, org), org, "alice")
+    assert keys == [(str(org), "5")] and [j["case_key"] for j in store.jobs()] == [f"{org}:5"]
+    for f in (tmp_path / "data" / "uploads").glob("*.parquet"):
+        f.unlink()  # a restarted Space starts with an empty disk
+    assert restore(store) == 1
+    files = sorted(p.name for p in (tmp_path / "data" / "uploads").glob("*.parquet"))
+    assert "_empty.parquet" in files and len(files) == 2

@@ -21,6 +21,7 @@ sdk: gradio
 sdk_version: {GRADIO}
 python_version: "3.12"
 app_file: app.py
+hf_oauth: true
 pinned: false
 short_description: Multi-agent security alert triage with human approval
 ---

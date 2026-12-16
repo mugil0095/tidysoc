@@ -16,10 +16,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.crew.graph import build_crew, case_summary, decide
 from triagecrew.crew.store import CaseStore
+from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
+from triagecrew.ingest import parse_upload, save
 
 MAX_BODY = 8 * 1024
-CASE_ID = r"^\d{1,12}:\d{1,12}$"
-DIGITS = r"^\d{1,12}$"
+DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 
 class Incident(BaseModel):
@@ -45,7 +46,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
-        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+        limit = MAX_UPLOAD if request.url.path.endswith("/alerts") else MAX_BODY
+        if int(request.headers.get("content-length") or 0) > limit:
             return JSONResponse({"detail": "body too large"}, status_code=413)
         return await call_next(request)
 
@@ -57,9 +59,17 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(429, "too many decisions; wait a minute")
         q.append(now)
 
-    def existing(case_id: str) -> dict:
+    def hidden(case_id: str, user: User, owners: dict | None = None) -> bool:
+        """Cases from someone's uploaded alerts are theirs (and admins'); GUIDE cases are visible to everyone."""
+        if user.role == "admin":
+            return False
+        org = int(case_id.split(":", 1)[0]) if case_id.split(":", 1)[0].isdigit() else None
+        owner = (owners if owners is not None else cases.org_owners()).get(org)
+        return owner is not None and owner != user.sub
+
+    def existing(case_id: str, user: User) -> dict:
         case = cases.get(case_id)
-        if not case:
+        if not case or hidden(case_id, user):  # same answer as a missing case: says nothing about others' data
             raise HTTPException(404, "no such case")
         return case
 
@@ -78,13 +88,14 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         return {"job_id": job}
 
     @app.get("/cases")
-    def list_cases(status: str | None = None, _: User = Depends(require("viewer"))):
+    def list_cases(status: str | None = None, user: User = Depends(require("viewer"))):
+        owners = cases.org_owners()
         return [{k: c[k] for k in ("case_id", "status", "reason", "approvers_needed", "updated_at")}
-                for c in cases.list_cases(status)]
+                for c in cases.list_cases(status) if not hidden(c["case_id"], user, owners)]
 
     @app.get("/cases/{case_id}")
-    def get_case(case_id: str, _: User = Depends(require("viewer"))):
-        existing(case_id)
+    def get_case(case_id: str, user: User = Depends(require("viewer"))):
+        existing(case_id, user)
         return case_summary(cases, case_id) | {"audit": cases.audit_log(case_id),
                                                "approvals": cases.approvals(case_id),
                                                "actions": cases.actions(case_id)}
@@ -92,22 +103,37 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
         rate_limited(user)
-        before = existing(case_id)["status"]
+        before = existing(case_id, user)["status"]
         status = decide(graph, cases, case_id, user.sub, body.approve)  # audits an ignored decision itself
         if before != "awaiting_approval":
             raise HTTPException(409, f"case is {status}, not awaiting approval")
         return {"status": status}
 
     @app.get("/spot-checks")
-    def spot_checks(_: User = Depends(require("analyst"))):
-        return cases.spot_checks()
+    def spot_checks(user: User = Depends(require("analyst"))):
+        owners = cases.org_owners()
+        return [c for c in cases.spot_checks() if not hidden(c["case_id"], user, owners)]
 
     @app.post("/spot-checks/{case_id}")
     def spot_check(case_id: str, body: SpotCheck, user: User = Depends(require("analyst"))):
+        if hidden(case_id, user):
+            raise HTTPException(404, "no such case")
         if not cases.record_spot_check(case_id, user.sub, body.grade):
             raise HTTPException(409, "no open spot-check for this case")
         cases.audit(case_id, "spot_check", analyst=user.sub, grade=body.grade)
         return {"ok": True}
+
+    @app.post("/alerts")
+    async def upload(request: Request, user: User = Depends(require("analyst"))):
+        """A CSV of alerts in GUIDE's columns, for the uploader's own organisation (see triagecrew.ingest)."""
+        org = cases.tenant_org(user.sub)
+        try:
+            df = parse_upload(await request.body(), org)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        keys = save(cases, df, org, user.sub)
+        cases.audit(f"upload:{org}", "uploaded", owner=user.sub, rows=df.height, incidents=len(keys))
+        return {"org_id": org, "rows": df.height, "incidents": [k[1] for k in keys]}
 
     return app
 
