@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS spot_checks (
   decided_at DOUBLE PRECISION);
 CREATE TABLE IF NOT EXISTS labels (
   seq {serial}, case_id TEXT, grade TEXT, analyst TEXT, role TEXT, source TEXT, ts DOUBLE PRECISION);
+CREATE TABLE IF NOT EXISTS scored (
+  case_id TEXT PRIMARY KEY, ts DOUBLE PRECISION, pred TEXT, p_tp DOUBLE PRECISION, features_json TEXT);
 """
 
 
@@ -195,6 +197,15 @@ class CaseStore:
     def latest_labels(self) -> list[dict]:
         """One label per case: the most recent, so a wrong correction can be corrected again."""
         return list({r["case_id"]: r for r in self.labels()}.values())
+
+    # ---------- scored incidents (router inputs and prediction, for drift) ----------
+    def add_scored(self, case_id: str, pred: str, p_tp: float, features: list[float]) -> None:
+        self._x("INSERT OR IGNORE INTO scored VALUES (?, ?, ?, ?, ?)",
+                (case_id, time.time(), pred, float(p_tp), json.dumps([round(float(v), 6) for v in features])))
+
+    def scored(self, since: float) -> list[dict]:
+        rows = self._rows("SELECT * FROM scored WHERE ts >= ? ORDER BY ts", (since,))
+        return [r | {"features": json.loads(r.pop("features_json"))} for r in rows]
 
     # ---------- tenants and uploads (people's own alerts) ----------
     def tenant_org(self, username: str) -> int:

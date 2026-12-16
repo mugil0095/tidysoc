@@ -175,3 +175,24 @@ def test_nobody_grades_someone_elses_upload(api):
     assert client.post(f"/cases/{bob_org}:5/grade", json={"grade": "TruePositive"},
                        headers=tok("alice", "analyst")).status_code == 404
     assert cases.latest_labels() == []
+
+
+def test_model_health_compares_recent_incidents_with_the_reference(env, monkeypatch):
+    import numpy as np
+
+    from triagecrew.drift import profile
+
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    rng = np.random.default_rng(0)
+    ref = profile(rng.poisson(3, (5000, 2)).astype(float), rng.choice(["TruePositive", "FalsePositive"], 5000),
+                  ["n_alerts", "n_detectors"])
+    for i in range(150):
+        cases.add_scored(f"1:{i}", "TruePositive", 0.9, [float(rng.poisson(3)), float(rng.poisson(3))])
+    client = TestClient(create_app(cases, graph, drift_reference=ref))
+    assert client.get("/model/health").status_code == 401
+    body = client.get("/model/health", headers=tok("v", "viewer")).json()
+    assert body["n"] == 150 and body["pred_mix"] == {"TruePositive": 1.0} and body["level"] == "drift"
+    assert [d["n"] for d in body["daily"]] == [150]
+    assert TestClient(create_app(cases, graph)).get("/model/health", headers=tok("v", "viewer")).json() == \
+        {"available": False, "detail": "no drift reference for this model"}

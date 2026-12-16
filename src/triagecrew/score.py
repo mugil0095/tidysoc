@@ -39,11 +39,15 @@ class Scorer:
     model: object
     raw_model: object
 
-    def score(self, evidence: pl.LazyFrame, shap_k: int = 3) -> pl.DataFrame:
+    def matrix(self, evidence: pl.LazyFrame) -> tuple[pl.DataFrame, np.ndarray]:
+        """Incident features and the model's input matrix (columns in `self.columns` order)."""
         feats, _ = build_incident_features(evidence, self.vocabs)
         for col, enc in self.encoders.items():
             feats = _apply_saved_encoder(feats, col, enc)
-        X, _ = feature_matrix(feats, self.columns)
+        return feats, feature_matrix(feats, self.columns)[0]
+
+    def score(self, evidence: pl.LazyFrame, shap_k: int = 3, features: bool = False) -> pl.DataFrame:
+        feats, X = self.matrix(evidence)
         proba = predict_proba(self.model, X)
         pred = np.asarray(LABELS)[proba.argmax(axis=1)]
         reasons = top_shap_features(self.raw_model, X, self.columns, k=shap_k)
@@ -54,6 +58,7 @@ class Scorer:
             pl.Series("pred", pred),
             pl.Series("route", [route(p, c, self.threshold) for p, c in zip(proba[:, 0], pred)]),
             pl.Series("top_features", [[f"{n} ({v:+.2f})" for n, v in r] for r in reasons]),
+            *([pl.Series("features", X.tolist())] if features else []),
         )
 
 

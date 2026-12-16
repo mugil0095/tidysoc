@@ -39,15 +39,16 @@ def _model_info():
     scorer = load_bundle(bundle) if bundle.exists() else \
         load_scorer(results, json.loads((results / "metrics.json").read_text())["mlflow_run_id"])
 
-    def info(key):
+    def info(key, features=False):
+        """`features`: also the model's inputs (for drift); kept out of the crew's evidence pack."""
         from triagecrew.ingest import UPLOADS
 
         files = [PROCESSED / "evidence_live.parquet", *sorted(UPLOADS.glob("*.parquet"))]  # uploads join as they come
         lf = pl.scan_parquet(files).filter(
             (pl.col("OrgId").cast(pl.String) == key[0]) & (pl.col("IncidentId").cast(pl.String) == key[1]))
-        row = scorer.score(lf, shap_k=5).row(0, named=True)
+        row = scorer.score(lf, shap_k=5, features=features).row(0, named=True)
         return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features", "route")} | {
-            "note": "Phase 1 LightGBM score; route: " + row["route"]}
+            "note": "Phase 1 LightGBM score; route: " + row["route"]} | ({"features": row["features"]} if features else {})
     return info
 
 

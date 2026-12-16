@@ -116,3 +116,14 @@ def test_grade_correction_posts_the_grade(api):
 def test_case_detail_shows_the_latest_label(api, monkeypatch):
     monkeypatch.setitem(DETAIL, "labels", [{"grade": "FalsePositive", "analyst": "carol", "source": "spot_check"}])
     assert "**Label:** FalsePositive by carol (spot_check)" in console.case_detail("tok", "1:2")
+
+
+def test_model_health_renders_levels_and_the_daily_mix(monkeypatch):
+    body = {"n": 150, "hours": 24, "level": "drift", "pred_psi": 0.31, "pred_mix": {"TruePositive": 1.0},
+            "ref_pred_mix": {"TruePositive": 0.4, "FalsePositive": 0.6},
+            "features": [{"feature": "n_alerts", "psi": 0.02, "level": "ok"}],
+            "daily": [{"day": "2026-12-16", "n": 150, "pred_mix": {"TruePositive": 1.0}}]}
+    monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
+        200, json=body, request=httpx.Request(m, u)))
+    md, rows = console.model_health("tok")
+    assert "drift" in md and "0.310" in md and rows == [["n_alerts", 0.02, "ok"]]

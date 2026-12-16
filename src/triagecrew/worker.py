@@ -23,7 +23,8 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
     case_id = job["case_key"]
     key = tuple(case_id.split(":"))
     try:
-        info = model_info(key)
+        info = model_info(key, features=True)
+        cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"))  # for drift; not in the audit
         if info["route"] == "fast_path":
             existing = cases.get(case_id)
             # a case left escalated by an LLM outage has no proposal, so the model's routing can still close it

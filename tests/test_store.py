@@ -105,3 +105,14 @@ def test_the_latest_label_per_case_wins(url):
     assert [r["grade"] for r in s.labels("1:2")] == ["TruePositive", "BenignPositive"]
     assert {r["case_id"]: (r["grade"], r["analyst"]) for r in s.latest_labels()} == {
         "1:2": ("BenignPositive", "erin"), "3:4": ("FalsePositive", "dan")}
+
+
+def test_scored_incidents_are_kept_once_with_their_features(url):
+    s = CaseStore(url)
+    s.add_scored("1:2", "TruePositive", 0.9, [1.0, 2.5])
+    s.add_scored("1:2", "FalsePositive", 0.1, [9.0, 9.0])  # a retried job is not counted twice
+    s.add_scored("3:4", "BenignPositive", 0.2, [0.0, 1.0])
+    rows = s.scored(since=0)
+    assert [(r["case_id"], r["pred"], r["features"]) for r in rows] == [
+        ("1:2", "TruePositive", [1.0, 2.5]), ("3:4", "BenignPositive", [0.0, 1.0])]
+    assert s.scored(since=rows[-1]["ts"] + 1) == []

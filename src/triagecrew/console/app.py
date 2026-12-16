@@ -162,6 +162,28 @@ def spot_save(token: str, case_id: str, grade: str) -> str:
     return f"Saved {grade} for {case_id.strip()}."
 
 
+def model_health(token: str, hours: int = 24):
+    """Markdown summary and the feature PSI table (worst first)."""
+    try:
+        h = call(token, "GET", "/model/health", params={"hours": int(hours)})
+    except ApiError as e:
+        return str(e), []
+    if not h.get("available", True):
+        return h["detail"], []
+    mix = ", ".join(f"{k} {v:.0%}" for k, v in h["pred_mix"].items()) or "none"
+    ref = ", ".join(f"{k} {v:.0%}" for k, v in h["ref_pred_mix"].items())
+    pred_psi = "n/a" if h["pred_psi"] is None else f"{h['pred_psi']:.3f}"
+    lines = [f"### Drift: {h['level']}",
+             f"{h['n']} incident(s) scored in the last {h['hours']} h. PSI under 0.1 is stable, 0.1-0.25 worth "
+             "watching, over 0.25 drift" + ("; fewer than 100 incidents give no verdict." if h["level"] == "too_few"
+                                            else "."),
+             f"**Predicted mix:** {mix} (training: {ref}) · PSI {pred_psi}",
+             "**Daily mix:** " + (" · ".join(f"{d['day']}: {d['n']} ("
+                                             + ", ".join(f"{k} {v:.0%}" for k, v in d["pred_mix"].items()) + ")"
+                                             for d in h["daily"]) or "none")]
+    return "\n\n".join(lines), [[f["feature"], f["psi"], f["level"]] for f in h["features"]]
+
+
 def upload_alerts(token: str, data: bytes | None) -> str:
     if not data:
         return "Please choose a CSV file first."
@@ -210,6 +232,9 @@ def build() -> gr.Blocks:
 
     def h_spot_save(t, c, g, profile: gr.OAuthProfile | None):
         return spot_save(session_token(t, profile), c, g)
+
+    def h_health(t, hours, profile: gr.OAuthProfile | None):
+        return model_health(session_token(t, profile), hours)
 
     def h_upload(t, data, profile: gr.OAuthProfile | None):
         return upload_alerts(session_token(t, profile), data)
@@ -263,6 +288,15 @@ def build() -> gr.Blocks:
             spot_refresh.click(h_spots, [token], [spots, spot_msg])
             spots.select(_row_id, None, spot_id)
             save.click(h_spot_save, [token, spot_id, grade], saved)
+        with gr.Tab("Model health"):
+            gr.Markdown("Do recent incidents look like the ones the model learned from? PSI compares each "
+                        "router feature and the predicted-grade mix with the training sample.")
+            with gr.Row():
+                hours = gr.Number(24, label="Last hours", precision=0, minimum=1, maximum=720)
+                health_refresh = gr.Button("Refresh")
+            health = gr.Markdown()
+            psi_table = gr.Dataframe(headers=["feature", "psi", "level"], interactive=False)
+            health_refresh.click(h_health, [token, hours], [health, psi_table])
         with gr.Tab("Upload alerts"):
             gr.Markdown(
                 f"Upload a CSV of your own alerts (up to {MAX_ROWS:,} rows, 2 MB) in GUIDE's columns. Required: "

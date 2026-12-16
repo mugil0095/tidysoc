@@ -3,19 +3,22 @@
   uvicorn --factory triagecrew.api.app:from_env
 """
 
+import json
 import os
 import time
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+import numpy as np
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.crew.graph import build_crew, case_summary, decide
 from triagecrew.crew.store import CaseStore
+from triagecrew.drift import report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
 
@@ -39,8 +42,10 @@ class Grade(BaseModel):
     grade: Literal["TruePositive", "BenignPositive", "FalsePositive"]
 
 
-def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: dict | None = None) -> FastAPI:
-    """`worker`: a live dict {stage, error} kept by whoever runs the worker (serve.py), if any."""
+def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: dict | None = None,
+               drift_reference: dict | None = None) -> FastAPI:
+    """`worker`: a live dict {stage, error} kept by whoever runs the worker (serve.py), if any.
+    `drift_reference`: the production model's training profile (triagecrew.drift.profile), if it has one."""
     app = FastAPI(title="triagecrew", docs_url=None, redoc_url=None)
     recent: dict[str, deque] = defaultdict(deque)  # shortcut: per-process limiter; move to Postgres/Redis if >1 API replica
 
@@ -134,6 +139,22 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         cases.audit(case_id, "graded", analyst=user.sub, grade=body.grade)
         return {"ok": True}
 
+    @app.get("/model/health")
+    def model_health(hours: int = Query(24, ge=1, le=720), _: User = Depends(require("viewer"))):
+        """Drift of the last `hours` of scored incidents against the training profile, plus the daily mix."""
+        if drift_reference is None:
+            return {"available": False, "detail": "no drift reference for this model"}
+        now = time.time()
+        rows = cases.scored(since=now - 14 * 86400)
+        recent = [r for r in rows if r["ts"] >= now - hours * 3600]
+        X = np.array([r["features"] for r in recent], dtype=float).reshape(len(recent), -1)
+        by_day = defaultdict(list)
+        for r in rows:
+            by_day[time.strftime("%Y-%m-%d", time.gmtime(r["ts"]))].append(r["pred"])
+        daily = [{"day": d, "n": len(p), "pred_mix": {k: round(v / len(p), 4) for k, v in sorted(Counter(p).items())}}
+                 for d, p in sorted(by_day.items())]
+        return report(drift_reference, X, [r["pred"] for r in recent]) | {"hours": hours, "daily": daily}
+
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("analyst"))):
         """A CSV of alerts in GUIDE's columns, for the uploader's own organisation (see triagecrew.ingest)."""
@@ -156,4 +177,6 @@ def from_env(worker: dict | None = None) -> FastAPI:
     cases = CaseStore(os.environ.get("DATABASE_URL") or home / "cases.db")
     # decisions resume at the approval step, which needs no LLM, guard, evidence or model
     graph = build_crew(None, cases, None, None, None, os.environ.get("DATABASE_URL") or home / "checkpoints.db")
-    return create_app(cases, graph, worker=worker)
+    ref = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")) / "drift_reference.json"
+    return create_app(cases, graph, worker=worker,
+                      drift_reference=json.loads(ref.read_text()) if ref.exists() else None)
