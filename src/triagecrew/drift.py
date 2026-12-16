@@ -8,7 +8,8 @@ bundle so the deployed app needs no training data. Usual reading: < 0.1 stable, 
 import numpy as np
 
 LEVELS = (0.1, 0.25)
-MIN_N = 100  # fewer incidents than this give noisy shares: no verdict
+MIN_N = 500  # measured on live GUIDE incidents: at 120 noise alone reads "watch", from 500 no false alarms
+MAX_N = 5000  # most recent incidents a report uses: plenty for PSI, bounded work per request
 EPS = 1e-4  # an empty bin would make PSI infinite
 
 

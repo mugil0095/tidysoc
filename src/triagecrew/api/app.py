@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.crew.graph import build_crew, case_summary, decide
 from triagecrew.crew.store import CaseStore
-from triagecrew.drift import report
+from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
 
@@ -145,15 +145,16 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         if drift_reference is None:
             return {"available": False, "detail": "no drift reference for this model"}
         now = time.time()
-        rows = cases.scored(since=now - 14 * 86400)
-        recent = [r for r in rows if r["ts"] >= now - hours * 3600]
+        recent = cases.scored(since=now - hours * 3600, limit=MAX_N)
+        rows = cases.scored(since=now - 14 * 86400, features=False)
         X = np.array([r["features"] for r in recent], dtype=float).reshape(len(recent), -1)
         by_day = defaultdict(list)
         for r in rows:
             by_day[time.strftime("%Y-%m-%d", time.gmtime(r["ts"]))].append(r["pred"])
         daily = [{"day": d, "n": len(p), "pred_mix": {k: round(v / len(p), 4) for k, v in sorted(Counter(p).items())}}
                  for d, p in sorted(by_day.items())]
-        return report(drift_reference, X, [r["pred"] for r in recent]) | {"hours": hours, "daily": daily}
+        return report(drift_reference, X, [r["pred"] for r in recent]) | {
+            "hours": hours, "capped": len(recent) == MAX_N, "daily": daily}
 
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("analyst"))):

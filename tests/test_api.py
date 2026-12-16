@@ -187,12 +187,12 @@ def test_model_health_compares_recent_incidents_with_the_reference(env, monkeypa
     rng = np.random.default_rng(0)
     ref = profile(rng.poisson(3, (5000, 2)).astype(float), rng.choice(["TruePositive", "FalsePositive"], 5000),
                   ["n_alerts", "n_detectors"])
-    for i in range(150):
+    for i in range(600):
         cases.add_scored(f"1:{i}", "TruePositive", 0.9, [float(rng.poisson(3)), float(rng.poisson(3))])
     client = TestClient(create_app(cases, graph, drift_reference=ref))
     assert client.get("/model/health").status_code == 401
     body = client.get("/model/health", headers=tok("v", "viewer")).json()
-    assert body["n"] == 150 and body["pred_mix"] == {"TruePositive": 1.0} and body["level"] == "drift"
-    assert [d["n"] for d in body["daily"]] == [150]
+    assert body["n"] == 600 and body["pred_mix"] == {"TruePositive": 1.0} and body["level"] == "drift"
+    assert [d["n"] for d in body["daily"]] == [600]
     assert TestClient(create_app(cases, graph)).get("/model/health", headers=tok("v", "viewer")).json() == \
         {"available": False, "detail": "no drift reference for this model"}

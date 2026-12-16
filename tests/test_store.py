@@ -111,8 +111,10 @@ def test_scored_incidents_are_kept_once_with_their_features(url):
     s = CaseStore(url)
     s.add_scored("1:2", "TruePositive", 0.9, [1.0, 2.5])
     s.add_scored("1:2", "FalsePositive", 0.1, [9.0, 9.0])  # a retried job is not counted twice
-    s.add_scored("3:4", "BenignPositive", 0.2, [0.0, 1.0])
+    s.add_scored("3:4", "BenignPositive", 0.2, [0.0, 0.6820345678901234])  # kept exactly (sits on a bin edge)
     rows = s.scored(since=0)
     assert [(r["case_id"], r["pred"], r["features"]) for r in rows] == [
-        ("1:2", "TruePositive", [1.0, 2.5]), ("3:4", "BenignPositive", [0.0, 1.0])]
+        ("1:2", "TruePositive", [1.0, 2.5]), ("3:4", "BenignPositive", [0.0, 0.6820345678901234])]
     assert s.scored(since=rows[-1]["ts"] + 1) == []
+    assert [r["case_id"] for r in s.scored(since=0, limit=1)] == ["3:4"]  # the most recent
+    assert "features" not in s.scored(since=0, features=False)[0]

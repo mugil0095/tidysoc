@@ -14,6 +14,7 @@ import gradio as gr
 import httpx
 
 from triagecrew.api.auth import issue_token
+from triagecrew.drift import MAX_N, MIN_N
 from triagecrew.ingest import MAX_ROWS, REQUIRED, TEMPLATE
 
 STATUSES = ["awaiting_approval", "escalated", "auto_closed", "closed_no_action", "actioned", "rejected",
@@ -174,8 +175,9 @@ def model_health(token: str, hours: int = 24):
     ref = ", ".join(f"{k} {v:.0%}" for k, v in h["ref_pred_mix"].items())
     pred_psi = "n/a" if h["pred_psi"] is None else f"{h['pred_psi']:.3f}"
     lines = [f"### Drift: {h['level']}",
-             f"{h['n']} incident(s) scored in the last {h['hours']} h. PSI under 0.1 is stable, 0.1-0.25 worth "
-             "watching, over 0.25 drift" + ("; fewer than 100 incidents give no verdict." if h["level"] == "too_few"
+             f"{h['n']} incident(s) scored in the last {h['hours']} h"
+             + (f" (the latest {MAX_N:,} only)" if h.get("capped") else "") + ". PSI under 0.1 is stable, 0.1-0.25 worth "
+             "watching, over 0.25 drift" + (f"; fewer than {MIN_N} incidents give no verdict." if h["level"] == "too_few"
                                             else "."),
              f"**Predicted mix:** {mix} (training: {ref}) · PSI {pred_psi}",
              "**Daily mix:** " + (" · ".join(f"{d['day']}: {d['n']} ("

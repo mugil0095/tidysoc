@@ -200,12 +200,16 @@ class CaseStore:
 
     # ---------- scored incidents (router inputs and prediction, for drift) ----------
     def add_scored(self, case_id: str, pred: str, p_tp: float, features: list[float]) -> None:
+        # full precision: many values sit exactly on a drift bin edge, and rounding would move them across it
         self._x("INSERT OR IGNORE INTO scored VALUES (?, ?, ?, ?, ?)",
-                (case_id, time.time(), pred, float(p_tp), json.dumps([round(float(v), 6) for v in features])))
+                (case_id, time.time(), pred, float(p_tp), json.dumps([float(v) for v in features])))
 
-    def scored(self, since: float) -> list[dict]:
-        rows = self._rows("SELECT * FROM scored WHERE ts >= ? ORDER BY ts", (since,))
-        return [r | {"features": json.loads(r.pop("features_json"))} for r in rows]
+    def scored(self, since: float, limit: int | None = None, features: bool = True) -> list[dict]:
+        """Oldest first; `limit` keeps the most recent rows, `features=False` skips the large column."""
+        cols = "*" if features else "case_id, ts, pred, p_tp"
+        rows = self._rows(f"SELECT {cols} FROM scored WHERE ts >= ? ORDER BY ts DESC"
+                          + (" LIMIT ?" if limit else ""), (since, limit) if limit else (since,))[::-1]
+        return [r | {"features": json.loads(r.pop("features_json"))} if features else r for r in rows]
 
     # ---------- tenants and uploads (people's own alerts) ----------
     def tenant_org(self, username: str) -> int:
