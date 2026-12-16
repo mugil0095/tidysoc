@@ -1,8 +1,10 @@
 import os
+import re
 
 import polars as pl
 import pytest
 
+from triagecrew.crew.store import SCHEMA
 from triagecrew.data.columns import GUIDE_COLUMNS
 
 
@@ -17,7 +19,7 @@ def make_evidence():
     return _evidence
 
 
-TABLES = ("cases", "audit", "approvals", "actions", "jobs", "spot_checks",
+TABLES = (*re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA),  # every store table, new ones included
           "checkpoints", "checkpoint_writes", "checkpoint_blobs", "checkpoint_migrations")
 
 
