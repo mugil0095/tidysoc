@@ -95,3 +95,13 @@ def test_each_uploader_gets_one_org_and_uploads_are_kept(url):
     assert s.org_owners() == {a: "alice", b: "bob"}
     up = s.add_upload(a, "alice", b"PAR1data")
     assert [(u["upload_id"], u["org_id"], u["data"]) for u in s.uploads()] == [(up, a, b"PAR1data")]
+
+
+def test_the_latest_label_per_case_wins(url):
+    s = CaseStore(url)
+    s.add_label("1:2", "TruePositive", "carol", "analyst", "correction")
+    s.add_label("3:4", "FalsePositive", "dan", "analyst", "spot_check")
+    s.add_label("1:2", "BenignPositive", "erin", "approver", "correction")  # a wrong label corrected again
+    assert [r["grade"] for r in s.labels("1:2")] == ["TruePositive", "BenignPositive"]
+    assert {r["case_id"]: (r["grade"], r["analyst"]) for r in s.latest_labels()} == {
+        "1:2": ("BenignPositive", "erin"), "3:4": ("FalsePositive", "dan")}

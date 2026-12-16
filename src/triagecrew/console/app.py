@@ -123,6 +123,9 @@ def case_detail(token: str, case_id: str) -> str:
     if case["status"] == "awaiting_approval":
         lines.append(f"Needs {case.get('approvers_needed') or 1} approver(s); {len(case['approvals'])} so far. "
                      "You approve as the person on your token.")
+    if case.get("labels"):
+        lb = case["labels"][-1]
+        lines.append(f"**Label:** {lb['grade']} by {lb['analyst']} ({lb['source']})")
     lines.append("**Audit trail:** " + " → ".join(e["event"] for e in case["audit"]))
     return "\n\n".join(lines)
 
@@ -133,6 +136,14 @@ def decide(token: str, case_id: str, approve: bool) -> str:
     except ApiError as e:
         return str(e)
     return f"Case {case_id.strip()} is now **{res['status']}**."
+
+
+def correct_grade(token: str, case_id: str, grade: str) -> str:
+    try:
+        call(token, "POST", f"/cases/{checked(case_id)}/grade", json={"grade": grade})
+    except ApiError as e:
+        return str(e)
+    return f"Saved {grade} for {case_id.strip()} as a label."
 
 
 def spot_list(token: str):
@@ -191,6 +202,9 @@ def build() -> gr.Blocks:
     def h_reject(t, c, profile: gr.OAuthProfile | None):
         return decide(session_token(t, profile), c, False)
 
+    def h_correct(t, c, g, profile: gr.OAuthProfile | None):
+        return correct_grade(session_token(t, profile), c, g)
+
     def h_spots(t, profile: gr.OAuthProfile | None):
         return spot_list(session_token(t, profile))
 
@@ -225,12 +239,17 @@ def build() -> gr.Blocks:
                 approve = gr.Button("Approve", variant="primary")
                 reject = gr.Button("Reject", variant="stop")
             outcome = gr.Markdown()
+            with gr.Row():
+                fix_grade = gr.Dropdown(GRADES, value="TruePositive", label="Correct grade (stored as a label)")
+                fix = gr.Button("Save label")
+            fixed = gr.Markdown()
             refresh.click(h_list, [token, status], [table, listed])
             refresh.click(h_status, [token], system)
             table.select(_row_id, None, case_id)
             open_case.click(h_detail, [token, case_id], detail)
             approve.click(h_approve, [token, case_id], outcome)
             reject.click(h_reject, [token, case_id], outcome)
+            fix.click(h_correct, [token, case_id, fix_grade], fixed)
         with gr.Tab("Spot-checks"):
             gr.Markdown("A 2% random sample of auto-closed cases. Your grade is stored as a label for retraining.")
             spot_refresh = gr.Button("Refresh")

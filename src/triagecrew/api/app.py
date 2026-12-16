@@ -34,7 +34,7 @@ class Decision(BaseModel):
     approve: bool
 
 
-class SpotCheck(BaseModel):
+class Grade(BaseModel):
     model_config = ConfigDict(extra="forbid")
     grade: Literal["TruePositive", "BenignPositive", "FalsePositive"]
 
@@ -98,7 +98,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         existing(case_id, user)
         return case_summary(cases, case_id) | {"audit": cases.audit_log(case_id),
                                                "approvals": cases.approvals(case_id),
-                                               "actions": cases.actions(case_id)}
+                                               "actions": cases.actions(case_id),
+                                               "labels": cases.labels(case_id)}
 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
@@ -115,12 +116,22 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         return [c for c in cases.spot_checks() if not hidden(c["case_id"], user, owners)]
 
     @app.post("/spot-checks/{case_id}")
-    def spot_check(case_id: str, body: SpotCheck, user: User = Depends(require("analyst"))):
+    def spot_check(case_id: str, body: Grade, user: User = Depends(require("analyst"))):
         if hidden(case_id, user):
             raise HTTPException(404, "no such case")
         if not cases.record_spot_check(case_id, user.sub, body.grade):
             raise HTTPException(409, "no open spot-check for this case")
+        cases.add_label(case_id, body.grade, user.sub, user.role, "spot_check")
         cases.audit(case_id, "spot_check", analyst=user.sub, grade=body.grade)
+        return {"ok": True}
+
+    @app.post("/cases/{case_id}/grade")
+    def grade(case_id: str, body: Grade, user: User = Depends(require("analyst"))):
+        """A person's correction of the case's grade: a label for retraining (the latest one per case counts)."""
+        rate_limited(user)
+        existing(case_id, user)
+        cases.add_label(case_id, body.grade, user.sub, user.role, "correction")
+        cases.audit(case_id, "graded", analyst=user.sub, grade=body.grade)
         return {"ok": True}
 
     @app.post("/alerts")

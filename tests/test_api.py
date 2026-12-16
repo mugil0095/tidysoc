@@ -142,3 +142,36 @@ def test_other_peoples_uploaded_cases_are_hidden(api):
     assert client.get("/spot-checks", headers=tok("alice", "analyst")).json() == []
     assert client.post(f"/spot-checks/{bob_org}:5", json={"grade": "FalsePositive"},
                        headers=tok("alice", "analyst")).status_code == 404
+
+
+def test_analyst_corrects_a_grade_and_can_correct_it_again(api):
+    client, cases = api()
+    url = f"/cases/{CASE}/grade"
+    assert client.post(url, json={"grade": "TruePositive"}, headers=tok("v", "viewer")).status_code == 403
+    assert client.post(url, json={"grade": "Nope"}, headers=tok("carol", "analyst")).status_code == 422
+    assert client.post("/cases/9:9/grade", json={"grade": "TruePositive"},
+                       headers=tok("carol", "analyst")).status_code == 404
+    for g in ("FalsePositive", "TruePositive"):
+        assert client.post(url, json={"grade": g}, headers=tok("carol", "analyst")).json() == {"ok": True}
+    [latest] = cases.latest_labels()
+    assert (latest["grade"], latest["analyst"], latest["role"], latest["source"]) == \
+        ("TruePositive", "carol", "analyst", "correction")
+    assert [lb["grade"] for lb in client.get(f"/cases/{CASE}", headers=tok("v", "viewer")).json()["labels"]] == \
+        ["FalsePositive", "TruePositive"]
+    assert cases.audit_log(CASE)[-1]["event"] == "graded"
+
+
+def test_spot_check_grade_is_also_a_label(api):
+    client, cases = api()
+    cases.add_spot_check("5:6")
+    client.post("/spot-checks/5:6", json={"grade": "FalsePositive"}, headers=tok("carol", "analyst"))
+    assert [(r["case_id"], r["source"]) for r in cases.latest_labels()] == [("5:6", "spot_check")]
+
+
+def test_nobody_grades_someone_elses_upload(api):
+    client, cases = api()
+    bob_org = cases.tenant_org("bob")
+    cases.create(f"{bob_org}:5", str(bob_org), "5")
+    assert client.post(f"/cases/{bob_org}:5/grade", json={"grade": "TruePositive"},
+                       headers=tok("alice", "analyst")).status_code == 404
+    assert cases.latest_labels() == []

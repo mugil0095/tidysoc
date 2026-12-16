@@ -105,3 +105,13 @@ def test_upload_sends_the_csv(monkeypatch):
     assert seen["url"].endswith("/alerts") and seen["ctype"] == "text/csv" and seen["body"] == b"IncidentId,...\n"
     assert "2 alert row(s)" in msg and "1000001" in msg
     assert "choose a CSV" in console.upload_alerts("tok", None)
+
+
+def test_grade_correction_posts_the_grade(api):
+    assert console.correct_grade("tok", "1:2", "BenignPositive") == "Saved BenignPositive for 1:2 as a label."
+    assert api[-1][0] == "POST" and api[-1][1].endswith("/cases/1:2/grade") and api[-1][3] == {"grade": "BenignPositive"}
+
+
+def test_case_detail_shows_the_latest_label(api, monkeypatch):
+    monkeypatch.setitem(DETAIL, "labels", [{"grade": "FalsePositive", "analyst": "carol", "source": "spot_check"}])
+    assert "**Label:** FalsePositive by carol (spot_check)" in console.case_detail("tok", "1:2")

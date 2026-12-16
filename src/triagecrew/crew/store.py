@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS uploads (
 CREATE TABLE IF NOT EXISTS spot_checks (
   case_id TEXT PRIMARY KEY, created_at DOUBLE PRECISION, analyst TEXT, grade TEXT,
   decided_at DOUBLE PRECISION);
+CREATE TABLE IF NOT EXISTS labels (
+  seq {serial}, case_id TEXT, grade TEXT, analyst TEXT, role TEXT, source TEXT, ts DOUBLE PRECISION);
 """
 
 
@@ -180,6 +182,19 @@ class CaseStore:
     def record_spot_check(self, case_id: str, analyst: str, grade: str) -> bool:
         return self._x("UPDATE spot_checks SET analyst = ?, grade = ?, decided_at = ? WHERE case_id = ? "
                        "AND grade IS NULL", (analyst, grade, time.time(), case_id)) == 1
+
+    # ---------- labels from people (corrections and spot-checks; never GUIDE's own labels) ----------
+    def add_label(self, case_id: str, grade: str, analyst: str, role: str, source: str) -> None:
+        self._x("INSERT INTO labels (case_id, grade, analyst, role, source, ts) VALUES (?, ?, ?, ?, ?, ?)",
+                (case_id, grade, analyst, role, source, time.time()))
+
+    def labels(self, case_id: str | None = None) -> list[dict]:
+        where, args = (" WHERE case_id = ?", (case_id,)) if case_id else ("", ())
+        return self._rows(f"SELECT * FROM labels{where} ORDER BY seq", args)
+
+    def latest_labels(self) -> list[dict]:
+        """One label per case: the most recent, so a wrong correction can be corrected again."""
+        return list({r["case_id"]: r for r in self.labels()}.values())
 
     # ---------- tenants and uploads (people's own alerts) ----------
     def tenant_org(self, username: str) -> int:
