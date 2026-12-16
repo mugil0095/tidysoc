@@ -41,8 +41,9 @@ def role_for(username: str) -> str:
     return roles.get(name, os.environ.get("TRIAGECREW_DEFAULT_ROLE", "analyst"))
 
 
-def session_token(token: str, profile) -> str:
+def session_token(token: str | None, profile) -> str:
     """The token this browser acts with; minted here because the console and the API share one key."""
+    token = token or ""  # None until the closed "Access token" accordion is first opened
     if token.strip():
         return token.strip()
     key = os.environ.get("TRIAGECREW_JWT_KEY")
@@ -166,7 +167,7 @@ def spot_save(token: str, case_id: str, grade: str) -> str:
 def model_health(token: str, hours: int = 24):
     """Markdown summary and the feature PSI table (worst first)."""
     try:
-        h = call(token, "GET", "/model/health", params={"hours": int(hours)})
+        h = call(token, "GET", "/model/health", params={"hours": int(hours or 24)})
     except ApiError as e:
         return str(e), []
     if not h.get("available", True):

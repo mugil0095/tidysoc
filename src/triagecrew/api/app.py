@@ -147,7 +147,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         now = time.time()
         recent = cases.scored(since=now - hours * 3600, limit=MAX_N)
         rows = cases.scored(since=now - 14 * 86400, features=False)
-        X = np.array([r["features"] for r in recent], dtype=float).reshape(len(recent), -1)
+        X = np.array([r["features"] for r in recent], dtype=float)  # empty window: report() needs no columns
         by_day = defaultdict(list)
         for r in rows:
             by_day[time.strftime("%Y-%m-%d", time.gmtime(r["ts"]))].append(r["pred"])

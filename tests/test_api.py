@@ -8,6 +8,7 @@ from tests.test_crew_graph import CASE, CONTAIN, FINISH, KEY, TP
 from triagecrew.api.app import create_app
 from triagecrew.api.auth import issue_token
 from triagecrew.crew.graph import run_case
+from triagecrew.crew.store import CaseStore
 
 JWT = "j" * 40
 
@@ -194,5 +195,7 @@ def test_model_health_compares_recent_incidents_with_the_reference(env, monkeypa
     body = client.get("/model/health", headers=tok("v", "viewer")).json()
     assert body["n"] == 600 and body["pred_mix"] == {"TruePositive": 1.0} and body["level"] == "drift"
     assert [d["n"] for d in body["daily"]] == [600]
+    empty = TestClient(create_app(CaseStore(":memory:"), graph, drift_reference=ref))  # nothing scored yet
+    assert empty.get("/model/health", headers=tok("v", "viewer")).json()["level"] == "too_few"
     assert TestClient(create_app(cases, graph)).get("/model/health", headers=tok("v", "viewer")).json() == \
         {"available": False, "detail": "no drift reference for this model"}

@@ -92,6 +92,9 @@ def test_who_you_are_decides_the_token(monkeypatch):
     monkeypatch.setenv("PUBLIC_DEMO", "1")
     guest = _claims(console.session_token("", None))
     assert guest["role"] == "viewer" and guest["sub"] == "public:guest"  # ":" cannot be a Hugging Face name
+    # the token box sits in a closed accordion: Gradio sends None until someone opens it
+    assert _claims(console.session_token(None, None))["sub"] == "public:guest"
+    assert _claims(console.session_token(None, Profile("carol")))["role"] == "analyst"
 
 
 def test_upload_sends_the_csv(monkeypatch):
