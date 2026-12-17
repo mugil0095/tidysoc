@@ -1,0 +1,158 @@
+# promtool test rules deploy/monitoring/alerts_test.yml  (series: one sample per minute)
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: TriagecrewDown fires after 5 m of failed scrapes, quiet for a 3 m blip
+    interval: 1m
+    input_series:
+      - series: 'up{job="triagecrew", instance="a"}'
+        values: '0x10'
+      - series: 'up{job="triagecrew", instance="b"}'
+        values: '0x3 1x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: TriagecrewDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: triagecrew, instance: a}
+            exp_annotations:
+              summary: "triagecrew cannot be scraped: the app is down or unreachable."
+              runbook: docs/runbooks/rollback.md
+      - eval_time: 3m
+        alertname: TriagecrewDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TriagecrewDown
+        exp_alerts: []
+
+  - name: WorkerDown fires after 10 m, quiet when it restarts within 5 m
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_worker_running'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: WorkerDown
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "The triage worker is not running, so queued cases are not being processed."
+              runbook: docs/runbooks/backlog.md
+      - eval_time: 8m
+        alertname: WorkerDown
+        exp_alerts: []
+  - name: WorkerDown quiet after a short stop
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_worker_running'
+        values: '0x5 1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: WorkerDown
+        exp_alerts: []
+
+  - name: QueueBacklog fires above 50 for 30 m
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_jobs{status="queued"}'
+        values: '60x45'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: QueueBacklog
+        exp_alerts:
+          - exp_labels: {severity: ticket, status: queued}
+            exp_annotations:
+              summary: "More than 50 jobs have been queued for 30 minutes; the worker is not keeping up."
+              runbook: docs/runbooks/backlog.md
+  - name: QueueBacklog quiet at 50 and when the burst drains early
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_jobs{status="queued"}'
+        values: '50x60'
+      - series: 'triagecrew_jobs{status="queued", case="burst"}'
+        values: '60x20 0x40'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: QueueBacklog
+        exp_alerts: []
+
+  - name: ModelLoadFailed fires after 5 m of error
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_model_load_error'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ModelLoadFailed
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "The production model failed to load."
+              runbook: docs/runbooks/model-promotion.md
+      - eval_time: 4m
+        alertname: ModelLoadFailed
+        exp_alerts: []
+  - name: ModelLoadFailed quiet when the model loads again
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_model_load_error'
+        values: '1x2 0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ModelLoadFailed
+        exp_alerts: []
+
+  - name: LlmQuotaOut fires after 30 m of deferred jobs
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_jobs{status="deferred"}'
+        values: '3x45'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: LlmQuotaOut
+        exp_alerts:
+          - exp_labels: {severity: ticket, status: deferred}
+            exp_annotations:
+              summary: "Jobs have been deferred for 30 minutes: the LLM quota is out or the LLM is down."
+              runbook: docs/runbooks/llm-quota.md
+  - name: LlmQuotaOut quiet with none deferred, or deferred jobs that clear in 10 m
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_jobs{status="deferred"}'
+        values: '3x10 0x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: LlmQuotaOut
+        exp_alerts: []
+
+  - name: Drift fires after 1 h at level 2
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_drift_level'
+        values: '2x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: Drift
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: "Incident data has drifted from the production model's training data; consider retraining."
+              runbook: docs/runbooks/model-promotion.md
+  - name: Drift quiet at level 1 (watch) and at level 2 for under an hour
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_drift_level'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: Drift
+        exp_alerts: []
+  - name: Drift quiet when level 2 clears after 30 m
+    interval: 1m
+    input_series:
+      - series: 'triagecrew_drift_level'
+        values: '2x30 0x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: Drift
+        exp_alerts: []
