@@ -168,6 +168,13 @@ class CaseStore:
                     self.db.execute("COMMIT")
         return rows[0] if rows else None
 
+    def requeue_stuck(self) -> int:
+        """Jobs marked done while their case is still 'investigating' (a crew run died and the job was later
+        closed without its case) go back in the queue; such a case has no proposal, so running it again is safe."""
+        return self._x("UPDATE jobs SET status = 'queued', reason = 'case left investigating', not_before = 0, "
+                       "updated_at = ? WHERE status = 'done' AND case_key IN "
+                       "(SELECT case_id FROM cases WHERE status = 'investigating')", (time.time(),))
+
     def finish_job(self, job_id: str, status: str, reason: str | None = None) -> None:
         self._x("UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE job_id = ?",
                 (status, reason, time.time(), job_id))
@@ -220,7 +227,8 @@ class CaseStore:
         `version` keeps one model's rows (another model's features need not mean the same)."""
         cols = "*" if features else "case_id, ts, pred, p_tp, version"
         where, args = "ts >= ?" + (" AND version = ?" if version else ""), [since] + ([version] if version else [])
-        rows = self._rows(f"SELECT {cols} FROM scored WHERE {where} ORDER BY ts DESC"
+        # case_id breaks ties: two rows can share a timestamp (the Windows clock moves in ~1 ms steps)
+        rows = self._rows(f"SELECT {cols} FROM scored WHERE {where} ORDER BY ts DESC, case_id DESC"
                           + (" LIMIT ?" if limit else ""), tuple(args + ([limit] if limit else [])))[::-1]
         return [r | {"features": json.loads(r.pop("features_json"))} if features else r for r in rows]
 

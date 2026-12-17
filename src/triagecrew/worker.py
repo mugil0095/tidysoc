@@ -13,7 +13,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from triagecrew.crew.graph import run_case
+from triagecrew.crew.graph import no_proposal_yet, run_case
 from triagecrew.crew.store import CaseStore
 
 SPOT_CHECK_RATE = 0.02
@@ -72,8 +72,9 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
         if info["route"] == "fast_path":
             existing = cases.get(case_id)
-            # a case left escalated by an LLM outage has no proposal, so the model's routing can still close it
-            if not existing or (existing["status"] == "escalated" and existing["reason"] == "llm_unavailable"):
+            # a case left by an LLM outage or by a worker that died mid-investigation has no proposal yet,
+            # so the model's routing can still close it
+            if not existing or no_proposal_yet(existing):
                 if not existing:
                     cases.create(case_id, *key)
                 cases.update(case_id, status="auto_closed", reason=f"model:{info['pred']}",
@@ -105,6 +106,8 @@ def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, p
         seed: int | None = None, status: dict | None = None):
     """`status`: a dict to keep the model version (and any load error) in, shown by /api/status."""
     worker, rng, checked = f"w-{uuid.uuid4().hex[:8]}", random.Random(seed), time.monotonic()
+    if requeued := cases.requeue_stuck():
+        print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
     if status is not None:
         status.update(model=model.version, model_error=model.error)
     while not stop.is_set():

@@ -118,3 +118,31 @@ def test_a_model_that_fails_to_load_is_not_used_or_retried(env):
     assert cases.audit_log("model:v2")[-1]["event"] == "model_load_failed"
     with pytest.raises(RuntimeError, match="scores differ"):  # at start-up there is no model to keep
         ProductionModel(cases, load)
+
+
+def test_a_case_left_investigating_is_closed_when_its_reclaimed_job_takes_the_fast_path(env):
+    graph, cases, _ = env([])
+    cases.create("1:2", "1", "2")  # a worker died mid-investigation: investigating, no proposal
+    cases.enqueue(("1", "2"), "replay")
+    assert process(cases.claim_job("w"), cases, info_for({"1:2"}), graph, rng=random.Random(0)) == "auto_closed"
+    assert cases.get("1:2")["status"] == "auto_closed"
+
+
+def test_worker_start_requeues_jobs_whose_case_was_left_investigating(env):
+    import threading
+
+    from triagecrew.worker import run
+
+    graph, cases, _ = env([])
+    for key, case_status, finish in ((("1", "2"), "investigating", True), (("3", "4"), "awaiting_approval", True),
+                                     (("5", "6"), "investigating", False)):  # 5:6 is still running under its lease
+        cases.enqueue(key, "replay")
+        job = cases.claim_job("w")
+        if finish:
+            cases.finish_job(job["job_id"], "done", "auto_closed")
+        cases.create(":".join(key), *key)
+        cases.update(":".join(key), status=case_status)
+    stop = threading.Event()
+    stop.set()  # only the start-up repair runs
+    run(cases, None, graph, stop)
+    assert {j["case_key"]: j["status"] for j in cases.jobs()} == {"1:2": "queued", "3:4": "done", "5:6": "running"}

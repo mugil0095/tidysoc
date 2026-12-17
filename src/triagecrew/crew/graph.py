@@ -210,13 +210,18 @@ def _config(case_id: str) -> dict:
     return {"configurable": {"thread_id": case_id}}
 
 
+def no_proposal_yet(case: dict | None) -> bool:
+    """No proposal can exist yet, so nothing can have been approved: the worker died mid-investigation (its job is
+    handed out again only after its lease ran out) or the LLM was down. Such a case may be investigated again, or
+    closed by the model's routing."""
+    return bool(case) and (case["status"] == "investigating"
+                           or (case["status"] == "escalated" and case["reason"] == "llm_unavailable"))
+
+
 def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
     case_id = f"{key[0]}:{key[1]}"
     existing = cases.get(case_id)
-    # re-run only when no proposal can exist yet, so nothing can have been approved: the LLM was down, or the
-    # worker died mid-investigation (its job is handed out again only after its lease ran out)
-    retry = bool(existing) and (existing["status"] == "investigating"
-                                or (existing["status"] == "escalated" and existing["reason"] == "llm_unavailable"))
+    retry = no_proposal_yet(existing)
     if existing and not retry:  # never re-investigate: approvals belong to the proposal they were given for
         cases.audit(case_id, "rerun_refused", status=existing["status"])
         return existing["status"]
