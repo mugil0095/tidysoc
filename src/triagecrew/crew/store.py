@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS spot_checks (
 CREATE TABLE IF NOT EXISTS labels (
   seq {serial}, case_id TEXT, grade TEXT, analyst TEXT, role TEXT, source TEXT, ts DOUBLE PRECISION);
 CREATE TABLE IF NOT EXISTS scored (
-  case_id TEXT PRIMARY KEY, ts DOUBLE PRECISION, pred TEXT, p_tp DOUBLE PRECISION, features_json TEXT);
+  case_id TEXT PRIMARY KEY, ts DOUBLE PRECISION, pred TEXT, p_tp DOUBLE PRECISION, features_json TEXT, version TEXT);
+CREATE TABLE IF NOT EXISTS models (
+  version TEXT PRIMARY KEY, stage TEXT, path TEXT, metrics_json TEXT, promoted_by TEXT, ts DOUBLE PRECISION);
 """
 
 
@@ -62,6 +64,13 @@ class CaseStore:
         for stmt in SCHEMA.format(serial=serial).split(";"):
             if stmt.strip():
                 self._x(stmt)
+        self._add_column("scored", "version", "TEXT")  # tables made before the model registry
+
+    def _add_column(self, table: str, column: str, kind: str) -> None:
+        if self.pg:
+            self._x(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
+        elif column not in {r["name"] for r in self._rows(f"PRAGMA table_info({table})")}:
+            self._x(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     # ---------- dialect ----------
     def _run(self, sql: str, args: tuple, fetch: bool):
@@ -199,17 +208,42 @@ class CaseStore:
         return list({r["case_id"]: r for r in self.labels()}.values())
 
     # ---------- scored incidents (router inputs and prediction, for drift) ----------
-    def add_scored(self, case_id: str, pred: str, p_tp: float, features: list[float]) -> None:
+    def add_scored(self, case_id: str, pred: str, p_tp: float, features: list[float], version: str | None) -> None:
         # full precision: many values sit exactly on a drift bin edge, and rounding would move them across it
-        self._x("INSERT OR IGNORE INTO scored VALUES (?, ?, ?, ?, ?)",
-                (case_id, time.time(), pred, float(p_tp), json.dumps([float(v) for v in features])))
+        self._x("INSERT OR IGNORE INTO scored (case_id, ts, pred, p_tp, features_json, version) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (case_id, time.time(), pred, float(p_tp), json.dumps([float(v) for v in features]), version))
 
-    def scored(self, since: float, limit: int | None = None, features: bool = True) -> list[dict]:
-        """Oldest first; `limit` keeps the most recent rows, `features=False` skips the large column."""
-        cols = "*" if features else "case_id, ts, pred, p_tp"
-        rows = self._rows(f"SELECT {cols} FROM scored WHERE ts >= ? ORDER BY ts DESC"
-                          + (" LIMIT ?" if limit else ""), (since, limit) if limit else (since,))[::-1]
+    def scored(self, since: float, limit: int | None = None, features: bool = True,
+               version: str | None = None) -> list[dict]:
+        """Oldest first; `limit` keeps the most recent rows, `features=False` skips the large column,
+        `version` keeps one model's rows (another model's features need not mean the same)."""
+        cols = "*" if features else "case_id, ts, pred, p_tp, version"
+        where, args = "ts >= ?" + (" AND version = ?" if version else ""), [since] + ([version] if version else [])
+        rows = self._rows(f"SELECT {cols} FROM scored WHERE {where} ORDER BY ts DESC"
+                          + (" LIMIT ?" if limit else ""), tuple(args + ([limit] if limit else [])))[::-1]
         return [r | {"features": json.loads(r.pop("features_json"))} if features else r for r in rows]
+
+    # ---------- model registry (which bundle routes incidents; bundles live under models/) ----------
+    def register_model(self, version: str, path: str, metrics: dict, stage: str = "candidate") -> bool:
+        return self._x("INSERT OR IGNORE INTO models (version, stage, path, metrics_json, ts) VALUES (?, ?, ?, ?, ?)",
+                       (version, stage, path, json.dumps(metrics), time.time())) == 1
+
+    def models(self) -> list[dict]:
+        rows = self._rows("SELECT * FROM models ORDER BY ts, version")
+        return [r | {"metrics": json.loads(r.pop("metrics_json") or "{}")} for r in rows]
+
+    def production(self) -> dict | None:
+        return next((m for m in self.models() if m["stage"] == "production"), None)
+
+    def set_production(self, version: str, by: str) -> bool:
+        """`version` becomes production and the current one retired, in one statement (never zero or two)."""
+        now = time.time()
+        return self._x("UPDATE models SET stage = CASE WHEN version = ? THEN 'production' ELSE 'retired' END, "
+                       "promoted_by = CASE WHEN version = ? THEN ? ELSE promoted_by END, ts = ? "
+                       "WHERE (version = ? OR stage = 'production') "
+                       "AND EXISTS (SELECT 1 FROM models WHERE version = ?)",
+                       (version, version, by, now, version, version)) > 0
 
     # ---------- tenants and uploads (people's own alerts) ----------
     def tenant_org(self, username: str) -> int:

@@ -60,12 +60,13 @@ def test_ui_builds_without_hf_sign_in_off_a_space(monkeypatch):
 
 def test_system_status_line(monkeypatch):
     def fake(method, url, headers, **kw):
-        body = {"worker": {"stage": "running", "error": None}, "jobs": {"queued": 3, "done": 5},
-                "cases": {"auto_closed": 4, "awaiting_approval": 1}}
+        body = {"worker": {"stage": "running", "error": None, "model": "v1", "model_error": "could not load v2: x"},
+                "jobs": {"queued": 3, "done": 5}, "cases": {"auto_closed": 4, "awaiting_approval": 1}}
         return httpx.Response(200, json=body, request=httpx.Request(method, url))
     monkeypatch.setattr(httpx, "request", fake)
     line = console.system_status("tok")
     assert "running" in line and "queued 3" in line and "auto_closed 4" in line
+    assert "**Model:** v1 (could not load v2: x)" in line
 
 
 class Profile:
@@ -123,10 +124,11 @@ def test_case_detail_shows_the_latest_label(api, monkeypatch):
 
 def test_model_health_renders_levels_and_the_daily_mix(monkeypatch):
     body = {"n": 150, "hours": 24, "level": "drift", "pred_psi": 0.31, "pred_mix": {"TruePositive": 1.0},
+            "model_version": "v1",
             "ref_pred_mix": {"TruePositive": 0.4, "FalsePositive": 0.6},
             "features": [{"feature": "n_alerts", "psi": 0.02, "level": "ok"}],
             "daily": [{"day": "2026-12-16", "n": 150, "pred_mix": {"TruePositive": 1.0}}]}
     monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
         200, json=body, request=httpx.Request(m, u)))
     md, rows = console.model_health("tok")
-    assert "drift" in md and "0.310" in md and rows == [["n_alerts", 0.02, "ok"]]
+    assert "drift" in md and "0.310" in md and "production model v1" in md and rows == [["n_alerts", 0.02, "ok"]]

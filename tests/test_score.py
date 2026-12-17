@@ -1,5 +1,6 @@
 import numpy as np
 import polars as pl
+import pytest
 
 from tests.test_pipeline import _evidence_rows
 from triagecrew.pipeline import run
@@ -24,3 +25,27 @@ def test_saved_model_reproduces_pipeline_scores(make_evidence, tmp_path):
     assert both.height == ref.height
     assert np.allclose(both["p_TP"].to_numpy(), both["p_TP_live"].to_numpy(), atol=1e-9)
     assert (both["pred"] == both["pred_live"]).all()
+
+
+def test_shipped_bundles_are_registered_once_and_the_bootstrap_becomes_production(tmp_path):
+    import json
+
+    from triagecrew.crew.store import CaseStore
+    from triagecrew.score import register_bundles
+
+    for folder, version in (("phase1", "v1"), ("v2", "v2")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "model.json").write_text(json.dumps({"version": version, "metrics": {"f1": 0.9}}))
+    (tmp_path / "notes").mkdir()  # no model.json: not a bundle
+    s = CaseStore(tmp_path / "c.db")
+    for _ in range(2):  # every start registers again: nothing changes
+        register_bundles(s, tmp_path, bootstrap=tmp_path / "phase1")
+    assert {m["version"]: (m["stage"], m["path"]) for m in s.models()} == {
+        "v1": ("production", (tmp_path / "phase1").as_posix()), "v2": ("candidate", (tmp_path / "v2").as_posix())}
+    s.set_production("v2", "root")
+    register_bundles(s, tmp_path, bootstrap=tmp_path / "phase1")  # the bootstrap only fills an empty registry
+    assert s.production()["version"] == "v2"
+    (tmp_path / "copy").mkdir()
+    (tmp_path / "copy" / "model.json").write_text(json.dumps({"version": "v2", "metrics": {}}))
+    with pytest.raises(ValueError, match="v2"):  # two folders claiming one version
+        register_bundles(s, tmp_path, bootstrap=tmp_path / "phase1")

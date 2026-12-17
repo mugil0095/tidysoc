@@ -1,4 +1,7 @@
+import json
 import random
+
+import pytest
 
 from tests.test_crew_graph import CONTAIN, FINISH, TP
 from triagecrew.llm.client import LLMUnavailable
@@ -67,3 +70,51 @@ def test_each_scored_incident_is_kept_for_drift_but_not_in_the_audit(env):
     [row] = cases.scored(since=0)
     assert (row["case_id"], row["pred"], row["features"]) == ("1:2", "BenignPositive", [1.0, 2.0])
     assert all("features" not in e["detail_json"] for e in cases.audit_log("1:2"))
+
+
+def test_worker_switches_to_a_promoted_model_and_a_restart_lands_on_it(env):
+    from triagecrew.worker import ProductionModel
+
+    graph, cases, _ = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    cases.register_model("v2", "models/v2", {})
+    loaded = []
+
+    def load(path):
+        loaded.append(path.name)
+        return info_for({"1:1", "1:2"})
+    model = ProductionModel(cases, load)
+    cases.enqueue(("1", "1"), "replay")
+    process(cases.claim_job("w"), cases, model, graph, rng=random.Random(0))
+    assert cases.set_production("v2", "root")
+    model.refresh()
+    cases.enqueue(("1", "2"), "replay")
+    process(cases.claim_job("w"), cases, model, graph, rng=random.Random(0))
+    assert [(r["case_id"], r["version"]) for r in cases.scored(since=0)] == [("1:1", "v1"), ("1:2", "v2")]
+    assert json.loads(cases.audit_log("1:2")[-1]["detail_json"])["model_version"] == "v2"
+    assert ProductionModel(cases, load).version == "v2" and loaded == ["v1", "v2", "v2"]  # restart
+    assert [e["event"] for e in cases.audit_log("model:v2")] == ["model_loaded", "model_loaded"]
+
+
+def test_a_model_that_fails_to_load_is_not_used_or_retried(env):
+    from triagecrew.worker import ProductionModel
+
+    graph, cases, _ = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    cases.register_model("v2", "models/v2", {})
+    tries = []
+
+    def load(path):
+        tries.append(path.name)
+        if path.name == "v2":
+            raise RuntimeError("model scores differ from training")
+        return info_for(set())
+    model = ProductionModel(cases, load)
+    cases.set_production("v2", "root")
+    model.refresh()
+    model.refresh()
+    assert model.version == "v1" and "v2" in model.error and "scores differ" in model.error
+    assert tries == ["v1", "v2"]  # not reloaded every check
+    assert cases.audit_log("model:v2")[-1]["event"] == "model_load_failed"
+    with pytest.raises(RuntimeError, match="scores differ"):  # at start-up there is no model to keep
+        ProductionModel(cases, load)

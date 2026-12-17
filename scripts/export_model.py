@@ -17,6 +17,18 @@ from triagecrew.crew.cli import _model_info
 RESULTS, OUT = Path("results/phase1"), Path("models/phase1")
 # varied scores: fast path at p 0.000 (scored 0.284 under other library versions) and crew-routed ones
 EXTRA = ("388:313789", "1033:116499", "279:89124")
+def model_card(results: Path) -> dict:
+    """model.json: the registry's version and the test-split numbers promotion compares (Phase 4)."""
+    m, r = (json.loads((results / f).read_text()) for f in ("metrics.json", "router.json"))
+    return {"version": "v1", "source": f"results/phase1, MLflow run {m['mlflow_run_id']}",
+            "metrics": {"test_macro_f1": m["test"]["lgbm"]["macro_f1"],
+                        "test_tp_missed_rate": m["test"]["lgbm"]["tp_missed_rate"],
+                        "router": {"max_tp_autoclosed": r["max_tp_autoclosed"], "confidence": r["confidence"],
+                                   **{k: r["test"][k] for k in ("threshold", "autoclosed_share",
+                                                               "tp_autoclosed_rate")}},
+                        "train_file": m["train_file"], "test_incidents": m["test_incidents"]}}
+
+
 LOCK = ("scikit-learn", "lightgbm", "numpy", "scipy", "skops", "mlflow", "polars", "pyarrow", "pandas", "shap", "duckdb")
 
 if __name__ == "__main__":
@@ -39,4 +51,5 @@ if __name__ == "__main__":
     picked = [f"{o}:{i}" for o, i, _ in keys.iter_rows()] + list(EXTRA)
     golden = {k: float(info(tuple(k.split(":")))["p_TP"]) for k in picked}
     (OUT / "golden.json").write_text(json.dumps(golden, indent=2))
+    (OUT / "model.json").write_text(json.dumps(model_card(RESULTS), indent=2))
     print(sorted(p.name for p in OUT.iterdir()))

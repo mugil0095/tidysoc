@@ -7,6 +7,7 @@ import json
 import os
 import time
 from collections import Counter, defaultdict, deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -43,9 +44,9 @@ class Grade(BaseModel):
 
 
 def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: dict | None = None,
-               drift_reference: dict | None = None) -> FastAPI:
-    """`worker`: a live dict {stage, error} kept by whoever runs the worker (serve.py), if any.
-    `drift_reference`: the production model's training profile (triagecrew.drift.profile), if it has one."""
+               drift_reference=None) -> FastAPI:
+    """`worker`: a live dict {stage, error, model} kept by whoever runs the worker (serve.py), if any.
+    `drift_reference(model)`: a registry row's training profile (triagecrew.drift.profile), or None."""
     app = FastAPI(title="triagecrew", docs_url=None, redoc_url=None)
     recent: dict[str, deque] = defaultdict(deque)  # shortcut: per-process limiter; move to Postgres/Redis if >1 API replica
 
@@ -143,10 +144,14 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
     def model_health(hours: int = Query(24, ge=1, le=720), user: User = Depends(require("viewer"))):
         """Drift of the last `hours` of scored incidents against the training profile, plus the daily mix.
         Others' uploads are left out: even a count and mix could tell a visitor about someone's incident."""
-        if drift_reference is None:
+        model = cases.production()
+        if model is None:
+            return {"available": False, "detail": "no production model registered yet"}
+        ref = drift_reference(model) if drift_reference else None
+        if ref is None:
             return {"available": False, "detail": "no drift reference for this model"}
         now, owners = time.time(), cases.org_owners()
-        recent = cases.scored(since=now - hours * 3600, limit=MAX_N)
+        recent = cases.scored(since=now - hours * 3600, limit=MAX_N, version=model["version"])
         capped = len(recent) == MAX_N
         recent = [r for r in recent if not hidden(r["case_id"], user, owners)]
         rows = [r for r in cases.scored(since=now - 14 * 86400, features=False)
@@ -157,8 +162,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             by_day[time.strftime("%Y-%m-%d", time.gmtime(r["ts"]))].append(r["pred"])
         daily = [{"day": d, "n": len(p), "pred_mix": {k: round(v / len(p), 4) for k, v in sorted(Counter(p).items())}}
                  for d, p in sorted(by_day.items())]
-        return report(drift_reference, X, [r["pred"] for r in recent]) | {
-            "hours": hours, "capped": capped, "daily": daily}
+        return report(ref, X, [r["pred"] for r in recent]) | {
+            "model_version": model["version"], "hours": hours, "capped": capped, "daily": daily}
 
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("analyst"))):
@@ -182,6 +187,8 @@ def from_env(worker: dict | None = None) -> FastAPI:
     cases = CaseStore(os.environ.get("DATABASE_URL") or home / "cases.db")
     # decisions resume at the approval step, which needs no LLM, guard, evidence or model
     graph = build_crew(None, cases, None, None, None, os.environ.get("DATABASE_URL") or home / "checkpoints.db")
-    ref = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")) / "drift_reference.json"
-    return create_app(cases, graph, worker=worker,
-                      drift_reference=json.loads(ref.read_text()) if ref.exists() else None)
+    @lru_cache(maxsize=4)  # one per version: a version's bundle never changes
+    def reference(path: str) -> dict | None:
+        f = Path(path) / "drift_reference.json"
+        return json.loads(f.read_text()) if f.exists() else None
+    return create_app(cases, graph, worker=worker, drift_reference=lambda model: reference(model["path"]))

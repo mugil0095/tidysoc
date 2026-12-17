@@ -54,7 +54,7 @@ def background(stop: threading.Event) -> None:
         WORKER["stage"] = "loading models"
         parts = build_worker()
         WORKER["stage"] = "running"
-        run(*parts, stop)
+        run(*parts, stop, status=WORKER)
         WORKER["stage"] = "stopped"
     except Exception as e:
         WORKER.update(stage="failed", error=f"{type(e).__name__}: {e}"[:500])

@@ -11,11 +11,55 @@ import threading
 import time
 import traceback
 import uuid
+from pathlib import Path
 
 from triagecrew.crew.graph import run_case
 from triagecrew.crew.store import CaseStore
 
 SPOT_CHECK_RATE = 0.02
+REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
+
+
+def load_model(bundle: Path):
+    """The bundle's scorer, refused if it scores its golden incidents differently from training."""
+    from triagecrew.crew.cli import _model_info
+    from triagecrew.score import check_golden
+
+    info = _model_info(bundle)
+    if (bundle / "golden.json").exists():
+        check_golden(info, json.loads((bundle / "golden.json").read_text()))
+    return info
+
+
+class ProductionModel:
+    """Scores with the registry's production version. Starting from the registry means a restarted worker lands
+    on the promoted version; `refresh()` switches a running one. A version that fails to load is not used: the
+    worker keeps the model it has (the error shows in /api/status) and does not retry until production changes."""
+
+    def __init__(self, cases: CaseStore, load=load_model):
+        self.cases, self.load = cases, load
+        self.version = self.info = self.error = self.failed = None
+        self.refresh()
+
+    def refresh(self) -> None:
+        prod = self.cases.production()
+        if prod is None and self.info is None:
+            raise RuntimeError("no production model registered")
+        if prod is None or prod["version"] in (self.version, self.failed):
+            return
+        try:
+            info = self.load(Path(prod["path"]))
+        except Exception as e:
+            self.cases.audit(f"model:{prod['version']}", "model_load_failed", error=f"{type(e).__name__}: {e}"[:300])
+            if self.info is None:
+                raise
+            self.failed, self.error = prod["version"], f"could not load {prod['version']}: {type(e).__name__}: {e}"[:300]
+            return
+        self.info, self.version, self.failed, self.error = info, prod["version"], None, None
+        self.cases.audit(f"model:{self.version}", "model_loaded")
+
+    def __call__(self, key, **kw) -> dict:
+        return self.info(key, **kw) | {"model_version": self.version}
 
 
 def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, spot_rate: float = SPOT_CHECK_RATE,
@@ -24,7 +68,8 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
     key = tuple(case_id.split(":"))
     try:
         info = model_info(key, features=True)
-        cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"))  # for drift; not in the audit
+        # for drift, tagged with the model that scored it; the features stay out of the audit
+        cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
         if info["route"] == "fast_path":
             existing = cases.get(case_id)
             # a case left escalated by an LLM outage has no proposal, so the model's routing can still close it
@@ -56,39 +101,41 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         return "failed"
 
 
-def run(cases: CaseStore, model_info, crew, stop: threading.Event, poll_s: float = 2.0, seed: int | None = None):
-    worker, rng = f"w-{uuid.uuid4().hex[:8]}", random.Random(seed)
+def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, poll_s: float = 2.0,
+        seed: int | None = None, status: dict | None = None):
+    """`status`: a dict to keep the model version (and any load error) in, shown by /api/status."""
+    worker, rng, checked = f"w-{uuid.uuid4().hex[:8]}", random.Random(seed), time.monotonic()
+    if status is not None:
+        status.update(model=model.version, model_error=model.error)
     while not stop.is_set():
+        if time.monotonic() - checked > REGISTRY_CHECK_S:
+            model.refresh()
+            checked = time.monotonic()
+            if status is not None:
+                status.update(model=model.version, model_error=model.error)
         job = cases.claim_job(worker)
         if job is None:
             stop.wait(poll_s)
             continue
-        print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model_info, crew, rng), flush=True)
+        print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng), flush=True)
 
 
 def build_worker() -> tuple:
-    """(case store, model scorer, crew graph) from the environment, ready for run()."""
-    from pathlib import Path
-
-    from triagecrew.crew.cli import _model_info, _store
+    """(case store, production model, crew graph) from the environment, ready for run()."""
+    from triagecrew.crew.cli import _store
     from triagecrew.crew.graph import build_crew
     from triagecrew.guardrails.input import DEFAULT_GUARD_MODEL, LocalClassifier, PromptGuard
     from triagecrew.llm.client import build_llm_from_env
+    from triagecrew.score import register_bundles
 
     home = Path(os.environ.get("TRIAGECREW_HOME", "data/crew"))
     home.mkdir(parents=True, exist_ok=True)
     db = os.environ.get("DATABASE_URL")
     cases = CaseStore(db or home / "cases.db")
     guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
-    info = _model_info()
-    golden = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")) / "golden.json"
-    if golden.exists():  # refuse to route with a model that scores differently from training
-        import json
-
-        from triagecrew.score import check_golden
-
-        check_golden(info, json.loads(golden.read_text()))
-    return cases, info, build_crew(_store(), cases, build_llm_from_env(), guard, info, db or home / "checkpoints.db")
+    register_bundles(cases)  # the bundles this release ships; new ones arrive as candidates
+    model = ProductionModel(cases)
+    return cases, model, build_crew(_store(), cases, build_llm_from_env(), guard, model, db or home / "checkpoints.db")
 
 
 def main() -> None:

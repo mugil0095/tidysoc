@@ -30,14 +30,17 @@ def _store():
                          attack_path=attack if attack.exists() else None)
 
 
-def _model_info():
+def _model_info(bundle: Path | None = None):
+    """Scores one incident with `bundle` (default TRIAGECREW_MODEL_DIR, else the local Phase 1 MLflow run)."""
     import polars as pl
 
     from triagecrew.score import load_bundle, load_scorer
 
-    bundle, results = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")), Path("results/phase1")
-    scorer = load_bundle(bundle) if bundle.exists() else \
-        load_scorer(results, json.loads((results / "metrics.json").read_text())["mlflow_run_id"])
+    default, results = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")), Path("results/phase1")
+    if bundle is None and not default.exists():  # a local run before scripts/export_model.py
+        scorer = load_scorer(results, json.loads((results / "metrics.json").read_text())["mlflow_run_id"])
+    else:
+        scorer = load_bundle(bundle or default)
 
     def info(key, features=False):
         """`features`: also the model's inputs (for drift); kept out of the crew's evidence pack."""

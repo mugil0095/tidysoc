@@ -2,6 +2,7 @@
 SHAP explanations and router threshold the pipeline used."""
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -85,6 +86,25 @@ def load_bundle(bundle: Path) -> Scorer:
     """Portable model folder written by scripts/export_model.py: no MLflow database or absolute paths."""
     bundle = Path(bundle)
     return _scorer(bundle / "preprocessing", lambda name: mlflow.sklearn.load_model(str(bundle / name)))
+
+
+def register_bundles(cases, root: Path = Path("models"), bootstrap: Path | None = None) -> None:
+    """Tells the registry about every bundle shipped under `root` (a folder with model.json; a version's folder
+    never changes). With no production model yet, `bootstrap` (TRIAGECREW_MODEL_DIR, default models/phase1)
+    becomes production; the others become candidates, which only an admin can promote."""
+    bootstrap = Path(bootstrap or os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1"))
+    known = {m["version"]: Path(m["path"]).resolve() for m in cases.models()}
+    for card_file in sorted(Path(root).glob("*/model.json")):
+        version, folder = json.loads(card_file.read_text())["version"], card_file.parent.resolve()
+        if known.setdefault(version, folder) != folder:
+            raise ValueError(f"two model folders claim version {version}: {known[version]} and {folder}")
+    if cases.production() is None:
+        card = json.loads((bootstrap / "model.json").read_text())
+        if not cases.register_model(card["version"], bootstrap.as_posix(), card.get("metrics", {}), "production"):
+            cases.set_production(card["version"], "bootstrap")
+    for card_file in sorted(Path(root).glob("*/model.json")):
+        card = json.loads(card_file.read_text())
+        cases.register_model(card["version"], card_file.parent.as_posix(), card.get("metrics", {}))
 
 
 def check_golden(model_info, golden: dict[str, float], tol: float = 1e-4) -> None:

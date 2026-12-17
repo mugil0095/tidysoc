@@ -84,6 +84,8 @@ def system_status(token: str) -> str:
         return str(e)
     w = st.get("worker") or {"stage": "not run here", "error": None}
     parts = [f"**Worker:** {w['stage']}" + (f" ({w['error']})" if w.get("error") else ""),
+             *([f"**Model:** {w['model']}" + (f" ({w['model_error']})" if w.get("model_error") else "")]
+               if w.get("model") else []),
              "**Jobs:** " + (", ".join(f"{k} {v}" for k, v in sorted(st["jobs"].items())) or "none"),
              "**Cases:** " + (", ".join(f"{k} {v}" for k, v in sorted(st["cases"].items())) or "none")]
     return " · ".join(parts)
@@ -175,7 +177,7 @@ def model_health(token: str, hours: int = 24):
     mix = ", ".join(f"{k} {v:.0%}" for k, v in h["pred_mix"].items()) or "none"
     ref = ", ".join(f"{k} {v:.0%}" for k, v in h["ref_pred_mix"].items())
     pred_psi = "n/a" if h["pred_psi"] is None else f"{h['pred_psi']:.3f}"
-    lines = [f"### Drift: {h['level']}",
+    lines = [f"### Drift: {h['level']} (production model {h['model_version']})",
              f"{h['n']} incident(s) scored in the last {h['hours']} h"
              + (f" (the latest {MAX_N:,} only)" if h.get("capped") else "") + ". PSI under 0.1 is stable, 0.1-0.25 worth "
              "watching, over 0.25 drift" + (f"; fewer than {MIN_N} incidents give no verdict." if h["level"] == "too_few"

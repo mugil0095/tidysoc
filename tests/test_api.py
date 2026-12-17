@@ -190,13 +190,20 @@ def test_model_health_compares_recent_incidents_with_the_reference(env, monkeypa
     ref = profile(rng.poisson(3, (5000, 2)).astype(float), rng.choice(["TruePositive", "FalsePositive"], 5000),
                   ["n_alerts", "n_detectors"])
     for i in range(600):
-        cases.add_scored(f"1:{i}", "TruePositive", 0.9, [float(rng.poisson(3)), float(rng.poisson(3))])
-    client = TestClient(create_app(cases, graph, drift_reference=ref))
+        cases.add_scored(f"1:{i}", "TruePositive", 0.9, [float(rng.poisson(3)), float(rng.poisson(3))], "v1")
+    cases.add_scored("1:9999", "TruePositive", 0.9, [0.0, 0.0, 0.0], "v0")  # another model's row: not compared
+    cases.register_model("v1", "models/phase1", {}, stage="production")
+    client = TestClient(create_app(cases, graph, drift_reference=lambda model: ref))
     assert client.get("/model/health").status_code == 401
     body = client.get("/model/health", headers=tok("v", "viewer")).json()
     assert body["n"] == 600 and body["pred_mix"] == {"TruePositive": 1.0} and body["level"] == "drift"
-    assert [d["n"] for d in body["daily"]] == [600]
-    empty = TestClient(create_app(CaseStore(":memory:"), graph, drift_reference=ref))  # nothing scored yet
+    assert body["model_version"] == "v1" and [d["n"] for d in body["daily"]] == [601]
+    fresh = CaseStore(":memory:")
+    assert TestClient(create_app(fresh, graph, drift_reference=lambda model: ref)).get(
+        "/model/health", headers=tok("v", "viewer")).json() == {"available": False,
+                                                                "detail": "no production model registered yet"}
+    fresh.register_model("v1", "models/phase1", {}, stage="production")
+    empty = TestClient(create_app(fresh, graph, drift_reference=lambda model: ref))  # nothing scored yet
     assert empty.get("/model/health", headers=tok("v", "viewer")).json()["level"] == "too_few"
     assert TestClient(create_app(cases, graph)).get("/model/health", headers=tok("v", "viewer")).json() == \
         {"available": False, "detail": "no drift reference for this model"}
@@ -209,9 +216,10 @@ def test_model_health_leaves_out_other_peoples_uploads(env, monkeypatch):
     graph, cases, _ = env([])
     ref = profile(np.zeros((10, 1)), ["TruePositive"] * 10, ["n_alerts"])
     bob_org = cases.tenant_org("bob")
-    cases.add_scored("7:1", "BenignPositive", 0.1, [0.0])
-    cases.add_scored(f"{bob_org}:5", "TruePositive", 0.9, [0.0])
-    client = TestClient(create_app(cases, graph, drift_reference=ref))
+    cases.add_scored("7:1", "BenignPositive", 0.1, [0.0], "v1")
+    cases.add_scored(f"{bob_org}:5", "TruePositive", 0.9, [0.0], "v1")
+    cases.register_model("v1", "models/phase1", {}, stage="production")
+    client = TestClient(create_app(cases, graph, drift_reference=lambda model: ref))
     seen = {who: client.get("/model/health", headers=tok(who, role)).json()
             for who, role in (("public:guest", "viewer"), ("bob", "analyst"), ("root", "admin"))}
     assert seen["public:guest"]["daily"][0] == {"day": seen["public:guest"]["daily"][0]["day"], "n": 1,

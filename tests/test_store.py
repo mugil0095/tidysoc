@@ -109,12 +109,47 @@ def test_the_latest_label_per_case_wins(url):
 
 def test_scored_incidents_are_kept_once_with_their_features(url):
     s = CaseStore(url)
-    s.add_scored("1:2", "TruePositive", 0.9, [1.0, 2.5])
-    s.add_scored("1:2", "FalsePositive", 0.1, [9.0, 9.0])  # a retried job is not counted twice
-    s.add_scored("3:4", "BenignPositive", 0.2, [0.0, 0.6820345678901234])  # kept exactly (sits on a bin edge)
+    s.add_scored("1:2", "TruePositive", 0.9, [1.0, 2.5], "v1")
+    s.add_scored("1:2", "FalsePositive", 0.1, [9.0, 9.0], "v1")  # a retried job is not counted twice
+    s.add_scored("3:4", "BenignPositive", 0.2, [0.0, 0.6820345678901234], "v1")  # kept exactly (sits on a bin edge)
     rows = s.scored(since=0)
     assert [(r["case_id"], r["pred"], r["features"]) for r in rows] == [
         ("1:2", "TruePositive", [1.0, 2.5]), ("3:4", "BenignPositive", [0.0, 0.6820345678901234])]
     assert s.scored(since=rows[-1]["ts"] + 1) == []
     assert [r["case_id"] for r in s.scored(since=0, limit=1)] == ["3:4"]  # the most recent
     assert "features" not in s.scored(since=0, features=False)[0]
+
+
+def test_registry_has_one_production_model_and_switches_in_one_step(url):
+    s = CaseStore(url)
+    assert s.production() is None
+    assert s.register_model("v1", "models/phase1", {"test_macro_f1": 0.9}, stage="production")
+    assert not s.register_model("v1", "models/other", {}, stage="candidate")  # a version is registered once
+    assert s.register_model("v2", "models/v2", {"test_macro_f1": 0.91})
+    prod = s.production()
+    assert (prod["version"], prod["path"], prod["metrics"]) == ("v1", "models/phase1", {"test_macro_f1": 0.9})
+    assert not s.set_production("v9", "root")  # unknown version: nothing changes
+    assert s.production()["version"] == "v1"
+    assert s.set_production("v2", "root")
+    assert {m["version"]: m["stage"] for m in s.models()} == {"v1": "retired", "v2": "production"}
+    assert s.production()["promoted_by"] == "root"
+
+
+def test_scored_rows_say_which_model_scored_them(url):
+    s = CaseStore(url)
+    s.add_scored("1:2", "TruePositive", 0.9, [1.0], "v1")
+    s.add_scored("3:4", "BenignPositive", 0.2, [2.0], "v2")
+    assert [r["case_id"] for r in s.scored(since=0, version="v2")] == ["3:4"]
+    assert [r["version"] for r in s.scored(since=0, features=False)] == ["v1", "v2"]
+
+
+def test_an_older_scored_table_gains_the_version_column(url):
+    old = CaseStore(url)
+    old._x("DROP TABLE scored")
+    old._x("CREATE TABLE scored (case_id TEXT PRIMARY KEY, ts DOUBLE PRECISION, pred TEXT, p_tp DOUBLE PRECISION, "
+           "features_json TEXT)")  # as deployed before the model registry
+    old._x("INSERT INTO scored VALUES ('1:2', 1.0, 'TruePositive', 0.9, '[1.0]')")
+    s = CaseStore(url)
+    s.add_scored("3:4", "BenignPositive", 0.2, [2.0], "v1")
+    assert [(r["case_id"], r["version"]) for r in s.scored(since=0)] == [("1:2", None), ("3:4", "v1")]
+    CaseStore(url)  # adding it again is a no-op

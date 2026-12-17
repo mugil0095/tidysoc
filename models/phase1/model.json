@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "source": "results/phase1, MLflow run 8d30c510084f4a09b30f6083c60867fb",
+  "metrics": {
+    "test_macro_f1": 0.9085379763919144,
+    "test_tp_missed_rate": 0.15583626479053406,
+    "router": {
+      "max_tp_autoclosed": 0.01,
+      "confidence": 0.95,
+      "threshold": 0.017259519892528136,
+      "autoclosed_share": 0.5103621133170635,
+      "tp_autoclosed_rate": 0.00778701630956188
+    },
+    "train_file": "data/processed/train_sample25.parquet",
+    "test_incidents": 303220
+  }
+}
