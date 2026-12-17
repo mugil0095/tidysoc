@@ -226,3 +226,27 @@ def test_model_health_leaves_out_other_peoples_uploads(env, monkeypatch):
                                                  "pred_mix": {"BenignPositive": 1.0}}
     assert seen["public:guest"]["n"] == 1
     assert seen["bob"]["n"] == 2 and seen["root"]["n"] == 2  # his own upload; admins see all
+
+
+def test_model_shadow_compares_the_candidate_with_production(env, monkeypatch):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    client = TestClient(create_app(cases, graph))
+    assert client.get("/model/shadow").status_code == 401
+    assert client.get("/model/shadow", headers=tok("v", "viewer")).json() == {"available": False,
+                                                                               "detail": "no candidate model"}
+    cases.register_model("v1", "models/phase1", {}, stage="production")
+    cases.register_model("v2", "models/v2", {})
+    prod = {"pred": "BenignPositive", "p_TP": 0.01, "route": "fast_path", "model_version": "v1"}
+    for i, cand in enumerate([{"pred": "BenignPositive", "p_TP": 0.02, "route": "fast_path"}] * 3
+                             + [{"pred": "TruePositive", "p_TP": 0.7, "route": "crew"}]):
+        cases.add_shadow(f"7:{i}", "v2", prod, cand)
+    cases.add_label("7:3", "TruePositive", "carol", "analyst", "correction")  # the candidate was right
+    bob_org = cases.tenant_org("bob")
+    cases.add_shadow(f"{bob_org}:5", "v2", prod, {"pred": "TruePositive", "p_TP": 0.7, "route": "crew"})
+    body = client.get("/model/shadow", headers=tok("v", "viewer")).json()
+    assert (body["candidate"], body["production"], body["n"], body["agreement"]) == ("v2", "v1", 4, 0.75)
+    assert body["route_changes"] == {"to_crew": 1, "to_fast_path": 0, "cases": ["7:3"]}  # bob's upload hidden
+    assert body["labelled"] == {"n": 1, "production_accuracy": 0.0, "candidate_accuracy": 1.0}
+    assert body["gate"] == {"incidents": 5, "min_incidents": 200, "met": False}
+    assert client.get("/model/shadow", headers=tok("root", "admin")).json()["n"] == 5

@@ -24,6 +24,7 @@ from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
 
 MAX_BODY = 8 * 1024
+SHADOW_MIN = 200  # live incidents a candidate must have shadow-scored before it may be promoted
 DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 
@@ -164,6 +165,35 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
                  for d, p in sorted(by_day.items())]
         return report(ref, X, [r["pred"] for r in recent]) | {
             "model_version": model["version"], "hours": hours, "capped": capped, "daily": daily}
+
+    @app.get("/model/shadow")
+    def model_shadow(user: User = Depends(require("viewer"))):
+        """The newest candidate against production on the same live incidents; others' uploads are left out."""
+        cand = cases.candidate()
+        if cand is None:
+            return {"available": False, "detail": "no candidate model"}
+        everything = cases.shadow_rows(cand["version"])
+        owners = cases.org_owners()
+        rows = [r for r in everything if not hidden(r["case_id"], user, owners)]
+        labels = {lb["case_id"]: lb["grade"] for lb in cases.latest_labels()}
+        labelled = [r for r in rows if r["case_id"] in labels]
+        changed = [r for r in rows if r["prod_route"] != r["cand_route"]]
+
+        def share(hits: int, n: int) -> float | None:
+            return round(hits / n, 4) if n else None
+        return {"available": True, "candidate": cand["version"], "production": (cases.production() or {}).get("version"),
+                "n": len(rows), "agreement": share(sum(r["prod_pred"] == r["cand_pred"] for r in rows), len(rows)),
+                "route_changes": {"to_crew": sum(r["cand_route"] == "crew" for r in changed),
+                                  "to_fast_path": sum(r["cand_route"] == "fast_path" for r in changed),
+                                  "cases": [r["case_id"] for r in changed][:20]},
+                "labelled": {"n": len(labelled),
+                             "production_accuracy": share(sum(r["prod_pred"] == labels[r["case_id"]] for r in labelled),
+                                                          len(labelled)),
+                             "candidate_accuracy": share(sum(r["cand_pred"] == labels[r["case_id"]] for r in labelled),
+                                                         len(labelled))},
+                # the gate counts every shadowed incident: promotion is about the model, not what this user may see
+                "gate": {"incidents": len(everything), "min_incidents": SHADOW_MIN,
+                         "met": len(everything) >= SHADOW_MIN}}
 
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("analyst"))):

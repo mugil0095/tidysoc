@@ -86,6 +86,8 @@ def system_status(token: str) -> str:
     parts = [f"**Worker:** {w['stage']}" + (f" ({w['error']})" if w.get("error") else ""),
              *([f"**Model:** {w['model']}" + (f" ({w['model_error']})" if w.get("model_error") else "")]
                if w.get("model") else []),
+             *([f"**Shadow:** {w['shadow'] or 'off'}" + (f" ({w['shadow_error']})" if w.get("shadow_error") else "")]
+               if w.get("shadow") or w.get("shadow_error") else []),
              "**Jobs:** " + (", ".join(f"{k} {v}" for k, v in sorted(st["jobs"].items())) or "none"),
              "**Cases:** " + (", ".join(f"{k} {v}" for k, v in sorted(st["cases"].items())) or "none")]
     return " · ".join(parts)
@@ -186,7 +188,26 @@ def model_health(token: str, hours: int = 24):
              "**Daily mix:** " + (" · ".join(f"{d['day']}: {d['n']} ("
                                              + ", ".join(f"{k} {v:.0%}" for k, v in d["pred_mix"].items()) + ")"
                                              for d in h["daily"]) or "none")]
+    try:
+        lines.append(shadow_summary(call(token, "GET", "/model/shadow")))
+    except ApiError as e:
+        lines.append(f"**Shadow:** {e}")
     return "\n\n".join(lines), [[f["feature"], f["psi"], f["level"]] for f in h["features"]]
+
+
+def shadow_summary(s: dict) -> str:
+    if not s.get("available", True):
+        return f"**Shadow:** {s['detail']}."
+    pct = lambda v: "n/a" if v is None else f"{v:.1%}"  # noqa: E731
+    rc, lb, gate = s["route_changes"], s["labelled"], s["gate"]
+    return (f"### Shadow: candidate {s['candidate']} vs production {s['production']}\n\n"
+            f"{s['n']} incident(s) scored by both; they agree on {pct(s['agreement'])} of grades. "
+            f"Routes that would change: to the crew {rc['to_crew']}, to the fast path {rc['to_fast_path']}"
+            + (f" (e.g. {', '.join(rc['cases'][:5])})" if rc["cases"] else "") + ". "
+            f"Accuracy on people's labels: {s['production']} {pct(lb['production_accuracy'])}, "
+            f"{s['candidate']} {pct(lb['candidate_accuracy'])} ({lb['n']} labelled). "
+            f"Promotion gate: {gate['incidents']} shadowed, {gate['min_incidents']} needed: "
+            + ("met" if gate["met"] else "not yet") + ".")
 
 
 def upload_alerts(token: str, data: bytes | None) -> str:

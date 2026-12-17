@@ -128,7 +128,32 @@ def test_model_health_renders_levels_and_the_daily_mix(monkeypatch):
             "ref_pred_mix": {"TruePositive": 0.4, "FalsePositive": 0.6},
             "features": [{"feature": "n_alerts", "psi": 0.02, "level": "ok"}],
             "daily": [{"day": "2026-12-16", "n": 150, "pred_mix": {"TruePositive": 1.0}}]}
+    no_candidate = {"available": False, "detail": "no candidate model"}
     monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
-        200, json=body, request=httpx.Request(m, u)))
+        200, json=no_candidate if u.endswith("/model/shadow") else body, request=httpx.Request(m, u)))
     md, rows = console.model_health("tok")
     assert "drift" in md and "0.310" in md and "production model v1" in md and rows == [["n_alerts", 0.02, "ok"]]
+    assert "**Shadow:** no candidate model." in md
+
+
+def test_model_health_shows_the_shadow_comparison(monkeypatch):
+    health = {"n": 0, "hours": 24, "level": "too_few", "pred_psi": None, "pred_mix": {}, "model_version": "v1",
+              "ref_pred_mix": {"TruePositive": 1.0}, "features": [], "daily": []}
+    shadow = {"available": True, "candidate": "v2", "production": "v1", "n": 230, "agreement": 0.9565,
+              "route_changes": {"to_crew": 4, "to_fast_path": 6, "cases": ["7:3"]},
+              "labelled": {"n": 12, "production_accuracy": 0.75, "candidate_accuracy": 0.8333},
+              "gate": {"incidents": 230, "min_incidents": 200, "met": True}}
+    monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
+        200, json=shadow if u.endswith("/model/shadow") else health, request=httpx.Request(m, u)))
+    md, _ = console.model_health("tok")
+    assert "Shadow: candidate v2 vs production v1" in md and "230 incident(s)" in md and "agree on 95.7%" in md
+    assert "to the crew 4, to the fast path 6" in md and "v1 75.0%, v2 83.3% (12 labelled)" in md
+    assert "200 needed: met" in md
+
+
+def test_status_line_shows_the_shadow_candidate(monkeypatch):
+    body = {"worker": {"stage": "running", "error": None, "model": "v1", "model_error": None, "shadow": "v2",
+                       "shadow_error": None}, "jobs": {}, "cases": {}}
+    monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
+        200, json=body, request=httpx.Request(m, u)))
+    assert "**Shadow:** v2" in console.system_status("tok")

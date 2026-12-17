@@ -153,3 +153,38 @@ def test_an_older_scored_table_gains_the_version_column(url):
     s.add_scored("3:4", "BenignPositive", 0.2, [2.0], "v1")
     assert [(r["case_id"], r["version"]) for r in s.scored(since=0)] == [("1:2", None), ("3:4", "v1")]
     CaseStore(url)  # adding it again is a no-op
+
+
+def test_the_candidate_is_the_newest_one_and_leaves_when_promoted(url):
+    s = CaseStore(url)
+    assert s.candidate() is None
+    s.register_model("v1", "models/phase1", {}, stage="production")
+    s.register_model("v2", "models/v2", {})
+    s.register_model("v3", "models/v3", {})
+    assert s.candidate()["version"] == "v3"
+    s.set_production("v3", "root")
+    assert s.candidate()["version"] == "v2"
+
+
+def test_shadow_rows_keep_both_models_scores_once_per_candidate(url):
+    s = CaseStore(url)
+    prod = {"pred": "BenignPositive", "p_TP": 0.01, "route": "fast_path", "model_version": "v1"}
+    cand = {"pred": "TruePositive", "p_TP": 0.6, "route": "crew"}
+    s.add_shadow("1:2", "v2", prod, cand)
+    s.add_shadow("1:2", "v2", prod | {"pred": "FalsePositive"}, cand)  # a retried job is not counted twice
+    s.add_shadow("1:2", "v3", prod, cand)
+    [row] = s.shadow_rows("v2")
+    assert (row["prod_version"], row["prod_pred"], row["prod_route"], row["cand_pred"], row["cand_route"]) == \
+        ("v1", "BenignPositive", "fast_path", "TruePositive", "crew")
+
+
+def test_prune_drops_only_old_scored_and_shadow_rows(url):
+    s = CaseStore(url)
+    s.add_scored("1:2", "TruePositive", 0.9, [1.0], "v1")
+    s.add_shadow("1:2", "v2", {"pred": "TruePositive", "p_TP": 0.9, "route": "crew"},
+                 {"pred": "TruePositive", "p_TP": 0.8, "route": "crew"})
+    s._x("UPDATE scored SET ts = 1")
+    s._x("UPDATE shadow SET ts = 1")
+    s.add_scored("3:4", "BenignPositive", 0.1, [2.0], "v1")
+    assert s.prune(older_than_s=86400) == 2
+    assert [r["case_id"] for r in s.scored(since=0)] == ["3:4"] and s.shadow_rows("v2") == []

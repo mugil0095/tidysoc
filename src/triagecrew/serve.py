@@ -52,9 +52,9 @@ def background(stop: threading.Event) -> None:
 
         restore(CaseStore(db))  # uploaded alerts back on this disk (a restarted Space starts empty)
         WORKER["stage"] = "loading models"
-        parts = build_worker()
+        cases, model, crew, shadow = build_worker()
         WORKER["stage"] = "running"
-        run(*parts, stop, status=WORKER)
+        run(cases, model, crew, stop, status=WORKER, shadow=shadow)
         WORKER["stage"] = "stopped"
     except Exception as e:
         WORKER.update(stage="failed", error=f"{type(e).__name__}: {e}"[:500])

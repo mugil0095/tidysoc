@@ -65,14 +65,45 @@ class ProductionModel:
         return self.info(key, **kw) | {"model_version": self.version}
 
 
+class ShadowModel:
+    """The newest candidate, scoring the same incidents as production in the shadow: its scores are stored for
+    comparison and never route, close or audit anything. A candidate that fails to load or its golden check is not
+    shadowed (and not retried until the candidate changes), so it never collects the incidents promotion needs."""
+
+    def __init__(self, cases: CaseStore, load=load_model):
+        self.cases, self.load = cases, load
+        self.version = self.info = self.error = None
+        self.refresh()
+
+    def refresh(self) -> None:
+        cand = self.cases.candidate()
+        version = cand["version"] if cand else None
+        if version == self.version:
+            return
+        self.version, self.info, self.error = version, None, None
+        if cand is None:
+            return
+        try:
+            self.info = self.load(Path(cand["path"]))
+            self.cases.audit(f"model:{version}", "shadow_loaded")
+        except Exception as e:
+            self.error = f"could not load candidate {version}: {type(e).__name__}: {e}"[:300]
+            self.cases.audit(f"model:{version}", "model_load_failed", error=self.error)
+
+
 def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, spot_rate: float = SPOT_CHECK_RATE,
-            defer_s: float = 600) -> str:
+            defer_s: float = 600, shadow: ShadowModel | None = None) -> str:
     case_id = job["case_key"]
     key = tuple(case_id.split(":"))
     try:
         info = model_info(key, features=True)
         # for drift, tagged with the model that scored it; the features stay out of the audit
         cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
+        if shadow is not None and shadow.info is not None:
+            try:  # stored for comparison only: nothing the candidate says changes what happens to the incident
+                cases.add_shadow(case_id, shadow.version, info, shadow.info(key))
+            except Exception as e:
+                shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
         if info["route"] == "fast_path":
             existing = cases.get(case_id)
             # a case left by an LLM outage or by a worker that died mid-investigation has no proposal yet,
@@ -106,28 +137,37 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
 
 
 def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, poll_s: float = 2.0,
-        seed: int | None = None, status: dict | None = None):
-    """`status`: a dict to keep the model version (and any load error) in, shown by /api/status."""
+        seed: int | None = None, status: dict | None = None, shadow: ShadowModel | None = None):
+    """`status`: a dict to keep the model versions (and any load error) in, shown by /api/status."""
     worker, rng, checked = f"w-{uuid.uuid4().hex[:8]}", random.Random(seed), time.monotonic()
     if requeued := cases.requeue_stuck():
         print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
-    if status is not None:
-        status.update(model=model.version, model_error=model.error)
+    if pruned := cases.prune():
+        print(f"dropped {pruned} scored/shadow row(s) older than 60 days", flush=True)
+
+    def report() -> None:
+        if status is not None:
+            status.update(model=model.version, model_error=model.error,
+                          shadow=shadow.version if shadow and shadow.info else None,
+                          shadow_error=shadow.error if shadow else None)
+    report()
     while not stop.is_set():
         if time.monotonic() - checked > REGISTRY_CHECK_S:
             model.refresh()
+            if shadow is not None:
+                shadow.refresh()
             checked = time.monotonic()
-            if status is not None:
-                status.update(model=model.version, model_error=model.error)
+            report()
         job = cases.claim_job(worker)
         if job is None:
             stop.wait(poll_s)
             continue
-        print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng), flush=True)
+        print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng, shadow=shadow),
+              flush=True)
 
 
 def build_worker() -> tuple:
-    """(case store, production model, crew graph) from the environment, ready for run()."""
+    """(case store, production model, crew graph, shadow model) from the environment, ready for run()."""
     from triagecrew.crew.cli import _store
     from triagecrew.crew.graph import build_crew
     from triagecrew.guardrails.input import DEFAULT_GUARD_MODEL, LocalClassifier, PromptGuard
@@ -141,14 +181,16 @@ def build_worker() -> tuple:
     guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
     register_bundles(cases)  # the bundles this release ships; new ones arrive as candidates
     model = ProductionModel(cases)
-    return cases, model, build_crew(_store(), cases, build_llm_from_env(), guard, model, db or home / "checkpoints.db")
+    crew = build_crew(_store(), cases, build_llm_from_env(), guard, model, db or home / "checkpoints.db")
+    return cases, model, crew, ShadowModel(cases)
 
 
 def main() -> None:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    run(*build_worker(), stop)
+    cases, model, crew, shadow = build_worker()
+    run(cases, model, crew, stop, shadow=shadow)
 
 
 if __name__ == "__main__":

@@ -166,3 +166,79 @@ def test_rolling_back_to_the_model_the_worker_kept_clears_the_load_error(env):
     cases.set_production("v1", "root")  # the admin rolls back to the model the worker kept
     model.refresh()
     assert model.version == "v1" and model.error is None and model.failed is None
+
+
+class FakeShadow:
+    """A candidate that disagrees with production: it would send every incident to the crew."""
+
+    def __init__(self, fails=False):
+        self.version, self.error, self.fails, self.calls = "v2", None, fails, 0
+
+    def info(self, key, **kw):
+        self.calls += 1
+        if self.fails:
+            raise RuntimeError("candidate broke")
+        return {"pred": "TruePositive", "p_TP": 0.9, "route": "crew"}
+
+
+def test_shadow_scoring_never_changes_routing_or_the_case(env):
+    graph, cases, llm = env([])
+    shadow = FakeShadow()
+    cases.enqueue(("1", "2"), "replay")
+    info = info_for({"1:2"})
+    assert process(cases.claim_job("w"), cases, info, graph, rng=random.Random(0), shadow=shadow) == "auto_closed"
+    assert cases.get("1:2")["status"] == "auto_closed" and llm.calls == 0  # production routed it; no crew
+    [row] = cases.shadow_rows("v2")
+    assert (row["prod_route"], row["cand_route"], row["cand_pred"]) == ("fast_path", "crew", "TruePositive")
+    assert all("v2" not in e["detail_json"] and "cand" not in e["detail_json"] for e in cases.audit_log("1:2"))
+
+
+def test_a_failing_shadow_model_never_touches_the_incident(env):
+    graph, cases, _ = env([])
+    shadow = FakeShadow(fails=True)
+    cases.enqueue(("1", "2"), "replay")
+    assert process(cases.claim_job("w"), cases, info_for({"1:2"}), graph, rng=random.Random(0),
+                   shadow=shadow) == "auto_closed"
+    assert cases.get("1:2")["status"] == "auto_closed" and cases.shadow_rows("v2") == []
+    assert "candidate broke" in shadow.error
+
+
+def test_shadow_model_follows_the_newest_candidate_and_never_retries_a_bad_one(env):
+    from triagecrew.worker import ShadowModel
+
+    graph, cases, _ = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    loads = []
+
+    def load(path):
+        loads.append(path.name)
+        if path.name == "v3":
+            raise RuntimeError("scores differ")
+        return info_for(set())
+    shadow = ShadowModel(cases, load)
+    assert shadow.info is None and shadow.version is None  # no candidate: nothing is shadowed
+    cases.register_model("v2", "models/v2", {})
+    shadow.refresh()
+    shadow.refresh()
+    assert shadow.version == "v2" and shadow.info is not None and loads == ["v2"]
+    cases.register_model("v3", "models/v3", {})
+    shadow.refresh()
+    shadow.refresh()
+    assert shadow.info is None and "scores differ" in shadow.error and loads == ["v2", "v3"]  # not retried
+    cases.set_production("v3", "root")  # v3 promoted: v2 is the candidate again
+    shadow.refresh()
+    assert shadow.version == "v2" and shadow.error is None and shadow.info is not None
+
+
+def test_worker_start_drops_old_scored_rows(env):
+    import threading
+
+    from triagecrew.worker import run
+
+    graph, cases, _ = env([])
+    cases.add_scored("1:2", "TruePositive", 0.9, [1.0], "v1")
+    cases._x("UPDATE scored SET ts = 1")
+    stop = threading.Event()
+    stop.set()
+    run(cases, None, graph, stop)
+    assert cases.scored(since=0) == []

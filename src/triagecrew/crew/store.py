@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS scored (
   case_id TEXT PRIMARY KEY, ts DOUBLE PRECISION, pred TEXT, p_tp DOUBLE PRECISION, features_json TEXT, version TEXT);
 CREATE TABLE IF NOT EXISTS models (
   version TEXT PRIMARY KEY, stage TEXT, path TEXT, metrics_json TEXT, promoted_by TEXT, ts DOUBLE PRECISION);
+CREATE TABLE IF NOT EXISTS shadow (
+  case_id TEXT, candidate TEXT, ts DOUBLE PRECISION, prod_version TEXT, prod_pred TEXT, prod_p_tp DOUBLE PRECISION,
+  prod_route TEXT, cand_pred TEXT, cand_p_tp DOUBLE PRECISION, cand_route TEXT, PRIMARY KEY (case_id, candidate));
 """
 
 
@@ -244,6 +247,10 @@ class CaseStore:
     def production(self) -> dict | None:
         return next((m for m in self.models() if m["stage"] == "production"), None)
 
+    def candidate(self) -> dict | None:
+        """The newest candidate: the one the worker shadow-scores and an admin may promote."""
+        return next((m for m in reversed(self.models()) if m["stage"] == "candidate"), None)
+
     def set_production(self, version: str, by: str) -> bool:
         """`version` becomes production and the current one retired, in one statement (never zero or two)."""
         now = time.time()
@@ -252,6 +259,21 @@ class CaseStore:
                        "WHERE (version = ? OR stage = 'production') "
                        "AND EXISTS (SELECT 1 FROM models WHERE version = ?)",
                        (version, version, by, now, version, version)) > 0
+
+    # ---------- shadow scoring (the candidate scores the same incidents; it never routes anything) ----------
+    def add_shadow(self, case_id: str, candidate: str, prod: dict, cand: dict) -> None:
+        self._x("INSERT OR IGNORE INTO shadow (case_id, candidate, ts, prod_version, prod_pred, prod_p_tp, prod_route, "
+                "cand_pred, cand_p_tp, cand_route) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (case_id, candidate, time.time(), prod.get("model_version"), prod["pred"], float(prod["p_TP"]),
+                 prod["route"], cand["pred"], float(cand["p_TP"]), cand["route"]))
+
+    def shadow_rows(self, candidate: str) -> list[dict]:
+        return self._rows("SELECT * FROM shadow WHERE candidate = ? ORDER BY ts, case_id", (candidate,))
+
+    def prune(self, older_than_s: float = 60 * 86400) -> int:
+        """Drops scored and shadow rows older than `older_than_s` (reports look back 30 days at most)."""
+        cutoff = time.time() - older_than_s
+        return sum(self._x(f"DELETE FROM {table} WHERE ts < ?", (cutoff,)) for table in ("scored", "shadow"))
 
     # ---------- tenants and uploads (people's own alerts) ----------
     def tenant_org(self, username: str) -> int:
