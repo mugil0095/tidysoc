@@ -46,7 +46,8 @@ def split_train_valid(
     return labelled[tr], labelled[va]
 
 
-def train_models(train: pl.DataFrame, valid: pl.DataFrame) -> dict:
+def train_models(train: pl.DataFrame, valid: pl.DataFrame, weights: np.ndarray | None = None) -> dict:
+    """`weights`: one per training row (people's labels count more); validation stays unweighted."""
     cols = feature_columns(train)
     Xt, yt = feature_matrix(train, cols)
     Xv, yv = feature_matrix(valid, cols)
@@ -55,7 +56,7 @@ def train_models(train: pl.DataFrame, valid: pl.DataFrame) -> dict:
         "majority": DummyClassifier(strategy="most_frequent").fit(Xt, yt),
         "logreg": make_pipeline(
             StandardScaler(), LogisticRegression(max_iter=2000, class_weight="balanced")
-        ).fit(Xt, yt),
+        ).fit(Xt, yt, logisticregression__sample_weight=weights),
     }
     best, best_f1, grid_log = None, -1.0, []
     for leaves, lr in itertools.product(GRID["num_leaves"], GRID["learning_rate"]):
@@ -65,7 +66,7 @@ def train_models(train: pl.DataFrame, valid: pl.DataFrame) -> dict:
         )
         # shortcut: deprecated eval_set kept because eval_y does not label-encode string classes
         # in this LightGBM version; switch when it does.
-        m.fit(Xt, yt, eval_set=[(Xv, yv)], callbacks=[lgb.early_stopping(50, verbose=False)])
+        m.fit(Xt, yt, sample_weight=weights, eval_set=[(Xv, yv)], callbacks=[lgb.early_stopping(50, verbose=False)])
         f1 = evaluate(yv, predict_proba(m, Xv), list(LABELS))["macro_f1"]
         grid_log.append({"num_leaves": leaves, "learning_rate": lr, "valid_macro_f1": f1,
                          "best_iteration": int(m.best_iteration_ or 0)})

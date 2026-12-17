@@ -50,7 +50,9 @@ def report(ref: dict, X: np.ndarray, preds) -> dict:
         raise ValueError("stored features do not match the reference's columns (another model version?)")
     feats = [{"feature": col, "psi": round(psi(np.array(f["shares"]), _shares(X[:, i], np.array(f["edges"]))), 4)}
              for i, (col, f) in enumerate(ref["features"].items())]
-    feats = sorted(({**f, "level": level(f["psi"])} for f in feats), key=lambda f: -f["psi"])
+    # below MIN_N the PSI is mostly noise: show it, but give no verdict per feature either
+    feats = sorted(({**f, "level": level(f["psi"]) if n >= MIN_N else "too_few"} for f in feats),
+                   key=lambda f: -f["psi"])
     mix = _mix(preds)
     labels = sorted(set(mix) | set(ref["pred_mix"]))
     pred_psi = round(psi(np.array([ref["pred_mix"].get(k, 0) for k in labels]),

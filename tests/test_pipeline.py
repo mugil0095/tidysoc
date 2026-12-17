@@ -68,3 +68,14 @@ def test_pipeline_rejects_unknown_grade(make_evidence, tmp_path):
     make_evidence(rows).write_parquet(train)
     with pytest.raises(ValueError, match="unknown IncidentGrade"):
         run(train, train, tmp_path / "out", mlflow_uri=f"sqlite:///{(tmp_path / 'm.db').as_posix()}")
+
+
+def test_pipeline_weights_the_given_incidents(make_evidence, tmp_path):
+    train, test = tmp_path / "train.parquet", tmp_path / "test.parquet"
+    rows = _evidence_rows(450, 0)
+    make_evidence(rows).write_parquet(train)
+    make_evidence(_evidence_rows(150, 1)).write_parquet(test)
+    weights = {(str(r["OrgId"]), str(r["IncidentId"])): 5.0 for r in rows}  # every incident: all train rows count
+    m = run(train, test, tmp_path / "out", mlflow_uri=f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}",
+            artifact_dir=tmp_path / "art", sample_weight=weights)
+    assert m["weighted_incidents"] == m["train_incidents"]

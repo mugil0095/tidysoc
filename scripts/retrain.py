@@ -1,11 +1,11 @@
 """Phase 4 retrain: the Phase 1 pipeline on GUIDE's training sample plus people's labels -> a candidate bundle.
 
-  python scripts/export_labels.py --out data/labels.parquet        # optional: people's labels from the case store
-  python scripts/retrain.py --version v2 [--labels data/labels.parquet]   # ~15 min on the 25% sample
+  python scripts/export_labels.py --out data/labels.parquet   # optional: people's labels from the case store
+  python -m scripts.retrain --version v3 [--labels data/labels.parquet]   # ~8 min on the 25% sample
 
 The replay feeds GUIDE's test split, so people's labels sit on test incidents: those incidents move into training
-with the person's grade (GUIDE's own files are not changed), and both models are compared on the rest of the test
-split. Writes models/<version>/ (a candidate once the worker starts) and results/phase4/<version>/.
+with the person's grade, weighted (GUIDE's own files are not changed), and both models are compared on the rest of
+the test split. Writes models/<version>/ (a candidate once the worker starts) and results/phase4/<version>/.
 """
 
 import argparse
@@ -26,6 +26,9 @@ from triagecrew.score import load_bundle
 
 STAFF = ("analyst", "approver", "admin")  # only labels from analyst+ count (plan, global constraints)
 FIRST_UPLOAD_ORG = 1_000_000  # uploaders' organisations start here (crew/store.py tenant_org)
+# a person checked these on purpose, often where the model was wrong; 5 makes a few hundred of them felt among
+# ~150k GUIDE incidents. shortcut: a fixed weight; measure it on held-out labels once there are a few hundred.
+HUMAN_WEIGHT = 5.0
 
 
 def prepare(train: Path, test: Path, labels: Path | None, work: Path) -> tuple[Path, Path, dict]:
@@ -39,7 +42,8 @@ def prepare(train: Path, test: Path, labels: Path | None, work: Path) -> tuple[P
     schema = te.collect_schema()
     keys = staff.select(*(pl.col(k).cast(schema[k]) for k in INCIDENT_KEY), pl.col("IncidentGrade").alias("human"))
     found = te.select(INCIDENT_KEY).unique().join(keys.lazy(), on=INCIDENT_KEY).collect()
-    report = {"labels_in_file": lab.height, "used": found.height,
+    report = {"labels_in_file": lab.height, "used": found.height, "weight": HUMAN_WEIGHT,
+              "incidents": sorted(f"{o}:{i}" for o, i in found.select(INCIDENT_KEY).iter_rows()),
               "left_out": {"uploads": lab.height - guide.height, "below_analyst": guide.height - staff.height,
                            "not_in_test_split": staff.height - found.height}}
     if found.height == 0:
@@ -75,7 +79,9 @@ def retrain(version: str, train: Path, test: Path, labels: Path | None, producti
             artifact_dir: Path | None = None, golden_extra: tuple = EXTRA) -> dict:
     out, bundle = results / version, models / version
     train_p, test_p, used = prepare(train, test, labels, out / "data")
-    run(train_p, test_p, out, mlflow_uri=mlflow_uri, artifact_dir=artifact_dir, experiment="triagecrew-retrain")
+    weights = {tuple(k.split(":")): HUMAN_WEIGHT for k in used["incidents"]}
+    run(train_p, test_p, out, mlflow_uri=mlflow_uri, artifact_dir=artifact_dir, experiment="triagecrew-retrain",
+        sample_weight=weights)
     db = Path((mlflow_uri or "sqlite:///mlflow.db").removeprefix("sqlite:///"))
     card = export(out, bundle, version, f"Phase 4 retrain {version} ({used['used']} people's labels)", db,
                   golden_extra)

@@ -49,3 +49,14 @@ def test_top_shap_features_rank_the_signal_first():
     top = top_shap_features(models["lgbm_raw"], X, models["features"], k=2)
     assert all(len(row) == 2 for row in top)
     assert np.mean([row[0][0] == "signal" for row in top]) > 0.8
+
+
+def test_sample_weights_reach_the_model():
+    train, valid = split_train_valid(_features())
+    is_bp = (train["label"] == BP).to_numpy()
+    X, y = feature_matrix(valid, train_models(train, valid)["features"])
+
+    def bp_recall(models):
+        return float((models["lgbm_raw"].predict(X)[y == BP] == BP).mean())
+    assert bp_recall(train_models(train, valid)) > 0.9
+    assert bp_recall(train_models(train, valid, weights=np.where(is_bp, 0.0, 1.0))) < 0.1  # weight 0: never learnt

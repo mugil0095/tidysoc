@@ -37,5 +37,7 @@ def test_a_change_in_the_predicted_mix_is_flagged():
 def test_too_few_incidents_give_no_verdict():
     rng = np.random.default_rng(2)
     ref = profile(*_data(rng, 5_000), COLS)
-    assert report(ref, *_data(rng, MIN_N - 1))["level"] == "too_few"
+    few = report(ref, *_data(rng, MIN_N - 1))
+    assert few["level"] == "too_few"
+    assert {f["level"] for f in few["features"]} == {"too_few"}  # live: 2 incidents had rows marked "drift"
     assert report(ref, np.zeros((0, 3)), np.array([]))["level"] == "too_few"

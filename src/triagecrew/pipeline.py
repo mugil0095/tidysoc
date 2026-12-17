@@ -76,7 +76,9 @@ def run(
     mlflow_uri: str | None = None,
     artifact_dir: Path | None = None,
     experiment: str = "triagecrew-phase1",
+    sample_weight: dict[tuple[str, str], float] | None = None,
 ) -> dict:
+    """`sample_weight`: (OrgId, IncidentId) -> weight for some training incidents (the rest weigh 1)."""
     out.mkdir(parents=True, exist_ok=True)
     ev_train = pl.scan_parquet(train_path)
     checks = {"train": check_evidence(ev_train), "test": check_evidence(pl.scan_parquet(test_path))}
@@ -92,7 +94,11 @@ def run(
         train = oof_target_encode(train, col)
         valid, test = apply_target_encoder(valid, col, enc), apply_target_encoder(test, col, enc)
 
-    models = train_models(train, valid)
+    weights = None
+    if sample_weight:
+        keys = zip(train["OrgId"].cast(pl.String), train["IncidentId"].cast(pl.String))
+        weights = np.array([sample_weight.get(k, 1.0) for k in keys])
+    models = train_models(train, valid, weights)
     cols = models["features"]
     data = {"valid": feature_matrix(valid, cols), "test": feature_matrix(test, cols)}
     metrics = {
@@ -108,6 +114,7 @@ def run(
         "train_file": train_path.as_posix(),
         "test_file": test_path.as_posix(),
         "train_file_incidents": rep_train["incidents"],
+        "weighted_incidents": 0 if weights is None else int((weights != 1.0).sum()),
     }
 
     probs = {}
@@ -158,7 +165,8 @@ def run(
     with mlflow.start_run() as active:
         best = max(models["grid"], key=lambda g: g["valid_macro_f1"])
         mlflow.log_params({k: best[k] for k in ("num_leaves", "learning_rate", "best_iteration")})
-        mlflow.log_params({"train_file": str(train_path), "n_features": len(cols)})
+        mlflow.log_params({"train_file": str(train_path), "n_features": len(cols),
+                           "weighted_incidents": metrics["weighted_incidents"]})
         for split in ("valid", "test"):
             for m in MODELS:
                 mlflow.log_metric(f"{split}_{m}_macro_f1", metrics[split][m]["macro_f1"])

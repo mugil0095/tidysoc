@@ -26,7 +26,7 @@ def test_labelled_test_incidents_move_into_training_with_the_persons_grade(make_
         (org, 99999, TP, "approver")])        # not in the test split
     tr, te, report = prepare(train, test, labels, tmp_path / "work")
 
-    assert report == {"labels_in_file": 4, "used": 1,
+    assert report == {"labels_in_file": 4, "used": 1, "weight": 5.0, "incidents": ["7:1000"],
                       "left_out": {"uploads": 1, "below_analyst": 1, "not_in_test_split": 1}}
     moved = pl.read_parquet(tr).filter(pl.col("IncidentId") == "1000")
     assert moved.height > 0 and set(moved["IncidentGrade"]) == {BP}
@@ -53,7 +53,7 @@ def test_no_labels_trains_on_the_files_as_they_are(make_evidence, tmp_path):
     make_evidence(_evidence_rows(30, 0)).write_parquet(train)
     make_evidence(_evidence_rows(9, 1)).write_parquet(test)
     assert prepare(train, test, None, tmp_path / "work") == (
-        train, test, {"labels_in_file": 0, "used": 0,
+        train, test, {"labels_in_file": 0, "used": 0, "weight": 5.0, "incidents": [],
                       "left_out": {"uploads": 0, "below_analyst": 0, "not_in_test_split": 0}})
 
 
