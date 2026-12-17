@@ -1,0 +1,37 @@
+{
+  "train": {
+    "incidents": 182381,
+    "null_grade": 5893,
+    "inconsistent_grade": 0
+  },
+  "test": {
+    "incidents": 303220,
+    "null_grade": 0,
+    "inconsistent_grade": 0
+  },
+  "contract": {
+    "train": {
+      "rows": 2272122,
+      "grades": [
+        "BenignPositive",
+        "FalsePositive",
+        "TruePositive"
+      ]
+    },
+    "test": {
+      "rows": 4147992,
+      "grades": [
+        "BenignPositive",
+        "FalsePositive",
+        "TruePositive"
+      ]
+    }
+  },
+  "vocab_sizes": {
+    "Category": 19,
+    "EntityType": 30,
+    "SuspicionLevel": 2,
+    "LastVerdict": 4,
+    "mitre": 50
+  }
+}

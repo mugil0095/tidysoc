@@ -1,4 +1,4 @@
-artifact_path: file:///C:/Users/me/Downloads/Projects/triagecrew/mlartifacts/models/m-461c93f214de4b01ab3a7e4436952bfe/artifacts
+artifact_path: lgbm_raw
 flavors:
   python_function:
     env:

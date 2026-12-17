@@ -1,0 +1,4 @@
+mlflow==3.18.1
+scikit-learn
+lightgbm
+numpy

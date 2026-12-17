@@ -61,9 +61,8 @@ def _save_preprocessing(
         )
 
 
-def _start_mlflow(uri: str | None, artifact_dir: Path | None) -> None:
+def _start_mlflow(uri: str | None, artifact_dir: Path | None, name: str = "triagecrew-phase1") -> None:
     mlflow.set_tracking_uri(uri or "sqlite:///mlflow.db")
-    name = "triagecrew-phase1"
     if mlflow.get_experiment_by_name(name) is None:
         art = (artifact_dir or Path("mlartifacts")).resolve()
         mlflow.create_experiment(name, artifact_location=art.as_uri())
@@ -76,6 +75,7 @@ def run(
     out: Path,
     mlflow_uri: str | None = None,
     artifact_dir: Path | None = None,
+    experiment: str = "triagecrew-phase1",
 ) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     ev_train = pl.scan_parquet(train_path)
@@ -154,7 +154,7 @@ def run(
     (out / "shap_examples.json").write_text(json.dumps(examples, indent=2))
     _save_preprocessing(out / "preprocessing", vocabs, cols, encoders, threshold)
 
-    _start_mlflow(mlflow_uri, artifact_dir)
+    _start_mlflow(mlflow_uri, artifact_dir, experiment)
     with mlflow.start_run() as active:
         best = max(models["grid"], key=lambda g: g["valid_macro_f1"])
         mlflow.log_params({k: best[k] for k in ("num_leaves", "learning_rate", "best_iteration")})
