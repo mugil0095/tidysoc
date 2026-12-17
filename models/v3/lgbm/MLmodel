@@ -1,0 +1,27 @@
+artifact_path: lgbm
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.skops
+    predict_fn: predict
+    python_version: 3.13.18
+  sklearn:
+    code: null
+    pickled_model: model.skops
+    serialization_format: skops
+    sklearn_version: 1.9.1
+    skops_trusted_types:
+    - collections.OrderedDict
+    - lightgbm.basic.Booster
+    - lightgbm.sklearn.LGBMClassifier
+    - sklearn.calibration._CalibratedClassifier
+mlflow_version: 3.18.1
+model_id: m-7e44282dbfc64ad1949613809861836b
+model_size_bytes: 43402582
+model_uuid: m-7e44282dbfc64ad1949613809861836b
+prompts: null
+run_id: 61ad75e41ee549e8b95dac184157fd5a
+utc_time_created: '2026-12-17 14:48:14.186643'
