@@ -1,0 +1,29 @@
+image:
+  repository: triagecrew
+  tag: local
+  pullPolicy: IfNotPresent
+
+# Existing Secret holding TRIAGECREW_JWT_KEY (32+ chars), POSTGRES_PASSWORD (when postgres.enabled),
+# DATABASE_URL (when postgres.enabled=false), and optionally METRICS_TOKEN and GEMINI_API_KEY.
+# Secrets never come from values.
+existingSecret: triagecrew-secrets
+
+# Plain (non-secret) settings, e.g. PUBLIC_DEMO, REPLAY_LIMIT, REPLAY_SPEED, HF_DATA_REPO,
+# TRIAGECREW_ROLES, TRIAGECREW_DEFAULT_ROLE.
+env: {}
+
+# Merged into the pod template; change a value (e.g. revision) to force a rolling upgrade.
+podAnnotations: {}
+
+service:
+  type: ClusterIP
+  port: 7860
+  nodePort: null   # used only when type is NodePort
+
+resources: {}
+
+postgres:
+  enabled: true
+  image: postgres:17
+  storage: 1Gi
+  storageClassName: ""   # empty = cluster default (k3s: local-path)
