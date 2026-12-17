@@ -20,6 +20,18 @@ service:
   port: 7860
   nodePort: null   # used only when type is NodePort
 
+# App pod/container security (image user app = uid 1000). Override to adjust.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
 resources: {}
 
 postgres:
