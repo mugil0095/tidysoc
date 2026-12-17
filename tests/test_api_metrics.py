@@ -126,3 +126,12 @@ def test_store_counts_only_known_columns():
         cases.counts("jobs", "status; DROP TABLE jobs")
     with pytest.raises(ValueError):
         cases.counts("audit", "event")
+
+
+def test_no_scored_incidents_in_the_window_still_gives_parseable_metrics(env):
+    graph, cases, _ = env([])
+    ref = profile(np.zeros((10, 1)), ["TruePositive"] * 10, ["n_alerts"])
+    cases.register_model("v1", "models/phase1", {}, stage="production")
+    fam = scrape(TestClient(create_app(cases, graph, drift_reference=lambda m: ref)))
+    assert samples(fam, "triagecrew_drift_level") == {(): -1.0}
+    assert samples(fam, "triagecrew_drift_worst_psi") == {(): 0.0}

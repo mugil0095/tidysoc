@@ -168,8 +168,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             return None
         now = clock()
         if drift_cache.get("version") != model["version"] or now - drift_cache["at"] >= 15 * 60:
-            health, _ = window_report(model, ref, 24, lambda case_id: True)
-            worst = max([f["psi"] for f in health["features"]] + [health["pred_psi"]])
+            health = window_report(model, ref, 24, lambda case_id: True)
+            worst = max([f["psi"] for f in health["features"]] + [health["pred_psi"] or 0.0])  # None when empty
             drift_cache.update(version=model["version"], at=now, value={
                 "level": DRIFT_LEVELS[health["level"]], "worst_psi": worst,
                 "retrain": retrain_advice(health, model)["recommended"]})
@@ -238,7 +238,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         if ref is None:
             return {"available": False, "detail": "no drift reference for this model"}
         now, owners = time.time(), cases.org_owners()
-        health, _ = window_report(model, ref, hours, lambda case_id: not hidden(case_id, user, owners))
+        health = window_report(model, ref, hours, lambda case_id: not hidden(case_id, user, owners))
         rows = [r for r in cases.scored(since=now - 14 * 86400, features=False)
                 if not hidden(r["case_id"], user, owners)]
         by_day = defaultdict(list)
@@ -249,14 +249,14 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         health = health | {"daily": daily}
         return health | {"retrain": retrain_advice(health, model)}
 
-    def window_report(model: dict, ref: dict, hours: int, keep) -> tuple[dict, list[dict]]:
+    def window_report(model: dict, ref: dict, hours: int, keep) -> dict:
         """The drift report of the model's incidents scored in the last `hours`, those whose case id `keep` allows."""
         recent = cases.scored(since=time.time() - hours * 3600, limit=MAX_N, version=model["version"])
         capped = len(recent) == MAX_N
         recent = [r for r in recent if keep(r["case_id"])]
         X = np.array([r["features"] for r in recent], dtype=float)  # empty window: report() needs no columns
         return report(ref, X, [r["pred"] for r in recent]) | {
-            "model_version": model["version"], "hours": hours, "capped": capped}, recent
+            "model_version": model["version"], "hours": hours, "capped": capped}
 
     def retrain_advice(health: dict, model: dict) -> dict:
         """A retrain is worth it after 200 new labels from people (the ones scripts/retrain.py would use) since this
