@@ -23,6 +23,19 @@ TABLES = (*re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA),  # every sto
           "checkpoints", "checkpoint_writes", "checkpoint_blobs", "checkpoint_migrations")
 
 
+@pytest.fixture(autouse=True)
+def _close_pg_pools(monkeypatch):
+    """Each CaseStore and crew graph opens a Postgres pool that a real process keeps for its lifetime; hundreds of
+    tests in one process would run CI's database out of connections ('too many clients'), so each test closes its own."""
+    import triagecrew.crew.store as store
+
+    opened, real = [], store.pg_pool
+    monkeypatch.setattr(store, "pg_pool", lambda url: opened.append(real(url)) or opened[-1])
+    yield
+    for pool in opened:
+        pool.close()
+
+
 @pytest.fixture
 def db(tmp_path):
     """(case store, checkpoints): Postgres when TEST_DATABASE_URL is set (CI), else SQLite files."""
