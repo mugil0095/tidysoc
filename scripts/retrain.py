@@ -18,14 +18,13 @@ from scipy.stats import beta
 
 from scripts.drift_reference import write_reference
 from scripts.export_model import EXTRA, export
+from triagecrew.crew.store import FIRST_UPLOAD_ORG, LABEL_ROLES
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.model.metrics import evaluate
 from triagecrew.model.train import predict_proba
 from triagecrew.pipeline import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED, run
 from triagecrew.score import load_bundle
 
-STAFF = ("analyst", "approver", "admin")  # only labels from analyst+ count (plan, global constraints)
-FIRST_UPLOAD_ORG = 1_000_000  # uploaders' organisations start here (crew/store.py tenant_org)
 # a person checked these on purpose, often where the model was wrong; 5 makes a few hundred of them felt among
 # ~150k GUIDE incidents. shortcut: a fixed weight; measure it on held-out labels once there are a few hundred.
 HUMAN_WEIGHT = 5.0
@@ -37,7 +36,7 @@ def prepare(train: Path, test: Path, labels: Path | None, work: Path) -> tuple[P
            pl.DataFrame(schema={"OrgId": pl.Int64, "IncidentId": pl.Int64, "IncidentGrade": pl.String,
                                 "role": pl.String}))
     guide = lab.filter(pl.col("OrgId") < FIRST_UPLOAD_ORG)  # uploads are a tenant's own data, not training files
-    staff = guide.filter(pl.col("role").is_in(STAFF))
+    staff = guide.filter(pl.col("role").is_in(LABEL_ROLES))
     te = pl.scan_parquet(test)
     schema = te.collect_schema()
     keys = staff.select(*(pl.col(k).cast(schema[k]) for k in INCIDENT_KEY), pl.col("IncidentGrade").alias("human"))

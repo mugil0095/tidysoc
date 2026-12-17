@@ -1,0 +1,215 @@
+{
+  "stream": "evidence_live.parquet, in the replay's first-alert order",
+  "windows": [
+    {
+      "first": 2000,
+      "production": "v1",
+      "candidate": "v3",
+      "drift": {
+        "n": 2000,
+        "level": "drift",
+        "pred_psi": 0.0284,
+        "pred_mix": {
+          "BenignPositive": 0.576,
+          "FalsePositive": 0.274,
+          "TruePositive": 0.15
+        },
+        "ref_pred_mix": {
+          "BenignPositive": 0.494382638542392,
+          "FalsePositive": 0.3125928687747079,
+          "TruePositive": 0.1930244926829001
+        },
+        "worst_features": [
+          {
+            "feature": "cat_Impact",
+            "psi": 1.5447,
+            "level": "drift"
+          },
+          {
+            "feature": "ent_User",
+            "psi": 1.5208,
+            "level": "drift"
+          },
+          {
+            "feature": "te_top_detector_TP",
+            "psi": 1.4398,
+            "level": "drift"
+          },
+          {
+            "feature": "n_entity_types",
+            "psi": 1.3699,
+            "level": "drift"
+          },
+          {
+            "feature": "te_OrgId_BP",
+            "psi": 1.0376,
+            "level": "drift"
+          }
+        ]
+      },
+      "shadow": {
+        "n": 2000,
+        "labelled": 2000,
+        "agreement": 0.9595,
+        "accuracy": {
+          "production": 0.876,
+          "candidate": 0.89
+        },
+        "fast_path_share": {
+          "production": 0.6415,
+          "candidate": 0.6565
+        },
+        "route_changes": {
+          "to_crew": 88,
+          "to_fast_path": 118
+        },
+        "real_attacks": {
+          "n": 399,
+          "auto_closed_production": 18,
+          "auto_closed_candidate": 20,
+          "newly_auto_closed": 7
+        }
+      }
+    },
+    {
+      "first": 10000,
+      "production": "v1",
+      "candidate": "v3",
+      "drift": {
+        "n": 10000,
+        "level": "drift",
+        "pred_psi": 0.013,
+        "pred_mix": {
+          "BenignPositive": 0.5187,
+          "FalsePositive": 0.2628,
+          "TruePositive": 0.2185
+        },
+        "ref_pred_mix": {
+          "BenignPositive": 0.494382638542392,
+          "FalsePositive": 0.3125928687747079,
+          "TruePositive": 0.1930244926829001
+        },
+        "worst_features": [
+          {
+            "feature": "cat_Impact",
+            "psi": 0.701,
+            "level": "drift"
+          },
+          {
+            "feature": "te_top_detector_TP",
+            "psi": 0.5275,
+            "level": "drift"
+          },
+          {
+            "feature": "ent_User",
+            "psi": 0.5117,
+            "level": "drift"
+          },
+          {
+            "feature": "ent_Ip",
+            "psi": 0.3596,
+            "level": "drift"
+          },
+          {
+            "feature": "mitre_T1008",
+            "psi": 0.3555,
+            "level": "drift"
+          }
+        ]
+      },
+      "shadow": {
+        "n": 10000,
+        "labelled": 10000,
+        "agreement": 0.9469,
+        "accuracy": {
+          "production": 0.9045,
+          "candidate": 0.9136
+        },
+        "fast_path_share": {
+          "production": 0.5217,
+          "candidate": 0.5875
+        },
+        "route_changes": {
+          "to_crew": 316,
+          "to_fast_path": 974
+        },
+        "real_attacks": {
+          "n": 2372,
+          "auto_closed_production": 34,
+          "auto_closed_candidate": 33,
+          "newly_auto_closed": 16
+        }
+      }
+    },
+    {
+      "first": 50000,
+      "production": "v1",
+      "candidate": "v3",
+      "drift": {
+        "n": 50000,
+        "level": "ok",
+        "pred_psi": 0.0065,
+        "pred_mix": {
+          "BenignPositive": 0.51938,
+          "FalsePositive": 0.2758,
+          "TruePositive": 0.20482
+        },
+        "ref_pred_mix": {
+          "BenignPositive": 0.494382638542392,
+          "FalsePositive": 0.3125928687747079,
+          "TruePositive": 0.1930244926829001
+        },
+        "worst_features": [
+          {
+            "feature": "cat_Impact",
+            "psi": 0.0551,
+            "level": "ok"
+          },
+          {
+            "feature": "mitre_T1008",
+            "psi": 0.032,
+            "level": "ok"
+          },
+          {
+            "feature": "mitre_T1568",
+            "psi": 0.0315,
+            "level": "ok"
+          },
+          {
+            "feature": "te_top_detector_TP",
+            "psi": 0.0291,
+            "level": "ok"
+          },
+          {
+            "feature": "ent_Ip",
+            "psi": 0.0247,
+            "level": "ok"
+          }
+        ]
+      },
+      "shadow": {
+        "n": 50000,
+        "labelled": 50000,
+        "agreement": 0.9517,
+        "accuracy": {
+          "production": 0.9042,
+          "candidate": 0.9173
+        },
+        "fast_path_share": {
+          "production": 0.5071,
+          "candidate": 0.6032
+        },
+        "route_changes": {
+          "to_crew": 995,
+          "to_fast_path": 5803
+        },
+        "real_attacks": {
+          "n": 10917,
+          "auto_closed_production": 102,
+          "auto_closed_candidate": 117,
+          "newly_auto_closed": 65
+        }
+      }
+    }
+  ]
+}

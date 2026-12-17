@@ -373,3 +373,36 @@ def test_promotion_supersedes_older_candidates(env, monkeypatch, tmp_path):
     assert cases.candidate() is None  # the worker does not start shadowing the old v2 against v3
     [entry] = [e for e in cases.audit_log("model:v3") if e["event"] == "model_promoted"]
     assert json.loads(entry["detail_json"])["superseded"] == ["v2"]
+
+
+def test_model_health_recommends_a_retrain_on_drift_or_200_new_labels(env, monkeypatch):
+    import time
+
+    from triagecrew.drift import profile
+
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    rng = np.random.default_rng(0)
+    ref = profile(rng.poisson(3, (5000, 1)).astype(float), rng.choice(["TruePositive", "FalsePositive"], 5000),
+                  ["n_alerts"])
+    cases.add_label("7:900", "TruePositive", "carol", "analyst", "correction")  # before v1: the model may know it
+    time.sleep(0.02)
+    cases.register_model("v1", "models/phase1", {}, stage="production")
+    time.sleep(0.02)
+    client = TestClient(create_app(cases, graph, drift_reference=lambda model: ref))
+
+    def advice():
+        return client.get("/model/health", headers=tok("v", "viewer")).json()["retrain"]
+    assert advice() == {"recommended": False, "reasons": [], "new_labels": 0, "min_labels": 200}
+    for i in range(199):
+        cases.add_label(f"7:{i}", "TruePositive", "carol", "analyst", "correction")
+    cases.add_label("7:0", "FalsePositive", "dave", "analyst", "correction")  # the same case again: one label
+    cases.add_label(f"{cases.tenant_org('bob')}:1", "TruePositive", "bob", "analyst", "correction")  # an upload
+    cases.add_label("7:950", "TruePositive", "eve", "viewer", "correction")  # below analyst does not count
+    assert advice()["new_labels"] == 199 and advice()["recommended"] is False
+    cases.add_label("7:199", "TruePositive", "carol", "analyst", "correction")
+    assert advice() == {"recommended": True, "new_labels": 200, "min_labels": 200,
+                        "reasons": ["200 new labels from people since v1 became production"]}
+    for i in range(600):  # every incident TruePositive: the predicted mix has moved
+        cases.add_scored(f"1:{i}", "TruePositive", 0.9, [float(rng.poisson(3))], "v1")
+    assert advice()["reasons"][1].startswith("drift: predicted-grade mix PSI")

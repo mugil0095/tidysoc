@@ -7,10 +7,11 @@ Multi-agent security alert triage. An ML model grades each incident (true positi
 - Architecture: [docs/architecture.png](docs/architecture.png) · Design: [docs/superpowers/specs/](docs/superpowers/specs/) · Data facts: [docs/data-notes.md](docs/data-notes.md)
 
 ## Status
-- Phase 1 (data, model, router): done on a 25% training sample (an earlier 5% run is kept for comparison); full-data training run (Colab) not done yet.
+- Phase 1 (data, model, router): done on a 25% training sample (an earlier 5% run is kept for comparison); the full-data run became Phase 4's candidate v3.
 - Phase 2 (agent crew): done: built, live-evaluated, red-teamed and security-reviewed.
 - Phase 3 (product): live at https://mugil3007-triagecrew.hf.space: a read-only demo for visitors, Hugging Face sign-in with roles, upload of your own alerts (pseudonymised, visible only to you); API under /api. CI on every push: tests on SQLite and Postgres, secret scan, image scan, Compose test; deploys after CI passes.
-- Phases 3-6 (product, deployment, MLOps loop, enterprise ops): not started.
+- Phase 4 (MLOps loop): done: people's corrections become labels; drift (PSI) of the model's inputs every day; a model registry with the production model and candidates; a candidate shadow-scores live incidents without routing anything; retraining (weighted people's labels, held out of the test split); promotion only by an admin and only when four checks pass on the server, rollback in one click; the console says when a retrain is worth it. Runbook: [docs/runbooks/model-promotion.md](docs/runbooks/model-promotion.md). Live: v3 shadows v1 and waits for its 200-incident shadow run before it can be promoted.
+- Phases 5-6 (enterprise ops, making it visible): not started.
 
 ## Phase 1 results
 <!-- results:start -->
@@ -72,6 +73,26 @@ Worker on 2,000 replayed test incidents with the real Phase 1 scorer (developer 
 API under Locust (20 users, 60 s, SQLite, 1 Uvicorn worker): 969 requests, 0 failed, p50 6 ms, p95 19 ms.
 <!-- phase3:end -->
 
+## Phase 4 results (MLOps loop, measured)
+<!-- phase4:start -->
+Candidates, each measured against production (v1) on the same 303,220 test incidents (`results/phase4/<version>/`):
+
+| Candidate | Trained on | Test macro-F1 (production) | Real attacks misgraded | Auto-closed | Real attacks auto-closed, upper bound at 95% | Offline checks |
+|---|---|---|---|---|---|---|
+| v2 | `data/processed/train_sample25.parquet` (150,014 incidents, 0 people's labels) | 0.9085 (v1: 0.9085) | 15.6% | 51.0% | 0.84% | pass |
+| v3 | `data/processed/train.parquet` (601,041 incidents, 0 people's labels) | 0.9207 (v1: 0.9085) | 13.1% | 61.8% | 0.96% | pass |
+
+Shadow run measured here on the replay stream (the incidents the Space replays, in its order; GUIDE's own grades check both models), v3 next to production v1 (`results/phase4/replay.json`):
+
+| First N incidents | Drift of production's inputs | Accuracy (production / candidate) | Real attacks auto-closed: production | candidate |
+|---|---|---|---|---|
+| 2,000 | drift (cat_Impact 1.54) | 87.6% / 89.0% | 18 of 399 (4.51%) | 20 (5.01%) |
+| 10,000 | drift (cat_Impact 0.70) | 90.5% / 91.4% | 34 of 2,372 (1.43%) | 33 (1.39%) |
+| 50,000 | ok | 90.4% / 91.7% | 102 of 10,917 (0.93%) | 117 (1.07%) |
+
+The router's 1% cap is measured on the whole test split. On parts of the replay stream the share of real attacks auto-closed is **above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%; first 10,000: v1 1.43%, v3 1.39%; first 50,000: v3 1.07%): early stretches are harder (accuracy is lower there too), so auto-closed cases stay spot-checked by analysts.
+<!-- phase4:end -->
+
 ## Run it
 ```powershell
 py -3.12 -m venv .venv; .venv\Scripts\pip install -e .[dev]
@@ -80,7 +101,9 @@ py -3.12 -m venv .venv; .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\python -m triagecrew.data.convert
 .venv\Scripts\python -c "from pathlib import Path; from triagecrew.data.convert import sample_incidents as s; s(Path('data/processed/train.parquet'), Path('data/processed/train_sample25.parquet'), 0.25)"
 .venv\Scripts\python -m triagecrew.pipeline --train data/processed/train_sample25.parquet --test data/processed/test.parquet --out results/phase1
-.venv\Scripts\python scripts\write_results.py   # refreshes the results block above
+.venv\Scripts\python scripts\write_results.py   # refreshes the results blocks above
+.venv\Scripts\python -m scripts.retrain --version v4 [--labels data\labels.parquet]   # a candidate (Phase 4)
+.venv\Scripts\python -m scripts.replay_compare --candidate models\v4   # it next to production on the replay stream
 ```
 
 Run the product locally (`TRIAGECREW_JWT_KEY` = any secret of 32+ characters you choose): one process serves the

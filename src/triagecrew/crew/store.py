@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS shadow (
 """
 
 
+FIRST_UPLOAD_ORG = 1_000_000  # uploaders' own organisations start here, above GUIDE's (tenant_org)
+LABEL_ROLES = ("analyst", "approver", "admin")  # whose labels count for training (Phase 4 plan)
+
+
 def pg_pool(url: str):
     """Postgres connections that survive the server dropping them (restarts, Neon's idle suspend)."""
     from psycopg.rows import dict_row
@@ -295,7 +299,7 @@ class CaseStore:
             if rows:
                 return int(rows[0]["org_id"])
             self._x("INSERT OR IGNORE INTO tenants (username, org_id) "
-                    "SELECT ?, COALESCE(MAX(org_id), 999999) + 1 FROM tenants", (username,))
+                    "SELECT ?, COALESCE(MAX(org_id), ?) + 1 FROM tenants", (username, FIRST_UPLOAD_ORG - 1))
         raise RuntimeError("could not assign an organisation number")
 
     def org_owners(self) -> dict[int, str]:

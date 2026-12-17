@@ -13,9 +13,14 @@ import polars as pl
 from triagecrew.crew.store import CaseStore
 
 
+def first_alert_order(path: Path, limit: int | None = None) -> pl.DataFrame:
+    """(OrgId, IncidentId, first) of the incidents in `path`, in the order the replay feeds them."""
+    return (pl.scan_parquet(path).group_by("OrgId", "IncidentId").agg(pl.col("Timestamp").min().alias("first"))
+            .sort("first", "OrgId", "IncidentId").head(limit or 10**12).collect())
+
+
 def replay(cases: CaseStore, path: Path, speed: float = 0, limit: int | None = None) -> int:
-    order = (pl.scan_parquet(path).group_by("OrgId", "IncidentId").agg(pl.col("Timestamp").min().alias("first"))
-             .sort("first", "OrgId", "IncidentId").head(limit or 10**12).collect())
+    order = first_alert_order(path, limit)
     for org, inc, _ in order.iter_rows():
         cases.enqueue((str(org), str(inc)), source="replay")
         if speed > 0:

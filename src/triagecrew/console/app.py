@@ -188,6 +188,10 @@ def model_health(token: str, hours: int = 24):
              "**Daily mix:** " + (" · ".join(f"{d['day']}: {d['n']} ("
                                              + ", ".join(f"{k} {v:.0%}" for k, v in d["pred_mix"].items()) + ")"
                                              for d in h["daily"]) or "none")]
+    if r := h.get("retrain"):
+        lines.append(f"**Retrain recommended:** {'; '.join(r['reasons'])} (see docs/runbooks/model-promotion.md)."
+                     if r["recommended"] else
+                     f"**Retrain:** not needed yet ({r['new_labels']} of {r['min_labels']} new labels, no drift).")
     try:
         lines.append(shadow_summary(call(token, "GET", "/model/shadow")))
     except ApiError as e:

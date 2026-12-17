@@ -1,4 +1,4 @@
-"""Fills the README results block from results/phase1/*.json, so no number is typed by hand."""
+"""Fills the README results blocks from results/phase*/*.json, so no number is typed by hand."""
 
 import json
 import re
@@ -165,6 +165,57 @@ def render_phase3(results: Path = R3) -> str:
             f"p95 {api['all']['p95_ms']:.0f} ms.")
 
 
+R4 = Path("results/phase4")
+START4, END4 = "<!-- phase4:start -->", "<!-- phase4:end -->"
+
+
+def render_phase4(results: Path = R4) -> str:
+    cards = sorted((json.loads(f.read_text()) | {"_dir": f.parent} for f in results.glob("*/candidate_metrics.json")),
+                   key=lambda c: c["version"])
+    rows = []
+    for c in cards:
+        m, comp, r = c["metrics"], c["compared_with"] or {}, c["metrics"]["router"]
+        n_train = json.loads((c["_dir"] / "metrics.json").read_text())["train_incidents"]
+        checks = "pass" if all(v for v in c["gates"].values() if v is not None) else "fail"
+        rows.append(f"| {c['version']} | `{m['train_file']}` ({n_train:,} incidents, {c['labels']['used']} people's "
+                    f"labels) | {m['test_macro_f1']:.4f} ({comp.get('version')}: {comp.get('test_macro_f1', 0):.4f}) | "
+                    f"{_pct(m['test_tp_missed_rate'])} | {_pct(r['autoclosed_share'])} | "
+                    f"{100 * r['tp_autoclosed_upper']:.2f}% | {checks} |")
+    out = ["Candidates, each measured against production (v1) on the same "
+           f"{cards[0]['metrics']['test_incidents']:,} test incidents (`results/phase4/<version>/`):", "",
+           "| Candidate | Trained on | Test macro-F1 (production) | Real attacks misgraded | Auto-closed | "
+           "Real attacks auto-closed, upper bound at 95% | Offline checks |",
+           "|---|---|---|---|---|---|---|", *rows]
+    replay = results / "replay.json"
+    if replay.exists():
+        windows = json.loads(replay.read_text())["windows"]
+        w0 = windows[0]
+        out += ["", f"Shadow run measured here on the replay stream (the incidents the Space replays, in its order; "
+                    f"GUIDE's own grades check both models), {w0['candidate']} next to production {w0['production']} "
+                    f"(`results/phase4/replay.json`):", "",
+                "| First N incidents | Drift of production's inputs | Accuracy (production / candidate) | "
+                "Real attacks auto-closed: production | candidate |", "|---|---|---|---|---|"]
+        over = []
+        for w in windows:
+            sh, a, d = w["shadow"], w["shadow"]["real_attacks"], w["drift"]
+            worst = d["worst_features"][0] if d["worst_features"] else None
+            drift = d["level"] + (f" ({worst['feature']} {worst['psi']:.2f})" if worst and d["level"] != "ok" else "")
+            rate = {k: a[f"auto_closed_{k}"] / a["n"] for k in ("production", "candidate")}
+            out.append(f"| {w['first']:,} | {drift} | {_pct(sh['accuracy']['production'])} / "
+                       f"{_pct(sh['accuracy']['candidate'])} | {a['auto_closed_production']} of {a['n']:,} "
+                       f"({100 * rate['production']:.2f}%) | {a['auto_closed_candidate']} "
+                       f"({100 * rate['candidate']:.2f}%) |")
+            above = [f"{w[k]} {100 * v:.2f}%" for k, v in rate.items() if v > 0.01]
+            if above:
+                over.append(f"first {w['first']:,}: {', '.join(above)}")
+        if over:
+            out += ["", "The router's 1% cap is measured on the whole test split. On parts of the replay stream the "
+                        "share of real attacks auto-closed is **above the 1% cap** (" + "; ".join(over) + "): "
+                        "early stretches are harder (accuracy is lower there too), so auto-closed cases stay "
+                        "spot-checked by analysts."]
+    return "\n".join(out)
+
+
 def main() -> None:
     readme = Path("README.md")
     text = readme.read_text(encoding="utf-8")
@@ -177,6 +228,9 @@ def main() -> None:
     if (R3 / "load.json").exists() and START3 in text:
         block3 = f"{START3}\n{render_phase3(R3)}\n{END3}"
         text = re.sub(f"{START3}.*?{END3}", lambda _: block3, text, flags=re.S)
+    if list(R4.glob("*/candidate_metrics.json")) and START4 in text:
+        block4 = f"{START4}\n{render_phase4(R4)}\n{END4}"
+        text = re.sub(f"{START4}.*?{END4}", lambda _: block4, text, flags=re.S)
     readme.write_text(text, encoding="utf-8")
 
 

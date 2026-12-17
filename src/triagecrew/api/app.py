@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.crew.graph import build_crew, case_summary, decide
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.store import FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
@@ -26,6 +26,7 @@ from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED
 
 MAX_BODY = 8 * 1024
 SHADOW_MIN = 200  # live incidents a candidate must have shadow-scored before it may be promoted
+RETRAIN_LABELS = 200  # new labels from people that make a retrain worth it (Phase 4 plan, Task 7)
 DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 
@@ -208,8 +209,25 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             by_day[time.strftime("%Y-%m-%d", time.gmtime(r["ts"]))].append(r["pred"])
         daily = [{"day": d, "n": len(p), "pred_mix": {k: round(v / len(p), 4) for k, v in sorted(Counter(p).items())}}
                  for d, p in sorted(by_day.items())]
-        return report(ref, X, [r["pred"] for r in recent]) | {
+        health = report(ref, X, [r["pred"] for r in recent]) | {
             "model_version": model["version"], "hours": hours, "capped": capped, "daily": daily}
+        return health | {"retrain": retrain_advice(health, model)}
+
+    def retrain_advice(health: dict, model: dict) -> dict:
+        """A retrain is worth it after 200 new labels from people (the ones scripts/retrain.py would use) since this
+        model became production, or once the incidents have drifted (a verdict needs MIN_N incidents)."""
+        new = sum(1 for lb in cases.latest_labels()
+                  if lb["ts"] > model["ts"] and lb["role"] in LABEL_ROLES
+                  and int(lb["case_id"].split(":", 1)[0]) < FIRST_UPLOAD_ORG)
+        reasons = [f"{new} new labels from people since {model['version']} became production"] \
+            if new >= RETRAIN_LABELS else []
+        if health["level"] == "drift":
+            worst = max(health["features"], key=lambda f: f["psi"], default=None)
+            if worst is None or health["pred_psi"] >= worst["psi"]:
+                reasons.append(f"drift: predicted-grade mix PSI {health['pred_psi']:.2f}")
+            else:
+                reasons.append(f"drift: {worst['feature']} PSI {worst['psi']:.2f}")
+        return {"recommended": bool(reasons), "reasons": reasons, "new_labels": new, "min_labels": RETRAIN_LABELS}
 
     @app.get("/model/shadow")
     def model_shadow(user: User = Depends(require("viewer"))):

@@ -134,6 +134,23 @@ def test_model_health_renders_levels_and_the_daily_mix(monkeypatch):
     md, rows = console.model_health("tok")
     assert "drift" in md and "0.310" in md and "production model v1" in md and rows == [["n_alerts", 0.02, "ok"]]
     assert "**Shadow:** no candidate model." in md
+    assert "Retrain" not in md  # an older API without advice: nothing shown
+
+
+def test_model_health_says_when_a_retrain_is_recommended(monkeypatch):
+    health = {"n": 0, "hours": 24, "level": "too_few", "pred_psi": None, "pred_mix": {}, "model_version": "v1",
+              "ref_pred_mix": {"TruePositive": 1.0}, "features": [], "daily": [],
+              "retrain": {"recommended": False, "reasons": [], "new_labels": 12, "min_labels": 200}}
+    def serve(body):
+        monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
+            200, json={"available": False, "detail": "no candidate model"} if u.endswith("/model/shadow") else body,
+            request=httpx.Request(m, u)))
+        return console.model_health("tok")[0]
+    assert "**Retrain:** not needed yet (12 of 200 new labels, no drift)." in serve(health)
+    health["retrain"] = {"recommended": True, "new_labels": 200, "min_labels": 200,
+                         "reasons": ["200 new labels from people since v1 became production", "drift: n_alerts PSI 0.31"]}
+    assert ("**Retrain recommended:** 200 new labels from people since v1 became production; drift: n_alerts PSI 0.31"
+            in serve(health))
 
 
 def test_model_health_shows_the_shadow_comparison(monkeypatch):
