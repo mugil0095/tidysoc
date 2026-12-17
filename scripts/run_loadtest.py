@@ -38,10 +38,10 @@ def fast_path(n: int) -> dict:
     rng, routed, t0, per = random.Random(0), {"fast_path": 0, "crew": 0}, time.perf_counter(), []
     while (job := cases.claim_job("w")):
         t = time.perf_counter()
-        i = info(tuple(job["case_key"].split(":")))
+        i = info(tuple(job["case_key"].split(":")), features=True)  # as the worker scores (features for drift)
         routed[i["route"]] += 1
         if i["route"] == "fast_path":
-            process(job, cases, lambda k, i=i: i, None, rng)
+            process(job, cases, lambda k, i=i, **_: i, None, rng)
         else:
             cases.finish_job(job["job_id"], "skipped", "crew_not_run_in_load_test")
         per.append(time.perf_counter() - t)
