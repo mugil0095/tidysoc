@@ -49,3 +49,22 @@ def test_shipped_bundles_are_registered_once_and_the_bootstrap_becomes_productio
     (tmp_path / "copy" / "model.json").write_text(json.dumps({"version": "v2", "metrics": {}}))
     with pytest.raises(ValueError, match="v2"):  # two folders claiming one version
         register_bundles(s, tmp_path, bootstrap=tmp_path / "phase1")
+
+
+def test_model_info_returns_the_features_only_when_asked(tmp_path, monkeypatch):
+    import triagecrew.crew.cli as cli
+    import triagecrew.ingest as ingest
+    import triagecrew.score as score
+
+    class Scorer:  # stands in for the saved model: the contract under test is _model_info's
+        def score(self, lf, shap_k=3, features=False):
+            row = {"p_TP": 0.9, "p_BP": 0.05, "p_FP": 0.05, "pred": "TruePositive", "top_features": ["x (+1.00)"],
+                   "route": "crew"}
+            return pl.DataFrame([row | ({"features": [1.0, 2.0]} if features else {})])
+    pl.DataFrame({"OrgId": [1], "IncidentId": [2]}).write_parquet(tmp_path / "evidence_live.parquet")
+    monkeypatch.setattr(cli, "PROCESSED", tmp_path)
+    monkeypatch.setattr(ingest, "UPLOADS", tmp_path / "uploads")
+    monkeypatch.setattr(score, "load_bundle", lambda bundle: Scorer())
+    info = cli._model_info(tmp_path)
+    assert info(("1", "2"), features=True)["features"] == [1.0, 2.0]  # the worker stores these for drift
+    assert "features" not in info(("1", "2"))  # the crew's evidence pack gets no feature vector
