@@ -7,6 +7,9 @@ from scipy.stats import beta
 
 from triagecrew.data.columns import TP
 
+MAX_TP_AUTOCLOSED = 0.01  # design 5.2a: at most 1% of real attacks auto-closed (Plan 1 call)
+CAP_CONFIDENCE = 0.95  # safety margin: the cap must hold at 95% confidence, not just on average
+
 
 def _allowed_closed(n_tp: int, cap: float, confidence: float | None) -> int:
     """How many real attacks may be auto-closed on validation.

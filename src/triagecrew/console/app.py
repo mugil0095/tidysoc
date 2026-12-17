@@ -210,6 +210,44 @@ def shadow_summary(s: dict) -> str:
             + ("met" if gate["met"] else "not yet") + ".")
 
 
+def promotion_view(token: str) -> tuple[str, dict]:
+    """The checklist, and what was on screen (the buttons send exactly these versions)."""
+    try:
+        p = call(token, "GET", "/model/promotion")
+    except ApiError as e:
+        return f"**Promotion:** {e}", {}
+    lines = [f"### Promotion (production: {p['production']})"]
+    if p["candidate"]:
+        lines.append(f"Candidate {p['candidate']}: " + ("ready to promote" if p["ready"] else "not ready to promote")
+                     + "\n\n" + "\n".join(f"- {'pass' if c['ok'] else 'FAIL'}: {c['check']} ({c['detail']})"
+                                           for c in p["checks"]))
+    else:
+        lines.append("No candidate model.")
+    lines.append(f"A rollback restores {p['rollback_to']}." if p["rollback_to"] else "Nothing to roll back to.")
+    return "\n\n".join(lines), p
+
+
+def promote(token: str, seen: dict | None) -> str:
+    if not (seen or {}).get("candidate"):
+        return "Refresh first: no candidate is on screen."
+    try:
+        r = call(token, "POST", "/model/promote", json={"version": seen["candidate"]})
+    except ApiError as e:
+        return f"Not promoted: {e}"
+    return f"Promoted {r['production']} (was {r['previous']}). The worker switches within 30 s (see the status line)."
+
+
+def roll_back(token: str, seen: dict | None) -> str:
+    if not (seen or {}).get("rollback_to"):
+        return "Refresh first: nothing to roll back to is on screen."
+    try:
+        r = call(token, "POST", "/model/rollback", json={"to": seen["rollback_to"]})
+    except ApiError as e:
+        return f"Not rolled back: {e}"
+    return (f"Rolled back to {r['production']}; {r['previous']} is marked rolled back. The worker switches within "
+            "30 s (see the status line).")
+
+
 def upload_alerts(token: str, data: bytes | None) -> str:
     if not data:
         return "Please choose a CSV file first."
@@ -261,6 +299,15 @@ def build() -> gr.Blocks:
 
     def h_health(t, hours, profile: gr.OAuthProfile | None):
         return model_health(session_token(t, profile), hours)
+
+    def h_promotion(t, profile: gr.OAuthProfile | None):
+        return promotion_view(session_token(t, profile))
+
+    def h_promote(t, seen, profile: gr.OAuthProfile | None):
+        return promote(session_token(t, profile), seen)
+
+    def h_roll_back(t, seen, profile: gr.OAuthProfile | None):
+        return roll_back(session_token(t, profile), seen)
 
     def h_upload(t, data, profile: gr.OAuthProfile | None):
         return upload_alerts(session_token(t, profile), data)
@@ -323,6 +370,13 @@ def build() -> gr.Blocks:
             health = gr.Markdown()
             psi_table = gr.Dataframe(headers=["feature", "psi", "level"], interactive=False)
             health_refresh.click(h_health, [token, hours], [health, psi_table])
+            promo, promo_seen = gr.Markdown(), gr.State({})
+            with gr.Row():
+                promote_btn, roll_back_btn = gr.Button("Promote candidate (admin)"), gr.Button("Roll back (admin)")
+            promo_out = gr.Markdown()
+            health_refresh.click(h_promotion, [token], [promo, promo_seen])
+            for btn, fn in ((promote_btn, h_promote), (roll_back_btn, h_roll_back)):  # then show the new state
+                btn.click(fn, [token, promo_seen], promo_out).then(h_promotion, [token], [promo, promo_seen])
         with gr.Tab("Upload alerts"):
             gr.Markdown(
                 f"Upload a CSV of your own alerts (up to {MAX_ROWS:,} rows, 2 MB) in GUIDE's columns. Required: "

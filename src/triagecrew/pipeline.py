@@ -18,7 +18,7 @@ from triagecrew.features.incident import build_incident_features, fit_vocabs
 from triagecrew.model.explain import top_shap_features
 from triagecrew.model.metrics import evaluate
 from triagecrew.model.train import feature_matrix, predict_proba, split_train_valid, train_models
-from triagecrew.router.threshold import choose_threshold, router_report
+from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED, choose_threshold, router_report
 
 ENCODED = ("OrgId", "top_detector")
 MODEL_REQUIREMENTS = ["scikit-learn", "lightgbm", "numpy"]  # skips slow dependency inference
@@ -29,8 +29,6 @@ TRUSTED_TYPES = [
     "lightgbm.sklearn.LGBMClassifier",
     "sklearn.calibration._CalibratedClassifier",
 ]
-MAX_TP_AUTOCLOSED = 0.01  # design 5.2a: at most 1% of real attacks auto-closed (Plan 1 call)
-CAP_CONFIDENCE = 0.95  # safety margin: the cap must hold at 95% confidence, not just on average
 MODELS = ("majority", "logreg", "lgbm")
 
 

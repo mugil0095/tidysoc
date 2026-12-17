@@ -251,14 +251,26 @@ class CaseStore:
         """The newest candidate: the one the worker shadow-scores and an admin may promote."""
         return next((m for m in reversed(self.models()) if m["stage"] == "candidate"), None)
 
-    def set_production(self, version: str, by: str) -> bool:
-        """`version` becomes production and the current one retired, in one statement (never zero or two)."""
+    def set_production(self, version: str, by: str, replaced: str = "retired") -> bool:
+        """`version` becomes production and the current one `replaced` ('retired', or 'rolled_back' so it is never
+        restored or promoted again), in one statement (never zero or two production models)."""
         now = time.time()
-        return self._x("UPDATE models SET stage = CASE WHEN version = ? THEN 'production' ELSE 'retired' END, "
+        return self._x("UPDATE models SET stage = CASE WHEN version = ? THEN 'production' ELSE ? END, "
                        "promoted_by = CASE WHEN version = ? THEN ? ELSE promoted_by END, ts = ? "
                        "WHERE (version = ? OR stage = 'production') "
                        "AND EXISTS (SELECT 1 FROM models WHERE version = ?)",
-                       (version, version, by, now, version, version)) > 0
+                       (version, replaced, version, by, now, version, version)) > 0
+
+    def supersede_candidates(self) -> list[str]:
+        """After a promotion: the older candidates were measured against the old production; none is shadowed or
+        promoted any more (a newer model ships as a new version)."""
+        older = [m["version"] for m in self.models() if m["stage"] == "candidate"]
+        self._x("UPDATE models SET stage = 'superseded' WHERE stage = 'candidate'")
+        return older
+
+    def previous(self) -> dict | None:
+        """The model production replaced last (retired at the latest promotion): what a rollback restores."""
+        return next((m for m in reversed(self.models()) if m["stage"] == "retired"), None)
 
     # ---------- shadow scoring (the candidate scores the same incidents; it never routes anything) ----------
     def add_shadow(self, case_id: str, candidate: str, prod: dict, cand: dict) -> None:

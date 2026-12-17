@@ -157,3 +157,33 @@ def test_status_line_shows_the_shadow_candidate(monkeypatch):
     monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
         200, json=body, request=httpx.Request(m, u)))
     assert "**Shadow:** v2" in console.system_status("tok")
+
+
+PROMO = {"candidate": "v2", "production": "v1", "ready": False, "rollback_to": None,
+         "checks": [{"check": "test macro-F1 not below production", "ok": True, "detail": "v2 0.91 vs v1 0.9"},
+                    {"check": "shadow-scored at least 200 live incidents", "ok": False, "detail": "12 of 200"}]}
+
+
+def test_promotion_view_lists_each_check(monkeypatch):
+    monkeypatch.setattr(httpx, "request", lambda m, u, headers, **kw: httpx.Response(
+        200, json=PROMO, request=httpx.Request(m, u)))
+    md, seen = console.promotion_view("tok")
+    assert "Candidate v2: not ready to promote" in md and "pass: test macro-F1" in md and "FAIL: shadow" in md
+    assert "12 of 200" in md and "Nothing to roll back to" in md and seen == PROMO
+
+
+def test_promote_and_roll_back_send_the_versions_on_screen(monkeypatch):
+    sent = []
+
+    def fake(method, url, headers, **kw):
+        sent.append((method, url, kw.get("json")))
+        if url.endswith("/model/promote"):
+            return httpx.Response(409, json={"detail": "not promoted: shadow"}, request=httpx.Request(method, url))
+        return httpx.Response(200, json={"production": "v1", "previous": "v2"}, request=httpx.Request(method, url))
+    monkeypatch.setattr(httpx, "request", fake)
+    assert console.promote("tok", PROMO) == "Not promoted: 409: not promoted: shadow"
+    assert sent[-1][1].endswith("/model/promote") and sent[-1][2] == {"version": "v2"}
+    assert "Rolled back to v1" in console.roll_back("tok", PROMO | {"rollback_to": "v1"})
+    assert sent[-1][1].endswith("/model/rollback") and sent[-1][2] == {"to": "v1"}
+    assert "Refresh first" in console.promote("tok", {}) and "Refresh first" in console.roll_back("tok", PROMO)
+    assert len(sent) == 2  # nothing sent without a version on screen

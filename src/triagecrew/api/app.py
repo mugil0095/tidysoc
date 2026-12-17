@@ -22,6 +22,7 @@ from triagecrew.crew.store import CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
+from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED
 
 MAX_BODY = 8 * 1024
 SHADOW_MIN = 200  # live incidents a candidate must have shadow-scored before it may be promoted
@@ -42,6 +43,50 @@ class Decision(BaseModel):
 class Grade(BaseModel):
     model_config = ConfigDict(extra="forbid")
     grade: Literal["TruePositive", "BenignPositive", "FalsePositive"]
+
+
+class Promote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: str = Field(max_length=40)  # the candidate the admin saw the checks for
+
+
+class Rollback(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to: str = Field(max_length=40)  # the version the admin saw as the one to restore
+
+
+def promotion_checks(cases: CaseStore, cand: dict, prod: dict) -> list[dict]:
+    """The gates a candidate must pass before it can be promoted, from its own folder and the shadow run (Phase 4
+    plan, global constraints). Read on the server at the moment of promotion: nothing the console sends counts."""
+    folder = Path(cand["path"])
+    try:
+        card = json.loads((folder / "model.json").read_text())
+    except (OSError, ValueError):
+        card = {}
+    metrics, comp = card.get("metrics") or {}, card.get("compared_with") or {}
+    f1, base, upper = metrics.get("test_macro_f1"), comp.get("test_macro_f1"), (metrics.get("router") or {}).get(
+        "tp_autoclosed_upper")
+    if not comp:
+        f1_ok, f1_detail = False, "never compared with production (scripts/retrain.py --production)"
+    elif comp.get("version") != prod["version"]:
+        f1_ok, f1_detail = False, f"compared with {comp.get('version')}, but production is {prod['version']}: retrain"
+    else:
+        f1_ok = f1 is not None and base is not None and f1 >= base
+        f1_detail = (f"{cand['version']} {f1 if f1 is None else round(f1, 4)} vs {prod['version']} "
+                     f"{base if base is None else round(base, 4)} on the same {comp.get('test_incidents')} test incidents")
+    missing = [f for f in ("golden.json", "requirements-lock.txt") if not (folder / f).exists()]
+    shadowed = len(cases.shadow_rows(cand["version"]))
+    return [
+        {"check": "test macro-F1 not below production", "ok": f1_ok, "detail": f1_detail},
+        {"check": f"router auto-closes at most {MAX_TP_AUTOCLOSED:.0%} of real attacks "
+                  f"({CAP_CONFIDENCE:.0%} confidence)",
+         "ok": upper is not None and upper <= MAX_TP_AUTOCLOSED,
+         "detail": "no bound in model.json" if upper is None else f"upper bound {upper:.2%} on the test split"},
+        {"check": "golden scores and version lock present", "ok": not missing,
+         "detail": "missing " + ", ".join(missing) if missing else "both present"},
+        {"check": f"shadow-scored at least {SHADOW_MIN} live incidents", "ok": shadowed >= SHADOW_MIN,
+         "detail": f"{shadowed} of {SHADOW_MIN}"},
+    ]
 
 
 def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: dict | None = None,
@@ -194,6 +239,48 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
                 # the gate counts every shadowed incident: promotion is about the model, not what this user may see
                 "gate": {"incidents": len(everything), "min_incidents": SHADOW_MIN,
                          "met": len(everything) >= SHADOW_MIN}}
+
+    @app.get("/model/promotion")
+    def promotion(user: User = Depends(require("viewer"))):
+        """The candidate's checklist and the version a rollback would restore."""
+        cand, prod, prev = cases.candidate(), cases.production(), cases.previous()
+        checks = promotion_checks(cases, cand, prod) if cand and prod else []
+        return {"candidate": cand and cand["version"], "production": prod and prod["version"], "checks": checks,
+                "ready": bool(checks) and all(c["ok"] for c in checks), "rollback_to": prev and prev["version"]}
+
+    @app.post("/model/promote")
+    def promote(body: Promote, user: User = Depends(require("admin"))):
+        """The candidate becomes production once every check passes; the worker switches within 30 s."""
+        rate_limited(user)
+        cand, prod = cases.candidate(), cases.production()
+        if cand is None or prod is None or cand["version"] != body.version:
+            raise HTTPException(409, f"{body.version} is not the candidate"
+                                     + (f" ({cand['version']} is)" if cand else " (there is none)"))
+        checks = promotion_checks(cases, cand, prod)
+        if failed := [c for c in checks if not c["ok"]]:
+            raise HTTPException(409, "not promoted: " + "; ".join(f"{c['check']} ({c['detail']})" for c in failed))
+        if not cases.set_production(cand["version"], user.sub):
+            raise HTTPException(409, "the registry changed; reload and try again")
+        cases.audit(f"model:{cand['version']}", "model_promoted", by=user.sub, previous=prod["version"],
+                    checks=checks, superseded=cases.supersede_candidates())
+        return {"production": cand["version"], "previous": prod["version"]}
+
+    @app.post("/model/rollback")
+    def rollback(body: Rollback, user: User = Depends(require("admin"))):
+        """Back to the model production replaced last. The replaced one is marked rolled_back: never restored,
+        shadowed or promoted again (a fixed model ships as a new version)."""
+        rate_limited(user)
+        prev, prod = cases.previous(), cases.production()
+        if prev is None or prod is None:
+            raise HTTPException(409, "nothing to roll back to")
+        if prev["version"] != body.to:
+            raise HTTPException(409, f"a rollback restores {prev['version']}, not {body.to}")
+        if not (Path(prev["path"]) / "model.json").exists():
+            raise HTTPException(409, f"{prev['version']}'s folder ({prev['path']}) is not on this server")
+        if not cases.set_production(prev["version"], user.sub, replaced="rolled_back"):
+            raise HTTPException(409, "the registry changed; reload and try again")
+        cases.audit(f"model:{prev['version']}", "model_rolled_back", by=user.sub, previous=prod["version"])
+        return {"production": prev["version"], "previous": prod["version"]}
 
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("analyst"))):

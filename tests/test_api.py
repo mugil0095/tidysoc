@@ -250,3 +250,126 @@ def test_model_shadow_compares_the_candidate_with_production(env, monkeypatch):
     assert body["labelled"] == {"n": 1, "production_accuracy": 0.0, "candidate_accuracy": 1.0}
     assert body["gate"] == {"incidents": 5, "min_incidents": 200, "met": False}
     assert client.get("/model/shadow", headers=tok("root", "admin")).json()["n"] == 5
+
+
+def _bundle(root, version, f1=0.91, compared=("v1", 0.90), upper=0.008, files=("golden.json", "requirements-lock.txt")):
+    """A model folder as scripts/retrain.py writes it (only what promotion reads)."""
+    d = root / version
+    d.mkdir(parents=True)
+    card = {"version": version,
+            "metrics": {"test_macro_f1": f1, "router": {"max_tp_autoclosed": 0.01, "tp_autoclosed_upper": upper}},
+            "compared_with": compared and {"version": compared[0], "test_macro_f1": compared[1],
+                                           "test_incidents": 303220}}
+    (d / "model.json").write_text(json.dumps(card))
+    for f in files:
+        (d / f).write_text("{}")
+    return d.as_posix()
+
+
+def _shadowed(cases, version, n):
+    prod = {"pred": "BenignPositive", "p_TP": 0.01, "route": "fast_path", "model_version": "v1"}
+    for i in range(n):
+        cases.add_shadow(f"7:{i}", version, prod, prod)
+
+
+def _registry(cases, tmp_path, **card):
+    cases.register_model("v1", _bundle(tmp_path, "v1", compared=None), {}, stage="production")
+    cases.register_model("v2", _bundle(tmp_path, "v2", **card), {})
+
+
+def test_promotion_needs_an_admin_and_every_gate(env, monkeypatch, tmp_path):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    client = TestClient(create_app(cases, graph))
+    _registry(cases, tmp_path)
+    p = client.get("/model/promotion", headers=tok("v", "viewer")).json()
+    assert (p["candidate"], p["production"], p["ready"]) == ("v2", "v1", False)
+    assert [c["ok"] for c in p["checks"]] == [True, True, True, False]  # only the shadow run is missing
+    assert "0 of 200" in p["checks"][3]["detail"]
+
+    assert client.post("/model/promote", json={"version": "v2"}, headers=tok("a", "approver")).status_code == 403
+    refused = client.post("/model/promote", json={"version": "v2"}, headers=tok("root", "admin"))
+    assert refused.status_code == 409 and "shadow" in refused.json()["detail"]
+    assert cases.production()["version"] == "v1"
+
+    _shadowed(cases, "v2", 200)
+    assert client.get("/model/promotion", headers=tok("v", "viewer")).json()["ready"] is True
+    wrong = client.post("/model/promote", json={"version": "v9"}, headers=tok("root", "admin"))
+    assert wrong.status_code == 409  # not the candidate the checks were shown for
+    done = client.post("/model/promote", json={"version": "v2"}, headers=tok("root", "admin"))
+    assert done.json() == {"production": "v2", "previous": "v1"}
+    assert {m["version"]: m["stage"] for m in cases.models()} == {"v1": "retired", "v2": "production"}
+    [entry] = [e for e in cases.audit_log("model:v2") if e["event"] == "model_promoted"]
+    detail = json.loads(entry["detail_json"])
+    assert detail["by"] == "root" and detail["previous"] == "v1" and len(detail["checks"]) == 4
+
+
+@pytest.mark.parametrize("card, failing", [
+    ({"f1": 0.89}, 0),                       # worse than production on the same test incidents
+    ({"compared": ("v0", 0.80)}, 0),         # compared with a model that is not production now
+    ({"compared": None}, 0),                 # never compared
+    ({"upper": 0.012}, 1),                   # the router cap is not proven at 95% confidence
+    ({"upper": None}, 1),
+    ({"files": ("golden.json",)}, 2),        # no version lock
+])
+def test_each_gate_refuses_on_its_own(env, monkeypatch, tmp_path, card, failing):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    client = TestClient(create_app(cases, graph))
+    _registry(cases, tmp_path, **card)
+    _shadowed(cases, "v2", 200)
+    p = client.get("/model/promotion", headers=tok("v", "viewer")).json()
+    assert [i for i, c in enumerate(p["checks"]) if not c["ok"]] == [failing] and p["ready"] is False
+    assert client.post("/model/promote", json={"version": "v2"}, headers=tok("root", "admin")).status_code == 409
+
+
+def test_rollback_restores_the_previous_version_and_never_brings_the_bad_one_back(env, monkeypatch, tmp_path):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    client = TestClient(create_app(cases, graph))
+    _registry(cases, tmp_path)
+    assert client.get("/model/promotion", headers=tok("v", "viewer")).json()["rollback_to"] is None
+    assert client.post("/model/rollback", json={"to": "v1"}, headers=tok("root", "admin")).status_code == 409
+    _shadowed(cases, "v2", 200)
+    client.post("/model/promote", json={"version": "v2"}, headers=tok("root", "admin"))
+    assert client.get("/model/promotion", headers=tok("v", "viewer")).json()["rollback_to"] == "v1"
+
+    assert client.post("/model/rollback", json={"to": "v1"}, headers=tok("a", "approver")).status_code == 403
+    assert client.post("/model/rollback", json={"to": "v0"}, headers=tok("root", "admin")).status_code == 409
+    back = client.post("/model/rollback", json={"to": "v1"}, headers=tok("root", "admin"))
+    assert back.json() == {"production": "v1", "previous": "v2"}
+    assert {m["version"]: m["stage"] for m in cases.models()} == {"v1": "production", "v2": "rolled_back"}
+    assert cases.candidate() is None  # the worker stops shadowing it, and it cannot be promoted again
+    assert [e["event"] for e in cases.audit_log("model:v1")] == ["model_rolled_back"]
+    p = client.get("/model/promotion", headers=tok("v", "viewer")).json()
+    assert (p["rollback_to"], p["candidate"]) == (None, None)
+
+
+def test_rollback_refuses_a_version_whose_folder_is_gone(env, monkeypatch, tmp_path):
+    import shutil
+
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    client = TestClient(create_app(cases, graph))
+    _registry(cases, tmp_path)
+    _shadowed(cases, "v2", 200)
+    client.post("/model/promote", json={"version": "v2"}, headers=tok("root", "admin"))
+    shutil.rmtree(tmp_path / "v1")  # a release that no longer ships it
+    gone = client.post("/model/rollback", json={"to": "v1"}, headers=tok("root", "admin"))
+    assert gone.status_code == 409 and "not on this server" in gone.json()["detail"]
+    assert cases.production()["version"] == "v2"
+
+
+def test_promotion_supersedes_older_candidates(env, monkeypatch, tmp_path):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, _ = env([])
+    client = TestClient(create_app(cases, graph))
+    _registry(cases, tmp_path)  # v1 production, v2 candidate
+    cases.register_model("v3", _bundle(tmp_path, "v3"), {})  # newer: the one shadowed and promoted
+    _shadowed(cases, "v3", 200)
+    assert client.post("/model/promote", json={"version": "v3"}, headers=tok("root", "admin")).status_code == 200
+    assert {m["version"]: m["stage"] for m in cases.models()} == {"v1": "retired", "v2": "superseded",
+                                                                   "v3": "production"}
+    assert cases.candidate() is None  # the worker does not start shadowing the old v2 against v3
+    [entry] = [e for e in cases.audit_log("model:v3") if e["event"] == "model_promoted"]
+    assert json.loads(entry["detail_json"])["superseded"] == ["v2"]
