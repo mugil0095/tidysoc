@@ -45,7 +45,10 @@ class ProductionModel:
         prod = self.cases.production()
         if prod is None and self.info is None:
             raise RuntimeError("no production model registered")
-        if prod is None or prod["version"] in (self.version, self.failed):
+        if prod is not None and prod["version"] == self.version:
+            self.failed = self.error = None  # back on the model this worker kept (a rollback): nothing is wrong
+            return
+        if prod is None or prod["version"] == self.failed:
             return
         try:
             info = self.load(Path(prod["path"]))

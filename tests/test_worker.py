@@ -146,3 +146,23 @@ def test_worker_start_requeues_jobs_whose_case_was_left_investigating(env):
     stop.set()  # only the start-up repair runs
     run(cases, None, graph, stop)
     assert {j["case_key"]: j["status"] for j in cases.jobs()} == {"1:2": "queued", "3:4": "done", "5:6": "running"}
+
+
+def test_rolling_back_to_the_model_the_worker_kept_clears_the_load_error(env):
+    from triagecrew.worker import ProductionModel
+
+    graph, cases, _ = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    cases.register_model("v2", "models/v2", {})
+
+    def load(path):
+        if path.name == "v2":
+            raise RuntimeError("bad bundle")
+        return info_for(set())
+    model = ProductionModel(cases, load)
+    cases.set_production("v2", "root")
+    model.refresh()
+    assert model.version == "v1" and "v2" in model.error
+    cases.set_production("v1", "root")  # the admin rolls back to the model the worker kept
+    model.refresh()
+    assert model.version == "v1" and model.error is None and model.failed is None
