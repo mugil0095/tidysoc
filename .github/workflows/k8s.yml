@@ -1,0 +1,92 @@
+# The Helm chart and Terraform on a throwaway k3s cluster (k3d), every push: chart and Terraform checks, then
+# deploy/k8s_smoke.sh (install, Postgres pod delete, zero-failure rolling upgrade, helm rollback, Prometheus scrape).
+# Separate from ci on purpose: deploy.yml waits only for ci, so this never gates or slows the Space deploy.
+name: k8s
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failing `helm template` fails its pipe into kubeconform
+
+env:
+  # Pinned tools. k3d and kubeconform are checked against the SHA-256 in each release's own checksums file.
+  TERRAFORM_VERSION: 1.17.3
+  HELM_VERSION: v3.22.2
+  K3D_VERSION: v5.9.0
+  K3D_SHA256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0          # k3d-linux-amd64
+  KUBECONFORM_VERSION: v0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  # kubeconform-linux-amd64.tar.gz
+  K3S_IMAGE: rancher/k3s:v1.36.8-k3s1
+  KUBERNETES_SCHEMA: 1.36.8   # kubeconform schemas for the Kubernetes in K3S_IMAGE
+  PROMETHEUS_CHART: 31.2.0    # prometheus-community/prometheus (Prometheus v3.17.0)
+
+jobs:
+  k8s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false   # the wrapper adds lines to stdout, which breaks `terraform output -raw`
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install k3d and kubeconform (pinned, SHA-256 checked)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo k3d "https://github.com/k3d-io/k3d/releases/download/$K3D_VERSION/k3d-linux-amd64"
+          echo "$K3D_SHA256  k3d" | sha256sum -c
+          curl -fsSLo kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz"
+          echo "$KUBECONFORM_SHA256  kubeconform.tar.gz" | sha256sum -c
+          tar xzf kubeconform.tar.gz
+          sudo install -m 0755 k3d kubeconform /usr/local/bin/
+          k3d version && kubeconform -v && helm version && terraform version && kubectl version --client
+      - name: Chart checks (lint, render, Kubernetes schemas; with and without Postgres)
+        run: |
+          for pe in true false; do
+            helm lint deploy/helm/triagecrew --set postgres.enabled=$pe
+            helm template t deploy/helm/triagecrew --set postgres.enabled=$pe --set service.type=NodePort \
+              --set service.nodePort=30080 | kubeconform -strict -summary -kubernetes-version "$KUBERNETES_SCHEMA"
+          done
+      - name: Terraform checks (fmt, init, validate)
+        run: |
+          terraform fmt -check -recursive deploy/terraform
+          terraform -chdir=deploy/terraform/cluster init -input=false
+          terraform -chdir=deploy/terraform/cluster validate
+      # Alert rules: the promtool check rules / test rules steps go here.
+      - name: Free disk space (the image gets a second copy inside the cluster)
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - name: Build the image
+        run: docker build -t triagecrew:ci .
+      - name: Cluster smoke (install, Postgres pod delete, upgrade, rollback, Prometheus scrape)
+        run: bash deploy/k8s_smoke.sh
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k8s_ci
+          path: results/phase5/k8s_ci.json
+          if-no-files-found: warn
+      - name: Cluster state and logs on failure
+        if: failure()
+        run: |
+          set +e
+          kubectl get all -A
+          kubectl describe pods -n triagecrew
+          kubectl get events -n triagecrew --sort-by=.lastTimestamp
+          kubectl logs -n triagecrew -l app.kubernetes.io/component=app --prefix --tail=200
+          kubectl logs -n triagecrew -l app.kubernetes.io/component=app --prefix --previous --tail=100
+          kubectl logs -n triagecrew -l app.kubernetes.io/component=postgres --prefix --tail=100
+          kubectl logs -n monitoring -l app.kubernetes.io/component=server --all-containers --prefix --tail=100
+          exit 0
