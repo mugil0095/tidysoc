@@ -196,6 +196,14 @@ class CaseStore:
             return self._rows("SELECT * FROM jobs WHERE status = ? ORDER BY created_at", (status,))
         return self._rows("SELECT * FROM jobs ORDER BY created_at")
 
+    COUNTABLE = {("jobs", "status"), ("cases", "status"), ("scored", "version"), ("shadow", "candidate")}
+
+    def counts(self, table: str, column: str) -> dict:
+        """{value: rows} by GROUP BY, for the few table/column pairs the metrics and /status use."""
+        if (table, column) not in self.COUNTABLE:
+            raise ValueError(f"not countable: {table}.{column}")
+        return {r[column]: r["n"] for r in self._rows(f"SELECT {column}, COUNT(*) AS n FROM {table} GROUP BY {column}")}
+
     # ---------- spot-checks (a sample of auto-closed cases for a human) ----------
     def add_spot_check(self, case_id: str) -> None:
         self._x("INSERT OR IGNORE INTO spot_checks (case_id, created_at) VALUES (?, ?)", (case_id, time.time()))
