@@ -102,6 +102,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         if shadow is not None and shadow.info is not None:
             try:  # stored for comparison only: nothing the candidate says changes what happens to the incident
                 cases.add_shadow(case_id, shadow.version, info, shadow.info(key))
+                shadow.error = None  # an earlier incident's failure is over
             except Exception as e:
                 shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
         if info["route"] == "fast_path":

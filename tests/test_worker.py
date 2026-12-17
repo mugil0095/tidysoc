@@ -201,6 +201,10 @@ def test_a_failing_shadow_model_never_touches_the_incident(env):
                    shadow=shadow) == "auto_closed"
     assert cases.get("1:2")["status"] == "auto_closed" and cases.shadow_rows("v2") == []
     assert "candidate broke" in shadow.error
+    shadow.fails = False  # the next incident scores: the status line must not keep the old failure
+    cases.enqueue(("1", "3"), "replay")
+    process(cases.claim_job("w"), cases, info_for({"1:3"}), graph, rng=random.Random(0), shadow=shadow)
+    assert shadow.error is None and len(cases.shadow_rows("v2")) == 1
 
 
 def test_shadow_model_follows_the_newest_candidate_and_never_retries_a_bad_one(env):
