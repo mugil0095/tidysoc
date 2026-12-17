@@ -44,18 +44,32 @@ mt.head(20)"""),
 ]
 
 COLAB = [
-    ("md", "# triagecrew: full-data Phase 1 run on Colab\n**Uses Colab compute credits: run only after the owner said yes.** Upload `triagecrew.zip` (made with `git archive -o triagecrew.zip HEAD`) and your own `kaggle.json` when asked. Nothing here stores your token."),
+    ("md", "# triagecrew: full-data retrain on Colab (candidate v3)\n"
+           "Trains on all of GUIDE's training data (the deployed v1 used a 25% sample) and writes a model folder the "
+           "Space can load. Runs on Colab's free CPU runtime (Runtime -> Run all); roughly 30-60 min. "
+           "You upload `triagecrew.zip` and your own Kaggle token file (`access_token` or `kaggle.json`) when asked; "
+           "it is used only to download GUIDE and is not saved anywhere else. At the end `triagecrew_v3.zip` downloads: "
+           "send it back to be checked and committed."),
     ("code", """from google.colab import files
 up = files.upload()  # choose triagecrew.zip
-!unzip -q -o triagecrew.zip -d triagecrew && cd triagecrew && pip install -q -e . kaggle"""),
-    ("code", """up = files.upload()  # choose your kaggle.json
-!mkdir -p ~/.kaggle && mv kaggle.json ~/.kaggle/ && chmod 600 ~/.kaggle/kaggle.json"""),
-    ("code", """%cd triagecrew
+# the same library versions as the Space, so the model's golden scores match there
+!unzip -q -o triagecrew.zip -d triagecrew && cd triagecrew && pip install -q -e . "kaggle==2.2.5" -c models/phase1/requirements-lock.txt"""),
+    ("code", """import os, shutil
+up = files.upload()  # choose your Kaggle token file: access_token (newer) or kaggle.json
+name = next(iter(up))
+os.makedirs(os.path.expanduser('~/.kaggle'), exist_ok=True)
+dest = os.path.expanduser('~/.kaggle/' + ('kaggle.json' if name.endswith('.json') else 'access_token'))
+shutil.move(name, dest); os.chmod(dest, 0o600)"""),
+    ("code", """%cd /content/triagecrew
 !kaggle datasets download -d Microsoft/microsoft-security-incident-prediction -p data/raw --unzip
-!python -m triagecrew.data.convert"""),
-    ("code", """!python -m triagecrew.pipeline --train data/processed/train.parquet --test data/processed/test.parquet --out results/phase1_full
-!zip -qr results_phase1_full.zip results/phase1_full
-files.download('results_phase1_full.zip')"""),
+!python -m triagecrew.data.convert
+# the live incidents the Space replays (GUIDE's test split): the model's golden scores are taken on these
+!python -c "import polars as pl; from triagecrew.data.columns import GUIDE_COLUMNS as C; pl.scan_parquet('data/processed/test.parquet').select(C).sort(['OrgId', 'IncidentId']).sink_parquet('data/processed/evidence_live.parquet', row_group_size=50_000)"
+"""),
+    ("code", """# all of GUIDE's training data; compared with v1 (models/phase1) on the same test incidents
+!python -m scripts.retrain --version v3 --train data/processed/train.parquet"""),
+    ("code", """!zip -qr triagecrew_v3.zip models/v3 results/phase4/v3 -x '*.parquet'
+files.download('triagecrew_v3.zip')"""),
 ]
 
 
