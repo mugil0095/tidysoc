@@ -14,9 +14,11 @@ defaults:
     shell: bash   # bash -eo pipefail: a failing `helm template` fails its pipe into kubeconform
 
 env:
-  # Pinned tools. k3d and kubeconform are checked against the SHA-256 in each release's own checksums file.
+  # Pinned tools, each checked against the SHA-256 in its release's own checksums file.
   TERRAFORM_VERSION: 1.17.3
+  TERRAFORM_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510    # terraform_*_linux_amd64.zip
   HELM_VERSION: v3.22.2
+  HELM_SHA256: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd         # helm-*-linux-amd64.tar.gz
   K3D_VERSION: v5.9.0
   K3D_SHA256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0          # k3d-linux-amd64
   KUBECONFORM_VERSION: v0.8.0
@@ -31,24 +33,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
-          terraform_wrapper: false   # the wrapper adds lines to stdout, which breaks `terraform output -raw`
-      - uses: azure/setup-helm@v4
-        with:
-          version: ${{ env.HELM_VERSION }}
-      - name: Install k3d and kubeconform (pinned, SHA-256 checked)
+      - name: Install Terraform, Helm, k3d and kubeconform (pinned, SHA-256 checked)
         working-directory: ${{ runner.temp }}
         run: |
+          curl -fsSLo terraform.zip \
+            "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          echo "$TERRAFORM_SHA256  terraform.zip" | sha256sum -c
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  helm.tar.gz" | sha256sum -c
           curl -fsSLo k3d "https://github.com/k3d-io/k3d/releases/download/$K3D_VERSION/k3d-linux-amd64"
           echo "$K3D_SHA256  k3d" | sha256sum -c
           curl -fsSLo kubeconform.tar.gz \
             "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz"
           echo "$KUBECONFORM_SHA256  kubeconform.tar.gz" | sha256sum -c
+          unzip -oq terraform.zip terraform
+          tar xzf helm.tar.gz linux-amd64/helm
           tar xzf kubeconform.tar.gz
-          sudo install -m 0755 k3d kubeconform /usr/local/bin/
-          k3d version && kubeconform -v && helm version && terraform version && kubectl version --client
+          sudo install -m 0755 terraform linux-amd64/helm k3d kubeconform /usr/local/bin/
+          # the runner has its own helm: make sure the pinned ones are the ones on PATH
+          test "$(terraform version -json | jq -r .terraform_version)" = "$TERRAFORM_VERSION"
+          test "$(helm version --template '{{.Version}}')" = "$HELM_VERSION"
+          k3d version && kubeconform -v && kubectl version --client
       - name: Chart checks (lint, render, Kubernetes schemas; with and without Postgres)
         run: |
           for pe in true false; do
@@ -89,4 +94,7 @@ jobs:
           kubectl logs -n triagecrew -l app.kubernetes.io/component=app --prefix --previous --tail=100
           kubectl logs -n triagecrew -l app.kubernetes.io/component=postgres --prefix --tail=100
           kubectl logs -n monitoring -l app.kubernetes.io/component=server --all-containers --prefix --tail=100
+          # scrape health per target, e.g. a 401 (Prometheus never shows the credentials here)
+          kubectl get --raw /api/v1/namespaces/monitoring/services/prometheus-server:80/proxy/api/v1/targets \
+            | jq '.data.activeTargets[] | {scrapePool,health,lastError}'
           exit 0

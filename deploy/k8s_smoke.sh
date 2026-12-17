@@ -23,41 +23,54 @@ since() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
 put() { jq --arg k "$1" --argjson v "$2" '.[$k] = $v' "$OUT" > "$OUT.tmp" && mv "$OUT.tmp" "$OUT"; }
 puts() { jq --arg k "$1" --arg v "$2" '.[$k] = $v' "$OUT" > "$OUT.tmp" && mv "$OUT.tmp" "$OUT"; }
 mask() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::$1"; fi; }
-until_ok() {  # until_ok <tries> <pause s> <message when it never succeeds> <command...>
-  local n=$1 pause=$2 msg=$3
+until_ok() {  # until_ok <tries> <pause s> <message> <command...>: dies with the last attempt's output
+  local n=$1 pause=$2 msg=$3 out=
   shift 3
-  for _ in $(seq "$n"); do "$@" > /dev/null 2>&1 && return 0; sleep "$pause"; done
-  die "$msg"
+  for _ in $(seq "$n"); do out=$("$@" 2>&1) && return 0; sleep "$pause"; done
+  die "$msg; last attempt: $(tail -n 20 <<< "$out")"
 }
 tf() { terraform -chdir="$TF" "$@"; }
 tf_apply() {
   tf apply -auto-approve -input=false -var "kubeconfig=$HOME/.kube/config" -var image_repository=triagecrew \
     -var image_tag=ci -var service_type=NodePort -var node_port=30080 "$@"
 }
-healthy() { [[ $(curl -fs --max-time 2 "$URL/api/healthz") == *'"ok":true'* ]]; }
+healthy() { [[ $(curl -fsS --max-time 2 "$URL/api/healthz") == *'"ok":true'* ]]; }
 app_pods() { kubectl get pods -n "$NS" -l "$APP" -o jsonpath='{.items[*].metadata.name}'; }
-one_app_pod() { [ "$(kubectl get pods -n "$NS" -l "$APP" --no-headers | wc -l)" -eq 1 ]; }
+one_app_pod() {
+  local pods
+  pods=$(kubectl get pods -n "$NS" -l "$APP" --no-headers)
+  echo "$pods"
+  [ "$(grep -c . <<< "$pods")" -eq 1 ]
+}
 rolled_out() {  # the Deployment is ready and the replaced pod is gone
   kubectl rollout status "deployment/$REL" -n "$NS" --timeout=300s
   until_ok 60 2 "an old app pod is still there" one_app_pod
   until_ok 120 1 "/api/healthz not ok through the NodePort" healthy
 }
-post_incident() {
-  curl -fs --max-time 10 -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
-    -d '{"org_id":"1","incident_id":"2"}' "$URL/api/incidents" | jq -re .job_id
+post_incident() {  # prints the job id; otherwise the HTTP status and body go to stderr (never the token)
+  local res code body
+  res=$(curl -s --max-time 10 -w '\n%{http_code}' -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
+    -d '{"org_id":"1","incident_id":"2"}' "$URL/api/incidents") || true
+  code=${res##*$'\n'}
+  body=${res%$'\n'*}
+  if [ "$code" = 200 ] && jq -re .job_id <<< "$body"; then return 0; fi
+  echo "POST /api/incidents: HTTP $code, body: $body" >&2
+  return 1
 }
 poll() {  # GET /api/healthz every 0.5 s until $TMP/stop exists; then writes "<checks> <failures>" to $TMP/counts
   local ok=0 failed=0
   while [ ! -e "$TMP/stop" ]; do
-    if healthy; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
+    if healthy 2>> "$TMP/poll_errors"; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
     sleep 0.5
   done
   echo "$((ok + failed)) $failed" > "$TMP/counts"
 }
 prom() { kubectl get --raw "/api/v1/namespaces/monitoring/services/prometheus-server:80/proxy/api/v1/query?query=$1"; }
 UP='up%7Bjob%3D%22triagecrew%22%7D'   # up{job="triagecrew"}
-scraped() {
-  prom "$UP" | jq -e '.data.result[0].value[1] == "1"' && prom triagecrew_jobs | jq -e '.data.result | length > 0'
+scraped() {  # prints what it saw, so a failed wait shows the last answers
+  local up jobs
+  up=$(prom "$UP") && echo "up: $up" && jq -e '.data.result[0].value[1] == "1"' <<< "$up" > /dev/null &&
+    jobs=$(prom triagecrew_jobs) && echo "triagecrew_jobs: $jobs" && jq -e '.data.result | length > 0' <<< "$jobs"
 }
 
 mkdir -p "$(dirname "$OUT")"
@@ -125,7 +138,8 @@ put upgrade_health_checks "$checks"
 put upgrade_health_failures "$failed"
 put upgrade_replaced_pod "$([ "$new" != "$old" ] && echo true || echo false)"
 [ "$checks" -gt 0 ] || die "the health poller made no checks"
-[ "$failed" -eq 0 ] || die "$failed of $checks health checks failed during the upgrade"
+[ "$failed" -eq 0 ] || die "$failed of $checks health checks failed during the upgrade; last errors:
+$(tail -n 5 "$TMP/poll_errors" 2> /dev/null)"
 [ "$new" != "$old" ] || die "the upgrade did not replace the app pod"
 
 echo "== helm rollback to revision 1"
