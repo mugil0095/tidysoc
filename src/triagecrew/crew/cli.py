@@ -51,7 +51,7 @@ def _model_info(bundle: Path | None = None):
             (pl.col("OrgId").cast(pl.String) == key[0]) & (pl.col("IncidentId").cast(pl.String) == key[1]))
         row = scorer.score(lf, shap_k=5, features=features).row(0, named=True)
         return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features", "route")} | {
-            "note": "Phase 1 LightGBM score; route: " + row["route"]} | ({"features": row["features"]} if features else {})
+            "note": "LightGBM score; route: " + row["route"]}  # the version is in model_version (registry) | ({"features": row["features"]} if features else {})
     return info
 
 
