@@ -6,6 +6,7 @@ image:
 # Existing Secret holding TRIAGECREW_JWT_KEY (32+ chars), POSTGRES_PASSWORD (when postgres.enabled),
 # DATABASE_URL (when postgres.enabled=false), and optionally METRICS_TOKEN and GEMINI_API_KEY.
 # Secrets never come from values.
+# METRICS_TOKEN: a scraper of /api/metrics must send it as a bearer token (so no prometheus.io/* pod annotations).
 existingSecret: triagecrew-secrets
 
 # Plain (non-secret) settings, e.g. PUBLIC_DEMO, REPLAY_LIMIT, REPLAY_SPEED, HF_DATA_REPO,
