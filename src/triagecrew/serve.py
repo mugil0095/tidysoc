@@ -48,11 +48,15 @@ def background(stop: threading.Event) -> None:
                              kwargs={"speed": float(os.environ.get("REPLAY_SPEED", "0.05")),
                                      "limit": int(os.environ["REPLAY_LIMIT"])}).start()
         from triagecrew.ingest import restore
-        from triagecrew.worker import build_worker, run
+        from triagecrew.worker import ModelLoadError, build_worker, run
 
         restore(CaseStore(db))  # uploaded alerts back on this disk (a restarted Space starts empty)
         WORKER["stage"] = "loading models"
-        cases, model, crew, shadow = build_worker()
+        try:
+            cases, model, crew, shadow = build_worker()
+        except ModelLoadError as e:  # the ModelLoadFailed alert reads this; run() reports only later failures
+            WORKER["model_error"] = str(e)
+            raise
         WORKER["stage"] = "running"
         run(cases, model, crew, stop, status=WORKER, shadow=shadow)
         WORKER["stage"] = "stopped"

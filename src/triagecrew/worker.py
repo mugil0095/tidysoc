@@ -31,6 +31,10 @@ def load_model(bundle: Path):
     return info
 
 
+class ModelLoadError(RuntimeError):
+    """The production model cannot load and there is no loaded one to keep (the worker's start)."""
+
+
 class ProductionModel:
     """Scores with the registry's production version. Starting from the registry means a restarted worker lands
     on the promoted version; `refresh()` switches a running one. A version that fails to load is not used: the
@@ -54,9 +58,10 @@ class ProductionModel:
             info = self.load(Path(prod["path"]))
         except Exception as e:
             self.cases.audit(f"model:{prod['version']}", "model_load_failed", error=f"{type(e).__name__}: {e}"[:300])
+            error = f"could not load {prod['version']}: {type(e).__name__}: {e}"[:300]
             if self.info is None:
-                raise
-            self.failed, self.error = prod["version"], f"could not load {prod['version']}: {type(e).__name__}: {e}"[:300]
+                raise ModelLoadError(error) from e
+            self.failed, self.error = prod["version"], error
             return
         self.info, self.version, self.failed, self.error = info, prod["version"], None, None
         self.cases.audit(f"model:{self.version}", "model_loaded")

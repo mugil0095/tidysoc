@@ -97,7 +97,7 @@ def test_worker_switches_to_a_promoted_model_and_a_restart_lands_on_it(env):
 
 
 def test_a_model_that_fails_to_load_is_not_used_or_retried(env):
-    from triagecrew.worker import ProductionModel
+    from triagecrew.worker import ModelLoadError, ProductionModel
 
     graph, cases, _ = env([])
     cases.register_model("v1", "models/v1", {}, stage="production")
@@ -116,7 +116,7 @@ def test_a_model_that_fails_to_load_is_not_used_or_retried(env):
     assert model.version == "v1" and "v2" in model.error and "scores differ" in model.error
     assert tries == ["v1", "v2"]  # not reloaded every check
     assert cases.audit_log("model:v2")[-1]["event"] == "model_load_failed"
-    with pytest.raises(RuntimeError, match="scores differ"):  # at start-up there is no model to keep
+    with pytest.raises(ModelLoadError, match="could not load v2: RuntimeError: model scores differ"):  # nothing to keep
         ProductionModel(cases, load)
 
 
