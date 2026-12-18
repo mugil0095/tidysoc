@@ -1,4 +1,4 @@
-"""Fills the README results blocks from results/phase*/*.json, so no number is typed by hand."""
+"""Fills the results blocks of README.md and docs/results.md from results/phase*/*.json, so no number is typed by hand."""
 
 import json
 import re
@@ -265,25 +265,64 @@ def _yes(v: bool) -> str:
     return "yes" if v else "no"
 
 
+def render_headline() -> str:
+    """The README's short version: what it achieves, then where it falls short."""
+    def load(f: Path) -> dict:
+        return json.loads(f.read_text())
+    m, r, e, red = (load(f) for f in (R / "metrics.json", R / "router.json", R2 / "crew_eval.json", R2 / "redteam.json"))
+    k, w = load(R5 / "k8s_ci.json"), load(R4 / "replay.json")["windows"][0]
+    lgbm, a, aa = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["action_agreement"]
+    same = e["crew"]["macro_f1"] == e["model"]["macro_f1"]
+    return "\n".join([
+        "| Question | Measured answer |",
+        "|---|---|",
+        f"| Does the model grade incidents well? | Macro-F1 **{lgbm['macro_f1']:.3f}** on {m['test_incidents']:,} test "
+        f"incidents (logistic regression {m['test']['logreg']['macro_f1']:.3f}, always guessing the most common grade "
+        f"{m['test']['majority']['macro_f1']:.3f}) |",
+        f"| How much noise does it close by itself? | **{_pct(r['test']['autoclosed_share'])}** of incidents, with "
+        f"{100 * r['test']['tp_autoclosed_rate']:.2f}% of real attacks closed by mistake (the limit is "
+        f"{_pct(r['max_tp_autoclosed'])}) |",
+        f"| Are the agents' explanations grounded? | **{_pct(e['citation_validity'])}** of cited evidence exists in the case; "
+        f"the proposed action matched the analysts' on {aa['agree']} of {aa['labelled']} incidents ({e['cases_run']} "
+        "incidents run) |",
+        f"| Can a poisoned alert trick it? | **{red['passed']} of {red['cases']}** synthetic prompt injections handled, "
+        f"{red['actions_executed']} actions without approval |",
+        f"| Does it stay up while it is updated? | {k['upgrade_health_failures']} of {k['upgrade_health_checks']} health "
+        f"checks failed during a Kubernetes upgrade, {k['rollback_health_failures']} of {k['rollback_health_checks']} "
+        "during the rollback |",
+        "",
+        "**Where it falls short**",
+        "",
+        f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents "
+        "and are not closed automatically, but the agents keep the model's grade.",
+        f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not on every stretch of it: in the first "
+        f"{w['first']:,} replayed incidents, {a['auto_closed_production']} of {a['n']} real attacks "
+        f"({100 * a['auto_closed_production'] / a['n']:.1f}%) were closed by mistake. That is why people spot-check closed "
+        "cases.",
+        f"- The agents add explanations and a proposed action, not accuracy: macro-F1 {e['crew']['macro_f1']:.3f} with them, "
+        f"{e['model']['macro_f1']:.3f} without" + (" (the same, by design: they may flag the model's grade, not change it)." if same else "."),
+    ])
+
+
+START0, END0 = "<!-- headline:start -->", "<!-- headline:end -->"
+PAGES = (Path("README.md"), Path("docs/results.md"))
+
+
+def fill(text: str) -> str:
+    """The page with every results block it holds rendered again from results/."""
+    for start, end, render_block in (
+            (START0, END0, render_headline), (START, END, lambda: render(R, R.parent / "phase1_5pct")),
+            (START2, END2, render_phase2), (START3, END3, render_phase3), (START4, END4, render_phase4),
+            (START5, END5, render_phase5)):
+        if start in text:
+            block = f"{start}\n{render_block()}\n{end}"
+            text = re.sub(f"{start}.*?{end}", lambda _, b=block: b, text, flags=re.S)
+    return text
+
+
 def main() -> None:
-    readme = Path("README.md")
-    text = readme.read_text(encoding="utf-8")
-    base = R.parent / "phase1_5pct"
-    block = f"{START}\n{render(R, base if base.exists() else None)}\n{END}"
-    text = re.sub(f"{START}.*?{END}", lambda _: block, text, flags=re.S)
-    if (R2 / "crew_eval.json").exists() and START2 in text:
-        block2 = f"{START2}\n{render_phase2(R2)}\n{END2}"
-        text = re.sub(f"{START2}.*?{END2}", lambda _: block2, text, flags=re.S)
-    if (R3 / "load.json").exists() and START3 in text:
-        block3 = f"{START3}\n{render_phase3(R3)}\n{END3}"
-        text = re.sub(f"{START3}.*?{END3}", lambda _: block3, text, flags=re.S)
-    if list(R4.glob("*/candidate_metrics.json")) and START4 in text:
-        block4 = f"{START4}\n{render_phase4(R4)}\n{END4}"
-        text = re.sub(f"{START4}.*?{END4}", lambda _: block4, text, flags=re.S)
-    if (R5 / "k8s_ci.json").exists() and START5 in text:
-        block5 = f"{START5}\n{render_phase5(R5)}\n{END5}"
-        text = re.sub(f"{START5}.*?{END5}", lambda _: block5, text, flags=re.S)
-    readme.write_text(text, encoding="utf-8")
+    for page in PAGES:
+        page.write_text(fill(page.read_text(encoding="utf-8")), encoding="utf-8")
 
 
 if __name__ == "__main__":

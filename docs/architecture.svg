@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010" viewBox="0 0 1600 1010" font-family="Segoe UI, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker><marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d97706"/></marker><style>
+.h{font-size:30px;font-weight:800;fill:#0f172a} .sub{font-size:18px;fill:#475569} .t{font-size:18px;font-weight:700;fill:#0f172a} .s{font-size:15px;fill:#334155}
+.lane{font-size:13px;font-weight:700;letter-spacing:1.5px;fill:#64748b} .lbl{font-size:14px;fill:#475569;font-style:italic}
+.ar{stroke:#334155;stroke-width:2;fill:none;marker-end:url(#a)} .fb{stroke:#16a34a;stroke-width:2;fill:none;stroke-dasharray:7 5;marker-end:url(#g)} .fp{stroke:#d97706;stroke-width:2.5;fill:none;marker-end:url(#o)}
+</style></defs>
+<rect width="1600" height="1010" fill="#f8fafc"/>
+<text x="40" y="52" class="h">triagecrew</text>
+<text x="215" y="52" class="sub">a model sorts security incidents, agents investigate the unclear ones, a person approves every action</text>
+<text x="40" y="100" class="lane">1 · TRAINING (OFFLINE)</text>
+<rect x="40" y="114" width="280" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="58" y="146" class="t">Microsoft GUIDE</text>
+<text x="58" y="174" class="s">real incidents, graded by</text>
+<text x="58" y="197" class="s">analysts, anonymised</text>
+<path d="M320,166 H348" class="ar"/>
+<rect x="350" y="114" width="280" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="368" y="146" class="t">Data pipeline</text>
+<text x="368" y="174" class="s">Polars · DuckDB · Parquet</text>
+<text x="368" y="197" class="s">Pandera checks · DVC</text>
+<path d="M630,166 H658" class="ar"/>
+<rect x="660" y="114" width="280" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="678" y="146" class="t">Features</text>
+<text x="678" y="174" class="s">120 per incident</text>
+<text x="678" y="197" class="s">target encoding out of fold</text>
+<path d="M940,166 H968" class="ar"/>
+<rect x="970" y="114" width="280" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="988" y="146" class="t">Grading model</text>
+<text x="988" y="174" class="s">LightGBM, calibrated · SHAP</text>
+<text x="988" y="197" class="s">runs tracked in MLflow</text>
+<path d="M1250,166 H1278" class="ar"/>
+<rect x="1280" y="114" width="280" height="104" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="1298" y="146" class="t">Router threshold</text>
+<text x="1298" y="174" class="s">chosen on validation data</text>
+<text x="1298" y="197" class="s">limit: 1% of real attacks</text>
+<text x="40" y="292" class="lane">2 · LIVE TRIAGE</text>
+<rect x="40" y="306" width="340" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="58" y="338" class="t">Alerts come in</text>
+<text x="58" y="366" class="s">test incidents replayed, or your</text>
+<text x="58" y="389" class="s">own CSV with names replaced</text>
+<path d="M380,358 H431" class="ar"/>
+<rect x="433" y="306" width="340" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="451" y="338" class="t">Case store and queue</text>
+<text x="451" y="366" class="s">Postgres: cases, approvals,</text>
+<text x="451" y="389" class="s">audit log, waiting jobs</text>
+<path d="M773,358 H824" class="ar"/>
+<rect x="826" y="306" width="340" height="104" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="844" y="338" class="t">Grade and route</text>
+<text x="844" y="366" class="s">production model decides</text>
+<text x="844" y="389" class="s">next model only watches (shadow)</text>
+<path d="M1166,358 H1217" class="fp"/>
+<rect x="1219" y="306" width="340" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="1237" y="338" class="t">Closed automatically</text>
+<text x="1237" y="366" class="s">clear noise, no LLM call</text>
+<text x="1237" y="389" class="s">people spot-check 2%</text>
+<path d="M1420,218 V256 H1050 V304" class="ar"/>
+<text x="1062" y="280" class="lbl">production model and threshold</text>
+<path d="M996,410 V440 H150 V470" class="ar"/>
+<text x="420" y="434" class="lbl">unclear or risky</text>
+<rect x="40" y="472" width="220" height="216" rx="12" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<text x="58" y="504" class="t">Input guard</text>
+<text x="58" y="532" class="s">cleans the evidence</text>
+<text x="58" y="555" class="s">prompt-injection</text>
+<text x="58" y="578" class="s">classifier</text>
+<text x="58" y="601" class="s">suspicious: a person</text>
+<text x="58" y="624" class="s">takes over</text>
+<rect x="290" y="472" width="590" height="216" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+<text x="308" y="504" class="t">Agent crew (LangGraph)</text>
+<text x="600" y="504" class="s">Gemini, with a budget per case</text>
+<rect x="308" y="526" width="178" height="112" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+<text x="326" y="558" class="t">Investigator</text>
+<text x="326" y="586" class="s">gathers evidence</text>
+<text x="326" y="609" class="s">with read-only tools</text>
+<rect x="496" y="526" width="178" height="112" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+<text x="514" y="558" class="t">Analyst</text>
+<text x="514" y="586" class="s">verdict, reasons,</text>
+<text x="514" y="609" class="s">cited evidence</text>
+<rect x="684" y="526" width="178" height="112" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+<text x="702" y="558" class="t">Responder</text>
+<text x="702" y="586" class="s">proposes an action</text>
+<text x="702" y="609" class="s">for a real attack</text>
+<text x="308" y="668" class="s">Tools compute the facts in code; agents cannot change anything.</text>
+<rect x="910" y="472" width="210" height="216" rx="12" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<text x="928" y="504" class="t">Output guard</text>
+<text x="928" y="532" class="s">cited evidence must</text>
+<text x="928" y="555" class="s">exist in the case</text>
+<text x="928" y="578" class="s">only allowed actions</text>
+<text x="928" y="601" class="s">wide impact: two</text>
+<text x="928" y="624" class="s">approvers</text>
+<rect x="1150" y="472" width="200" height="216" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+<text x="1168" y="504" class="t">Human approval</text>
+<text x="1168" y="532" class="s">approve or reject</text>
+<text x="1168" y="555" class="s">the proposal shown</text>
+<text x="1168" y="578" class="s">roles: viewer,</text>
+<text x="1168" y="601" class="s">analyst, approver,</text>
+<text x="1168" y="624" class="s">admin</text>
+<rect x="1380" y="472" width="180" height="216" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="1398" y="504" class="t">Action</text>
+<text x="1398" y="532" class="s">simulated and</text>
+<text x="1398" y="555" class="s">logged, only</text>
+<text x="1398" y="578" class="s">after approval</text>
+<text x="1398" y="601" class="s">no real system</text>
+<text x="1398" y="624" class="s">is connected</text>
+<path d="M260,580 H288" class="ar"/>
+<path d="M880,580 H908" class="ar"/>
+<path d="M1120,580 H1148" class="ar"/>
+<path d="M1350,580 H1378" class="ar"/>
+<rect x="330" y="728" width="1230" height="72" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+<text x="348" y="760" class="t">People&#x27;s corrections become training labels</text>
+<text x="348" y="784" class="s">retrain, then run in shadow, then four checks, then an admin promotes it (or rolls back)</text>
+<path d="M1250,688 V726" class="fb"/>
+<path d="M1559,340 H1582 V764 H1562" class="fb"/>
+<path d="M330,764 H20 V240 H1110 V220" class="fb"/>
+<text x="120" y="756" class="lbl">a new candidate model</text>
+<text x="40" y="856" class="lane">3 · RUNNING IT</text>
+<rect x="40" y="870" width="350" height="104" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="58" y="902" class="t">Tests on every push</text>
+<text x="58" y="930" class="s">SQLite and Postgres · Ruff · gitleaks</text>
+<text x="58" y="953" class="s">Trivy image scan · Docker Compose</text>
+<rect x="430" y="870" width="350" height="104" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="448" y="902" class="t">Live hosting</text>
+<text x="448" y="930" class="s">Hugging Face Space + Neon Postgres</text>
+<text x="448" y="953" class="s">or your own server with Compose</text>
+<rect x="820" y="870" width="350" height="104" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="838" y="902" class="t">Kubernetes, proven in CI</text>
+<text x="838" y="930" class="s">Terraform + Helm, throwaway cluster</text>
+<text x="838" y="953" class="s">upgrade and rollback measured</text>
+<rect x="1210" y="870" width="350" height="104" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="1228" y="902" class="t">Monitoring</text>
+<text x="1228" y="930" class="s">Prometheus metrics · Grafana</text>
+<text x="1228" y="953" class="s">email alerts, a runbook for each</text>
+</svg>

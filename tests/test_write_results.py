@@ -184,3 +184,9 @@ def test_phase5_refuses_a_failed_check(tmp_path, key, bad):
     (tmp_path / "k8s_ci.json").write_text(json.dumps(P5 | {key: bad}))
     with pytest.raises(ValueError, match=key):
         render_phase5(tmp_path)
+
+
+def test_the_numbers_on_the_pages_are_the_ones_in_results():
+    from scripts.write_results import PAGES, START0, fill
+    pages = [p.read_text(encoding="utf-8") for p in PAGES]
+    assert START0 in pages[0] and all(fill(p) == p for p in pages)  # stale: run scripts/write_results.py
