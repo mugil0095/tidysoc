@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from triagecrew import serve
 from triagecrew.crew.store import CaseStore
+from triagecrew.ingest import MAX_BYTES
 from triagecrew.serve import build_app
 
 
@@ -17,6 +18,17 @@ def test_one_port_serves_api_and_console(tmp_path, monkeypatch):
     assert client.get("/api/cases").status_code == 401
     page = client.get("/")
     assert page.status_code == 200 and "<html" in page.text.lower()
+
+
+def test_the_console_refuses_a_file_over_the_upload_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", "k" * 40)
+    monkeypatch.setenv("TRIAGECREW_HOME", str(tmp_path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    client = TestClient(build_app())
+
+    def send(size):
+        return client.post("/gradio_api/upload", files={"files": ("a.csv", b"x" * size)}).status_code
+    assert send(1000) == 200 and send(MAX_BYTES + 1000) == 413
 
 
 def worker_after_start(tmp_path, monkeypatch, build):

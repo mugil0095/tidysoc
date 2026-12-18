@@ -44,7 +44,7 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
   `TRIAGECREW_ROLES` gives others a role, e.g. `alice:approver,bob:viewer`; everyone else signed in is an analyst
   (can grade spot-checks and upload alerts).
 - **Upload alerts** (tab): a CSV in GUIDE's columns, up to 5,000 rows / 2 MB (an example is shown in the tab).
-  Text values are replaced by pseudonymous numbers before storage; each uploader gets their own organisation
+  Names, addresses and titles are replaced by pseudonymous numbers before storage (code columns such as `Category` are kept as typed); each uploader gets their own organisation
   number, and their cases are visible only to them and admins. Uploads are kept in Postgres, so they survive restarts.
 - Tokens are still possible for scripts or people without a Hugging Face account
   (`.venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver`, asks for the login key).

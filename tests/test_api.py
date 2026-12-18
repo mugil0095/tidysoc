@@ -160,6 +160,13 @@ def test_unknown_case_bad_ids_and_big_bodies(api):
                        headers=h | {"Content-Type": "application/json"}).status_code == 413
 
 
+
+def test_a_body_that_hides_its_size_is_refused(api):
+    client, _ = api()
+    assert client.post("/alerts", content=iter([b"x" * 10])).status_code == 411  # no login either
+    assert client.post("/incidents", content=iter([b"x" * 10]), headers=tok("root", "admin")).status_code == 411
+
+
 def test_admin_enqueues_once_and_analyst_cannot(api):
     client, cases = api()
     body = {"org_id": "7", "incident_id": "8"}

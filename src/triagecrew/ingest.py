@@ -1,7 +1,7 @@
 """Uploaded alerts: a CSV in GUIDE's columns becomes evidence rows for the uploader's own organisation.
 
 GUIDE is anonymised (entity values are integer ids), so uploaded text such as names, IPs or titles is replaced by a
-stable pseudonym and raw values never enter the system. Empty or absent entity columns get GUIDE's "missing"
+stable pseudonym before anything is stored. The code columns (STRING_COLS, e.g. Category) are kept as typed. Empty or absent entity columns get GUIDE's "missing"
 placeholder. Analyst labels in an upload are ignored: grades come from the model, the crew and people here.
 """
 

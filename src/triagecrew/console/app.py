@@ -15,7 +15,7 @@ import httpx
 
 from triagecrew.api.auth import issue_token
 from triagecrew.drift import MAX_N, MIN_N
-from triagecrew.ingest import MAX_ROWS, REQUIRED, TEMPLATE
+from triagecrew.ingest import LABEL_COLS, MAX_ROWS, REQUIRED, STRING_COLS, TEMPLATE
 
 STATUSES = ["awaiting_approval", "escalated", "auto_closed", "closed_no_action", "actioned", "rejected",
             "investigating", "deciding", "all"]
@@ -419,9 +419,10 @@ def build() -> gr.Blocks:
             gr.Markdown(
                 f"Upload a CSV of your own alerts (up to {MAX_ROWS:,} rows, 2 MB) in GUIDE's columns. Required: "
                 f"{', '.join(REQUIRED)}; the other GUIDE columns are optional. Names, addresses and other text are "
-                "replaced by pseudonymous numbers before anything is stored. Your cases are visible only to you "
-                "and the admins. Note: the model was trained on GUIDE's organisations, so its scores for new "
-                "organisations are rougher.")
+                "replaced by pseudonymous numbers before anything is stored. These columns are kept as typed, so put no "
+                f"personal data in them: {', '.join(sorted(STRING_COLS - set(LABEL_COLS)))}. Your cases are visible only to you "
+                "and the admins. Note: the model was trained on GUIDE's organisations and is clearly weaker "
+                "on new ones, so do not rely on the grades of an upload.")
             gr.Code(TEMPLATE, label="Example file (copy into a .csv)")
             with gr.Column(visible=False) as upload_controls:
                 file = gr.File(label="Your CSV", file_types=[".csv"], type="binary")

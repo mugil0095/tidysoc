@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from triagecrew.api.app import from_env
 from triagecrew.console.app import build as build_console
 from triagecrew.crew.store import CaseStore
+from triagecrew.ingest import MAX_BYTES
 
 EVIDENCE = Path("data/processed/evidence_live.parquet")
 WORKER = {"stage": "starting", "error": None}  # shown by /api/healthz (stage) and /api/status (both)
@@ -25,7 +26,7 @@ def build_app() -> FastAPI:
     root = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     root.mount("/api", from_env(worker=WORKER))  # creates the tables and checkpoints before any thread starts
     # ssr_mode off: Hugging Face sets GRADIO_SSR_MODE, which starts a Node server on our port before we bind it
-    return gr.mount_gradio_app(root, build_console(), path="", ssr_mode=False)
+    return gr.mount_gradio_app(root, build_console(), path="", ssr_mode=False, max_file_size=MAX_BYTES)
 
 
 def background(stop: threading.Event) -> None:

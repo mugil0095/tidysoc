@@ -105,6 +105,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
+        if "transfer-encoding" in request.headers:  # a chunked body has no length to check, and login comes after reading
+            return JSONResponse({"detail": "send a Content-Length"}, status_code=411)
         limit = MAX_UPLOAD if request.url.path.endswith("/alerts") else MAX_BODY
         if int(request.headers.get("content-length") or 0) > limit:
             return JSONResponse({"detail": "body too large"}, status_code=413)
