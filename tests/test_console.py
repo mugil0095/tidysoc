@@ -112,6 +112,25 @@ def test_ui_builds_without_hf_sign_in_off_a_space(monkeypatch):
     assert not console.build().expects_oauth  # off a Space Gradio would need this machine's own HF login
 
 
+def test_the_example_case_is_a_finished_one_else_a_waiting_one(monkeypatch):
+    have = {"actioned": ["1:1", "1:2"], "awaiting_approval": ["1:3"]}
+
+    def fake(method, url, headers, params=None, **kw):
+        body = [CASE | {"case_id": c} for c in have.get(params["status"], [])]
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+    monkeypatch.setattr(httpx, "request", fake)
+    assert console.example_case("tok") == "1:1"
+    have["actioned"] = []
+    assert console.example_case("tok") == "1:3"
+    have["awaiting_approval"] = []
+    assert console.example_case("tok") == ""
+
+
+def test_only_a_visitor_without_sign_in_or_token_is_a_guest():
+    assert console.is_guest(None, None) and console.is_guest(" ", None)
+    assert not console.is_guest("pasted", None) and not console.is_guest(None, Profile("carol"))
+
+
 def test_system_status_line(monkeypatch):
     def fake(method, url, headers, **kw):
         body = {"worker": {"stage": "running", "error": None, "model": "v1", "model_error": "could not load v2: x"},

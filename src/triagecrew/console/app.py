@@ -101,6 +101,15 @@ def list_cases(token: str, status: str):
     return [[r[c] for c in COLUMNS] for r in rows], f"{len(rows)} case(s)"
 
 
+def example_case(token: str) -> str:
+    """A case worth showing first: one that went all the way to an action, else one waiting for a decision."""
+    for status in ("actioned", "awaiting_approval"):
+        rows, _ = list_cases(token, status)
+        if rows:
+            return rows[0][0]
+    return ""
+
+
 def model_info(audit: list[dict]) -> dict:
     for e in audit:
         if e["event"] in ("routed_to_crew", "auto_closed"):
@@ -271,6 +280,10 @@ def upload_alerts(token: str, data: bytes | None) -> str:
             f"{res['org_id']}. They appear under Cases as the worker gets to them.")
 
 
+def is_guest(token: str | None, profile) -> bool:
+    return profile is None and not (token or "").strip()
+
+
 def whoami(profile) -> str:
     if profile is not None:
         return f"Signed in as **{profile.username}** ({role_for(profile.username)})."
@@ -327,6 +340,14 @@ def build() -> gr.Blocks:
     def h_who(profile: gr.OAuthProfile | None):
         return whoami(profile)
 
+    def h_example(t, profile: gr.OAuthProfile | None):
+        tok = session_token(t, profile)
+        example = example_case(tok) if tok and is_guest(t, profile) else ""
+        return (example, *case_detail(tok, example)) if example else ("", "", {})
+
+    def h_controls(t, profile: gr.OAuthProfile | None):  # only tidies the page: the API checks every role itself
+        return [gr.update(visible=not is_guest(t, profile))] * 4
+
     with gr.Blocks(title="triagecrew") as ui:
         gr.Markdown("# triagecrew console\nSecurity alert triage: a model routes each incident, an agent crew "
                     "investigates the risky ones, and people approve any action.")
@@ -340,28 +361,32 @@ def build() -> gr.Blocks:
             with gr.Row():
                 status = gr.Dropdown(STATUSES, value="all", label="Status")
                 refresh = gr.Button("Refresh")
-            table = gr.Dataframe(headers=COLUMNS, interactive=False)
-            listed = gr.Markdown()
-            system = gr.Markdown()
-            case_id = gr.Textbox(label="Case (click a row, or type org:incident)")
-            open_case = gr.Button("Open case")
-            detail, case_seen = gr.Markdown(), gr.State({})
-            with gr.Row():
-                approve = gr.Button("Approve", variant="primary")
-                reject = gr.Button("Reject", variant="stop")
-            outcome = gr.Markdown()
-            with gr.Row():
-                fix_grade = gr.Dropdown(GRADES, value="TruePositive", label="Correct grade (stored as a label)")
-                fix = gr.Button("Save label")
-            fixed = gr.Markdown()
+            with gr.Row():  # the list and the open case side by side; they stack on a phone
+                with gr.Column():
+                    table = gr.Dataframe(headers=COLUMNS, interactive=False, max_height=420)
+                    listed = gr.Markdown()
+                    system = gr.Markdown()
+                with gr.Column():
+                    case_id = gr.Textbox(label="Case (click a row, or type org:incident)")
+                    open_case = gr.Button("Open case")
+                    detail, case_seen = gr.Markdown(), gr.State({})
+                    with gr.Column(visible=False) as decide_controls:
+                        with gr.Row():
+                            approve = gr.Button("Approve", variant="primary")
+                            reject = gr.Button("Reject", variant="stop")
+                        outcome = gr.Markdown()
+                        with gr.Row():
+                            fix_grade = gr.Dropdown(GRADES, value="TruePositive", label="Correct grade (stored as a label)")
+                            fix = gr.Button("Save label")
+                        fixed = gr.Markdown()
             refresh.click(h_list, [token, status], [table, listed])
             refresh.click(h_status, [token], system)
-            table.select(_row_id, None, case_id)
+            table.select(_row_id, None, case_id).then(h_detail, [token, case_id], [detail, case_seen])
             open_case.click(h_detail, [token, case_id], [detail, case_seen])
             approve.click(h_approve, [token, case_id, case_seen], outcome)
             reject.click(h_reject, [token, case_id, case_seen], outcome)
             fix.click(h_correct, [token, case_id, fix_grade], fixed)
-        with gr.Tab("Spot-checks"):
+        with gr.Tab("Spot-checks", visible=False) as spot_tab:
             gr.Markdown("A 2% random sample of auto-closed cases. Your grade is stored as a label for retraining.")
             spot_refresh = gr.Button("Refresh")
             spots = gr.Dataframe(headers=["case_id"], interactive=False)
@@ -383,9 +408,10 @@ def build() -> gr.Blocks:
             psi_table = gr.Dataframe(headers=["feature", "psi", "level"], interactive=False)
             health_refresh.click(h_health, [token, hours], [health, psi_table])
             promo, promo_seen = gr.Markdown(), gr.State({})
-            with gr.Row():
-                promote_btn, roll_back_btn = gr.Button("Promote candidate (admin)"), gr.Button("Roll back (admin)")
-            promo_out = gr.Markdown()
+            with gr.Column(visible=False) as promote_controls:
+                with gr.Row():
+                    promote_btn, roll_back_btn = gr.Button("Promote candidate (admin)"), gr.Button("Roll back (admin)")
+                promo_out = gr.Markdown()
             health_refresh.click(h_promotion, [token], [promo, promo_seen])
             for btn, fn in ((promote_btn, h_promote), (roll_back_btn, h_roll_back)):  # then show the new state
                 btn.click(fn, [token, promo_seen], promo_out).then(h_promotion, [token], [promo, promo_seen])
@@ -397,9 +423,16 @@ def build() -> gr.Blocks:
                 "and the admins. Note: the model was trained on GUIDE's organisations, so its scores for new "
                 "organisations are rougher.")
             gr.Code(TEMPLATE, label="Example file (copy into a .csv)")
-            file = gr.File(label="Your CSV", file_types=[".csv"], type="binary")
-            send = gr.Button("Upload", variant="primary")
-            sent = gr.Markdown()
+            with gr.Column(visible=False) as upload_controls:
+                file = gr.File(label="Your CSV", file_types=[".csv"], type="binary")
+                send = gr.Button("Upload", variant="primary")
+                sent = gr.Markdown()
             send.click(h_upload, [token, file], sent)
+        controls = [decide_controls, spot_tab, promote_controls, upload_controls]
         ui.load(h_who, None, who)
+        ui.load(h_controls, [token], controls)
+        token.change(h_controls, [token], controls)
+        ui.load(h_list, [token, status], [table, listed])
+        ui.load(h_status, [token], system)
+        ui.load(h_example, [token], [case_id, detail, case_seen])
     return ui
