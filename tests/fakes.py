@@ -1,7 +1,13 @@
 """Test doubles shared by the Phase 2 tests."""
 
 from triagecrew.agents.schemas import EvidenceItem
+from triagecrew.crew import graph as crew
 from triagecrew.llm.client import Budget
+
+
+def decide(graph, cases, case_id, approver, approve):
+    """A person opens the case and decides at once, on the proposal it shows at that moment."""
+    return crew.decide(graph, cases, case_id, approver, approve, crew.case_summary(cases, case_id)["proposal_id"])
 
 
 class FakeLLM:

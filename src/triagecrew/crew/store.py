@@ -49,6 +49,8 @@ FIRST_UPLOAD_ORG = 1_000_000  # uploaders' own organisations start here, above G
 LABEL_ROLES = ("analyst", "approver", "admin")  # whose labels count for training (Phase 4 plan)
 
 
+DECISION_S = 300  # a decision takes seconds (no LLM; one statement waits 30 s at most): after this it was cut off
+
 # The database is away or cannot answer now (the pool's PoolTimeout is one too): worth trying again, unlike a bug.
 DB_ERRORS = (psycopg.OperationalError, sqlite3.OperationalError)
 
@@ -142,12 +144,12 @@ class CaseStore:
         return self._x("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
                        (to_status, time.time(), case_id, from_status)) == 1
 
-    def release_decisions(self, older_than_s: float = 300) -> int:
-        """Cases still 'deciding' after `older_than_s` wait for a decision again: a process died or lost the database
-        in the middle of one. A decision in progress takes seconds (no LLM; one statement waits 30 s at most)."""
+    def release_decisions(self) -> int:
+        """Cases still 'deciding' after DECISION_S wait for a decision again: a process died or lost the database in
+        the middle of one."""
         now = time.time()
         return self._x("UPDATE cases SET status = 'awaiting_approval', updated_at = ? "
-                       "WHERE status = 'deciding' AND updated_at < ?", (now, now - older_than_s))
+                       "WHERE status = 'deciding' AND updated_at <= ?", (now, now - DECISION_S))
 
     def get(self, case_id: str) -> dict | None:
         rows = self._rows("SELECT * FROM cases WHERE case_id = ?", (case_id,))
@@ -174,9 +176,12 @@ class CaseStore:
     def approvals(self, case_id: str) -> list[dict]:
         return self._rows("SELECT * FROM approvals WHERE case_id = ? ORDER BY ts", (case_id,))
 
-    def add_action(self, case_id: str, action: str, target_col: str, target_value: str, approved_by: str) -> None:
-        self._x("INSERT OR IGNORE INTO actions VALUES (?, ?, ?, ?, ?, ?)",
-                (case_id, action, target_col, target_value, approved_by, time.time()))
+    def add_action(self, case_id: str, action: str, target_col: str, target_value: str, approved_by: str) -> bool:
+        """False when nothing was recorded: the case has its action already, or somebody rejected it. One statement,
+        so that no rejection can land between the check and the action."""
+        return self._x("INSERT OR IGNORE INTO actions SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS "
+                       "(SELECT 1 FROM approvals WHERE case_id = ? AND decision = 'reject')",
+                       (case_id, action, target_col, target_value, approved_by, time.time(), case_id)) == 1
 
     def actions(self, case_id: str) -> list[dict]:
         return self._rows("SELECT * FROM actions WHERE case_id = ?", (case_id,))
@@ -206,9 +211,13 @@ class CaseStore:
         return rows[0] if rows else None
 
     def next_due(self, lease_s: float = 1800) -> float | None:
-        """The earliest time claim_job (with the same lease) can hand out an unfinished job; None without one."""
-        return self._rows("SELECT MIN(CASE WHEN status = 'running' THEN updated_at + ? ELSE not_before END) AS due "
-                          "FROM jobs WHERE status IN ('queued', 'deferred', 'running')", (lease_s,))[0]["due"]
+        """The earliest time there is something for a worker to do: claim_job (with the same lease) can hand out an
+        unfinished job, or release_decisions can free a case. None without either. One read, as it runs at every look."""
+        return self._rows("SELECT MIN(due) AS due FROM ("
+                          "SELECT CASE WHEN status = 'running' THEN updated_at + ? ELSE not_before END AS due "
+                          "FROM jobs WHERE status IN ('queued', 'deferred', 'running') "
+                          "UNION ALL SELECT updated_at + ? FROM cases WHERE status = 'deciding') AS work",
+                          (lease_s, DECISION_S))[0]["due"]
 
     def requeue_stuck(self) -> int:
         """Jobs marked done while their case is still 'investigating' (a crew run died and the job was later

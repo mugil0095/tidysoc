@@ -4,9 +4,9 @@ import sqlite3
 
 import pytest
 
-from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
+from tests.fakes import FakeGuardClient, FakeLLM, FakeStore, decide
 from triagecrew.agents.schemas import ActionProposal, InvestigatorStep, Verdict
-from triagecrew.crew.graph import NotCounted, build_crew, decide, run_case
+from triagecrew.crew.graph import NotCounted, build_crew, case_summary, run_case
 from triagecrew.crew.store import CaseStore
 from triagecrew.guardrails.input import PromptGuard
 from triagecrew.llm.client import LLMUnavailable, SchemaError
@@ -142,7 +142,14 @@ def test_cli_lists_and_approves_from_a_new_process(env, db, tmp_path, capsys, mo
     run_case(graph, cases, KEY)
     assert main(["--home", str(tmp_path), "list", "--status", "awaiting_approval"]) == 0
     assert CASE in capsys.readouterr().out
-    assert main(["--home", str(tmp_path), "approve", CASE, "--as", "alice"]) == 0
+    assert main(["--home", str(tmp_path), "show", CASE]) == 0
+    seen = json.loads(capsys.readouterr().out)["proposal_id"]
+    with pytest.raises(SystemExit):  # it must say which proposal was read
+        main(["--home", str(tmp_path), "approve", CASE, "--as", "alice"])
+    assert main(["--home", str(tmp_path), "approve", CASE, "--as", "alice", "--proposal", "0" * 16]) == 1
+    out = capsys.readouterr()
+    assert "--proposal" in out.err and "proposal has changed" in out.out and _actions(cases) == []
+    assert main(["--home", str(tmp_path), "approve", CASE, "--as", "alice", "--proposal", seen]) == 0
     assert capsys.readouterr().out.strip() == "actioned"
 
 
@@ -312,7 +319,7 @@ def test_a_decision_on_a_case_whose_state_was_lost_is_refused_and_never_used(env
     assert [a["approved_by"] for a in _actions(cases)] == ["bob"]
 
 
-def lost_state(graph, cases, job="done"):
+def lost_state(graph, cases, job="done", proposal=CONTAIN):
     """A case that says awaiting_approval while the crew's state was never saved there."""
     cases.enqueue(KEY, "t")
     if job != "queued":
@@ -320,7 +327,7 @@ def lost_state(graph, cases, job="done"):
         if job != "running":
             cases.finish_job(claimed["job_id"], job)
     cases.create(CASE, *KEY)
-    cases.update(CASE, status="awaiting_approval", approvers_needed=1, proposal_json=CONTAIN.model_dump_json())
+    cases.update(CASE, status="awaiting_approval", approvers_needed=1, proposal_json=proposal.model_dump_json())
 
 
 @pytest.mark.parametrize("job", ["done", "failed", "queued"])
@@ -444,8 +451,12 @@ def test_a_failed_action_resumes_on_the_next_decision(env, monkeypatch, step, wh
         decide(graph, cases, CASE, "alice", approve=True)
     assert cases.get(CASE)["status"] == "awaiting_approval"
     assert run_case(graph, cases, KEY) == "awaiting_approval" and llm.calls == 3  # not investigated again
-    assert decide(graph, cases, CASE, who, approve=approve) == status
-    assert len(_actions(cases)) == acted
+    if acted and not approve:
+        with pytest.raises(NotCounted, match="already run"):
+            decide(graph, cases, CASE, who, approve=approve)
+    else:
+        assert decide(graph, cases, CASE, who, approve=approve) == status
+    assert cases.get(CASE)["status"] == status and len(_actions(cases)) == acted
 
 
 def test_changing_ones_mind_is_refused_plainly_instead_of_ignored(env):
@@ -459,3 +470,61 @@ def test_changing_ones_mind_is_refused_plainly_instead_of_ignored(env):
     assert [d["approve"] for e, d in events(cases) if e == "decision"] == [True]
     assert ("decision_ignored", {"approver": "alice", "approve": False, "status": "already chose approve"}) in events(cases)
     assert cases.get(CASE)["status"] == "awaiting_approval"
+
+
+@pytest.mark.parametrize("who,approve", [("bob", False), ("bob", True), ("alice", True)])
+def test_a_case_whose_action_ran_before_its_state_was_saved_ends_actioned(env, monkeypatch, who, approve):
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+
+    def down(*a, **kw):
+        raise DOWN
+    with monkeypatch.context() as outage:  # the action is recorded, and nothing after it
+        outage.setattr(graph.checkpointer, "put", down)
+        outage.setattr(graph.checkpointer, "put_writes", down)
+        outage.setattr(cases, "update", down)
+        with pytest.raises(sqlite3.OperationalError):
+            decide(graph, cases, CASE, "alice", approve=True)
+    assert cases.get(CASE)["status"] == "awaiting_approval" and len(_actions(cases)) == 1
+    assert graph.get_state({"configurable": {"thread_id": CASE}}).next == ("approval",)
+    if approve:
+        assert decide(graph, cases, CASE, who, approve=True) == "actioned"
+    else:
+        with pytest.raises(NotCounted, match="already run"):
+            decide(graph, cases, CASE, who, approve=False)
+        assert ("decision_ignored", {"approver": "bob", "approve": False, "status": "action already run"}) in events(cases)
+    assert cases.get(CASE)["status"] == "actioned" and [a["approved_by"] for a in _actions(cases)] == ["alice"]
+    assert {tuple(d["approved_by"]) for e, d in events(cases) if e == "action_simulated"} == {("alice",)}
+
+
+def test_a_rejection_that_lands_just_before_the_action_stops_it(env, monkeypatch):
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    real = cases.add_action
+
+    def add_action(*a):  # after every check, right before the action is recorded
+        cases.add_approval(CASE, "bob", "reject")
+        return real(*a)
+    monkeypatch.setattr(cases, "add_action", add_action)
+    assert decide(graph, cases, CASE, "alice", approve=True) == "rejected"
+    assert _actions(cases) == [] and "action_simulated" not in [e for e, _ in events(cases)]
+
+
+def test_the_release_before_this_one_can_finish_a_case_this_one_started(env, monkeypatch):
+    """Up to 447be5d the approval step read the person and the answer from every resume value the case had kept."""
+    graph, cases, _ = env([FINISH, TP, CONTAIN], store=FakeStore(devices=5))
+    run_case(graph, cases, KEY)
+    real, sent = graph.invoke, []
+    monkeypatch.setattr(graph, "invoke", lambda c, config: sent.append(c.resume) or real(c, config))
+    decide(graph, cases, CASE, "alice", approve=True)
+    assert sent == [{"approver": "alice", "approve": True}]
+
+
+def test_the_proposal_id_is_the_proposals_and_changes_with_it(env):
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    first = case_summary(cases, CASE)["proposal_id"]
+    cases.update(CASE, reason="x", approvers_needed=2)
+    assert case_summary(cases, CASE)["proposal_id"] == first
+    cases.update(CASE, proposal_json=CONTAIN.model_copy(update={"target_value": "B"}).model_dump_json())
+    assert case_summary(cases, CASE)["proposal_id"] != first

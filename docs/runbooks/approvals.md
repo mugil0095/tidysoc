@@ -4,21 +4,27 @@
 name typed into a form. Cases that touch 5 or more devices or accounts need two different people.
 
 **Stuck case (`awaiting_approval` for long):** open it in the console, read the verdict, the cited evidence and
-the proposed action, then approve or reject. Rejecting ends the case with no action.
+the proposed action, then approve or reject. Rejecting ends the case with no action. A decision counts only for the
+proposal that was on screen: API clients send the case's `proposal_id` with it, the command line takes `--proposal`.
 
-**"Your decision was not recorded":** it has no effect, whatever the case does next. The message says why:
+**"Your decision was not recorded" or "came too late":** it has no effect, whatever the case does next. The message says why:
 - The case was not waiting (already decided, rejected, or another decision was being recorded at that moment). The
   audit trail shows `decision_ignored` with the status at that time.
 - The investigation was cut off by a database error, so the proposal on show could not be acted on. The audit trail
   shows `decision_not_counted` with the person and their answer. The case is investigated again; decide on the new
   proposal. To stop a case for good, reject the new proposal too: the first rejection did not count.
+- The proposal changed after the person opened the case (`decision_not_counted`, reason `proposal changed`). Open the
+  case again and decide on the new one.
+- A rejection came after the approved action had run, while a database error kept the case waiting (`decision_ignored`,
+  status `action already run`). The case becomes `actioned`; see "Wrong approval".
 - The person had already decided the other way on this case: one person's first decision stands (`decision_ignored`).
 
-**Case stuck in `deciding`:** the database or the app failed in the middle of a decision. After 5 minutes anyone can
-simply decide again (the list shows `deciding` until then, or until the app restarts). A decision that had been recorded
-still counts, and nobody counts twice.
+**Case stuck in `deciding`:** the database or the app failed in the middle of a decision. After 5 minutes the
+worker puts it back to `awaiting_approval` (a restart does not make that faster), or, if no worker runs, the next decision
+on any case does. Then decide again. A decision that had been recorded still counts, and nobody counts twice.
 
-**Error on approve or reject (500):** decide again. If the first try was recorded, it counts once.
+**"The database did not answer" (503) or "No answer" on approve or reject:** open the case and decide again. If the first
+try was recorded, it counts once.
 
 **Wrong approval:** actions are simulated in this project; record a note in the audit trail and reject future
 cases from the same pattern. In a real deployment, undo the action in the security tool first.

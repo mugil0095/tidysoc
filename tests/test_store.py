@@ -1,5 +1,7 @@
 """Queue and spot-check storage. Runs on SQLite; also on Postgres when TEST_DATABASE_URL is set."""
 
+import time
+
 import pytest
 
 from triagecrew.crew.store import ACTIVITY, CaseStore
@@ -252,3 +254,29 @@ def test_a_claim_that_could_not_commit_leaves_the_connection_usable(tmp_path):
     reader.execute("COMMIT")
     assert s.claim_job("w")["attempts"] == 1
     assert reader.execute("SELECT status FROM jobs").fetchone()[0] == "running"  # committed, not left open
+
+
+def test_next_due_is_also_when_a_decision_left_unfinished_can_be_released(url):
+    s = CaseStore(url)
+    s.create("1:1", "1", "1")
+    assert s.next_due() is None
+    s.update("1:1", status="deciding")
+    assert s.next_due() == pytest.approx(s.get("1:1")["updated_at"] + 300, abs=0.01)
+    assert s.release_decisions() == 0
+    s._x("UPDATE cases SET updated_at = updated_at - 301")
+    assert s.next_due() <= time.time() and s.release_decisions() == 1 and s.next_due() is None
+    s.enqueue(("1", "1"), source="api")
+    s.update("1:1", status="deciding")
+    assert s.next_due() == 0  # the earliest of the two
+
+
+def test_an_action_is_recorded_once_and_never_after_a_rejection(url):
+    s = CaseStore(url)
+    s.add_approval("1:2", "eve", "reject")  # another case's rejection does not count
+    s.add_approval("1:1", "alice", "approve")
+    assert s.add_action("1:1", "contain_account", "AccountUpn", None, "alice") is True
+    assert s.add_action("1:1", "isolate_device", "DeviceId", "9", "bob") is False
+    s.add_approval("1:1", "bob", "reject")
+    assert [(a["action"], a["target_value"], a["approved_by"]) for a in s.actions("1:1")] == [
+        ("contain_account", None, "alice")]
+    assert s.add_action("1:2", "contain_account", "AccountUpn", "A", "alice") is False and s.actions("1:2") == []

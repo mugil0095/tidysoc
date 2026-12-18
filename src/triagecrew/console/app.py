@@ -18,7 +18,7 @@ from triagecrew.drift import MAX_N, MIN_N
 from triagecrew.ingest import MAX_ROWS, REQUIRED, TEMPLATE
 
 STATUSES = ["awaiting_approval", "escalated", "auto_closed", "closed_no_action", "actioned", "rejected",
-            "investigating", "all"]
+            "investigating", "deciding", "all"]
 GRADES = ["TruePositive", "BenignPositive", "FalsePositive"]
 COLUMNS = ["case_id", "status", "reason", "approvers_needed"]
 CASE_ID = re.compile(r"^\d{1,15}:\d{1,15}$")
@@ -108,11 +108,12 @@ def model_info(audit: list[dict]) -> dict:
     return {}
 
 
-def case_detail(token: str, case_id: str) -> str:
+def case_detail(token: str, case_id: str) -> tuple[str, dict]:
+    """The case, and which proposal it showed (Approve and Reject send exactly that)."""
     try:
         case = call(token, "GET", f"/cases/{checked(case_id)}")
     except ApiError as e:
-        return str(e)
+        return str(e), {}
     lines = [f"### Case {case['case_id']}: {case['status']}" + (f" ({case['reason']})" if case.get("reason") else "")]
     info = model_info(case["audit"])
     if info:
@@ -127,21 +128,28 @@ def case_detail(token: str, case_id: str) -> str:
     if p:
         lines += [f"**Proposed action:** `{p['action']}` on {p['target_col']} = `{p['target_value']}`", p["reason"]]
     if case["status"] == "awaiting_approval":
-        lines.append(f"Needs {case.get('approvers_needed') or 1} approver(s); {len(case['approvals'])} so far. "
+        lines.append(f"Needs {case.get('approvers_needed') or 1} approver(s); "
+                     f"{sum(a['decision'] == 'approve' for a in case['approvals'])} so far. "
                      "You approve as the person on your token.")
     if case.get("labels"):
         lb = case["labels"][-1]
         lines.append(f"**Label:** {lb['grade']} by {lb['analyst']} ({lb['source']})")
     lines.append("**Audit trail:** " + " → ".join(e["event"] for e in case["audit"]))
-    return "\n\n".join(lines)
+    return "\n\n".join(lines), {k: case[k] for k in ("case_id", "proposal_id")}
 
 
-def decide(token: str, case_id: str, approve: bool) -> str:
+def decide(token: str, case_id: str, approve: bool, seen: dict | None) -> str:
+    if not seen or seen["case_id"] != case_id.strip():
+        return "Open the case first: the case in the box is not the one on screen."
     try:
-        res = call(token, "POST", f"/cases/{checked(case_id)}/decision", json={"approve": approve})
+        res = call(token, "POST", f"/cases/{seen['case_id']}/decision",
+                   json={"approve": approve, "proposal_id": seen["proposal_id"]})
     except ApiError as e:
         return str(e)
-    return f"Case {case_id.strip()} is now **{res['status']}**."
+    except httpx.HTTPError:  # the API can take longer than our timeout while the database is away
+        return ("No answer, so your decision may or may not have been recorded. Open the case and decide again: that is "
+                "safe, nobody is counted twice.")
+    return f"Case {seen['case_id']} is now **{res['status']}**."
 
 
 def correct_grade(token: str, case_id: str, grade: str) -> str:
@@ -286,11 +294,11 @@ def build() -> gr.Blocks:
     def h_detail(t, c, profile: gr.OAuthProfile | None):
         return case_detail(session_token(t, profile), c)
 
-    def h_approve(t, c, profile: gr.OAuthProfile | None):
-        return decide(session_token(t, profile), c, True)
+    def h_approve(t, c, seen, profile: gr.OAuthProfile | None):
+        return decide(session_token(t, profile), c, True, seen)
 
-    def h_reject(t, c, profile: gr.OAuthProfile | None):
-        return decide(session_token(t, profile), c, False)
+    def h_reject(t, c, seen, profile: gr.OAuthProfile | None):
+        return decide(session_token(t, profile), c, False, seen)
 
     def h_correct(t, c, g, profile: gr.OAuthProfile | None):
         return correct_grade(session_token(t, profile), c, g)
@@ -337,7 +345,7 @@ def build() -> gr.Blocks:
             system = gr.Markdown()
             case_id = gr.Textbox(label="Case (click a row, or type org:incident)")
             open_case = gr.Button("Open case")
-            detail = gr.Markdown()
+            detail, case_seen = gr.Markdown(), gr.State({})
             with gr.Row():
                 approve = gr.Button("Approve", variant="primary")
                 reject = gr.Button("Reject", variant="stop")
@@ -349,9 +357,9 @@ def build() -> gr.Blocks:
             refresh.click(h_list, [token, status], [table, listed])
             refresh.click(h_status, [token], system)
             table.select(_row_id, None, case_id)
-            open_case.click(h_detail, [token, case_id], detail)
-            approve.click(h_approve, [token, case_id], outcome)
-            reject.click(h_reject, [token, case_id], outcome)
+            open_case.click(h_detail, [token, case_id], [detail, case_seen])
+            approve.click(h_approve, [token, case_id, case_seen], outcome)
+            reject.click(h_reject, [token, case_id, case_seen], outcome)
             fix.click(h_correct, [token, case_id, fix_grade], fixed)
         with gr.Tab("Spot-checks"):
             gr.Markdown("A 2% random sample of auto-closed cases. Your grade is stored as a label for retraining.")

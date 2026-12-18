@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import time
+import traceback
 from collections import Counter, defaultdict, deque
 from functools import lru_cache
 from pathlib import Path
@@ -20,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
 from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide
-from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
+from triagecrew.crew.store import ACTIVITY, DB_ERRORS, FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
@@ -41,6 +42,7 @@ class Incident(BaseModel):
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approve: bool
+    proposal_id: str = Field(max_length=64)  # of the case as the person saw it (GET /cases/{id})
 
 
 class Grade(BaseModel):
@@ -204,11 +206,16 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
         rate_limited(user)
-        existing(case_id, user)
         try:
-            return {"status": decide(graph, cases, case_id, user.sub, body.approve)}
+            existing(case_id, user)
+            return {"status": decide(graph, cases, case_id, user.sub, body.approve, body.proposal_id)}
         except NotCounted as e:
             raise HTTPException(409, str(e)) from None
+        except DB_ERRORS:
+            traceback.print_exc()  # for the log only: the text can name the host and user
+            raise HTTPException(503, "The database did not answer, so your decision may or may not have been recorded. "
+                                     "Open the case and decide again: that is safe, nobody is counted twice. If the "
+                                     "case shows 'deciding', wait 5 minutes first.") from None
 
     @app.get("/spot-checks")
     def spot_checks(user: User = Depends(require("analyst"))):

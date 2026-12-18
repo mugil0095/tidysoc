@@ -11,8 +11,9 @@ import psycopg
 import psycopg_pool
 import pytest
 
+from tests.fakes import decide
 from tests.test_crew_graph import CONTAIN, FINISH, TP
-from triagecrew.crew.graph import NotCounted, decide
+from triagecrew.crew.graph import NotCounted, run_case
 from triagecrew.crew.store import ACTIVITY, CaseStore
 from triagecrew.llm.client import LLMUnavailable
 from triagecrew.worker import ProductionModel, ShadowModel, process, run
@@ -617,3 +618,22 @@ def test_a_rejection_during_an_outage_wakes_the_worker_and_is_on_record(idle, mo
     assert "decision_not_counted" in [e["event"] for e in idle.cases.audit_log("1:2")]
     assert idle.cases.get("1:2")["status"] == "awaiting_approval" and idle.cases.actions("1:2") == []
     assert decide(idle.graph, idle.cases, "1:2", "bob", approve=True) == "actioned"
+
+
+@pytest.mark.parametrize("job", [None, "queued"])
+def test_a_running_worker_frees_a_case_left_deciding_and_goes_idle_again(idle, job):
+    """A quick restart in the middle of a decision: the case is too young to be freed at the worker's start."""
+    idle.llm.script = [FINISH, TP, CONTAIN]
+    assert run_case(idle.graph, idle.cases, ("1", "2")) == "awaiting_approval"
+    if job:
+        idle.cases.enqueue(("1", "2"), "api")
+    idle.cases.update("1:2", status="deciding")
+    idle.cases._x("UPDATE cases SET updated_at = ?", (1.8e9 - 10,))
+    freed = []
+    seen = idle.go(86_400, {289: lambda: freed.append(idle.cases.get("1:2")["status"]),
+                            292: lambda: freed.append(idle.cases.get("1:2")["status"])}, script=[FINISH, TP, CONTAIN])
+    assert freed == ["deciding", "awaiting_approval"]
+    assert all(j["status"] == "done" for j in idle.cases.jobs())
+    after = [t for t in seen.clock.looks if t > 3000]
+    assert {b - a for a, b in zip(after, after[1:])} == {1800}  # no 30 s loop: the database can sleep
+    assert decide(idle.graph, idle.cases, "1:2", "alice", approve=True) == "actioned"

@@ -3,8 +3,8 @@
   python -m triagecrew.crew.cli run --org 7 --incident 123     # investigate one incident
   python -m triagecrew.crew.cli list [--status awaiting_approval]
   python -m triagecrew.crew.cli show 7:123
-  python -m triagecrew.crew.cli approve 7:123 --as alice
-  python -m triagecrew.crew.cli reject 7:123 --as alice
+  python -m triagecrew.crew.cli approve 7:123 --as alice --proposal <proposal_id from show>
+  python -m triagecrew.crew.cli reject 7:123 --as alice --proposal <proposal_id from show>
 """
 
 import argparse
@@ -69,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("case_id")
         p.add_argument("--as", dest="approver", required=True)
+        p.add_argument("--proposal", required=True, help="the proposal_id that `show` printed: what you decide on")
     a = ap.parse_args(argv)
 
     a.home.mkdir(parents=True, exist_ok=True)
@@ -92,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     # approve / reject resume at the approval step, which needs no LLM, guard or model
     graph = build_crew(None, cases, None, None, None, db or a.home / "checkpoints.db")
     try:
-        print(decide(graph, cases, a.case_id, a.approver, approve=a.cmd == "approve"))
+        print(decide(graph, cases, a.case_id, a.approver, approve=a.cmd == "approve", seen=a.proposal))
     except NotCounted as e:
         print(e)
         return 1

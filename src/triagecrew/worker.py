@@ -208,7 +208,6 @@ def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, p
             return result
 
     def repair() -> None:
-        cases.release_decisions()
         if requeued := cases.requeue_stuck():
             print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
         if pruned := cases.prune():
@@ -233,6 +232,8 @@ def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, p
             report()
         if read_registry or polls_often:
             seen = writes
+        if ready:
+            cases.release_decisions()  # before the job: it may be that case's, and would be put off again
         if ready and (job := cases.claim_job(worker)):
             print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng, shadow=shadow),
                   flush=True)
