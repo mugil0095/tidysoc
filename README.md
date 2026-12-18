@@ -75,7 +75,3 @@ $env:TRIAGECREW_JWT_KEY = "any secret of 32 or more characters"
 | Deploying it (free hosting or your own server) | [deploy/README.md](deploy/README.md) |
 | Kubernetes and Terraform, run in CI on a throwaway cluster | `deploy/helm/`, `deploy/terraform/` |
 | Monitoring and alerts | [deploy/monitoring/README.md](deploy/monitoring/README.md), one runbook per alert in `docs/runbooks/` |
-| Why it is built this way | designs, plans and decision logs in `docs/superpowers/` |
-
-It was built in phases with an AI coding agent: each phase had a written design approved by a person, tests, and a log of the
-decisions made.

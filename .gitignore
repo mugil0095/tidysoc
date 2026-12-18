@@ -9,7 +9,6 @@ mlruns/
 mlartifacts/
 *.parquet
 .ipynb_checkpoints/
-.superpowers/
 kaggle.json
 .env
 mlflow.db
