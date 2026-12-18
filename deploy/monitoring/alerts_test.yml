@@ -21,7 +21,23 @@ tests:
       - eval_time: 3m
         alertname: TriagecrewDown
         exp_alerts: []
-      - eval_time: 15m
+      - eval_time: 16m
+        alertname: TriagecrewDown
+        exp_alerts: []
+  - name: TriagecrewDown fires when the series is missing entirely (another job's up does not count)
+    interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: TriagecrewDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: triagecrew}   # absent() keeps the selector's job label
+            exp_annotations:
+              summary: "triagecrew cannot be scraped: the app is down or unreachable."
+              runbook: docs/runbooks/rollback.md
+      - eval_time: 4m
         alertname: TriagecrewDown
         exp_alerts: []
 

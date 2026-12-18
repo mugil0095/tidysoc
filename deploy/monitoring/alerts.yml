@@ -4,9 +4,10 @@
 groups:
   - name: triagecrew
     rules:
-      # Scrape fails or the app is down. 5 m = five missed 60 s scrapes, so one slow restart does not page.
+      # Scrape fails, the app is down, or there is no `up` series at all (scrape job gone or disabled): absent() then
+      # returns 1. 5 m = five missed 60 s scrapes, so one slow restart does not page.
       - alert: TriagecrewDown
-        expr: up{job="triagecrew"} == 0
+        expr: absent(up{job="triagecrew"}) or up{job="triagecrew"} == 0
         for: 5m
         labels:
           severity: page

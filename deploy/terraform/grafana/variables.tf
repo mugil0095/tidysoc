@@ -22,7 +22,7 @@ variable "connections_api_url" {
 }
 
 variable "connections_api_token" {
-  description = "Access policy token with the scopes metrics:write and stacks:read for this stack (portal -> Security -> Access policies -> Add token)."
+  description = "Access policy token with the scopes integration-management:read, integration-management:write and stacks:read for this stack (portal -> Security -> Access policies -> Add token)."
   type        = string
   sensitive   = true
 }

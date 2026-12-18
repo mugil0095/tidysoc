@@ -11,4 +11,4 @@
    on a VM, restore the newest nightly dump from `backups/` (7 are kept).
 5. Revert the bad commit on `main`; CI and deploy then ship the fix.
 
-**Alert `TriagecrewDown`:** the metrics scrape has failed for 5 minutes, so the app is down or unreachable. First: open the Space URL and `/api/healthz`; if it fails and the last release is recent, roll back with the steps above.
+**Alert `TriagecrewDown`:** the metrics scrape has failed, or delivered nothing at all, for 5 minutes, so the app is down or unreachable, or the scrape job is gone. First: open the Space URL and `/api/healthz`; if it fails and the last release is recent, roll back with the steps above; if it answers, check the scrape job and `METRICS_TOKEN` (`deploy/monitoring/README.md`).

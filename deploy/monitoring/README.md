@@ -12,8 +12,9 @@ All commands run from the repo root.
    (`https://NAME.grafana.net`) and **Connections API URL** (portal -> your stack -> Details).
 3. In the stack: Administration -> Users and access -> Service accounts -> create one with role **Admin** -> add a token.
    This is `grafana_auth`.
-4. In the portal: Security -> Access policies -> create a policy for the stack with scopes `metrics:write` and
-   `stacks:read`, add a token. This is `connections_api_token`.
+4. In the portal: Security -> Access policies -> create a policy for the stack with scopes
+   `integration-management:read`, `integration-management:write` and `stacks:read`, add a token. This is
+   `connections_api_token`.
 5. Make a scrape token and set it as the Space secret `METRICS_TOKEN` (Space -> Settings -> Variables and secrets):
    `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Paste it into the Space secret form and into step 6;
    never put it in a file or a chat. Restart the Space.
@@ -35,10 +36,16 @@ All commands run from the repo root.
    terraform -chdir=deploy/terraform/grafana init
    terraform -chdir=deploy/terraform/grafana apply
    ```
-   Wait a few minutes, then in Grafana Explore run `up` and look at the series. It must carry `job="triagecrew"`.
-   **If the `job` value differs, the alerts are not working**: an empty result means "healthy", so `TriagecrewDown` would
-   never fire and the uptime panel stays empty. Fix: `$env:TF_VAR_job_label = '<the value you saw>'` and run `apply`
-   again. Re-check `up{job="<value>"}` returns data. Only then rely on the alerts.
+   Grafana's documentation says the scrape job's name (`triagecrew`) becomes the `job` label, but another of its guides
+   names the label `scrape_job`, so check: wait a few minutes, then in Grafana Explore run `up` and look at the series.
+   It must carry `job="triagecrew"`. **If it does not, the alerts are not right yet**: `TriagecrewDown` also fires when
+   `up{job="triagecrew"}` has no series, so it would email you for an app that is up, and the uptime panel stays empty.
+   - Another `job` value: `$env:TF_VAR_job_label = '<the value you saw>'` and run `apply` again. Re-check
+     `up{job="<value>"}` returns data.
+   - No `up` series with a `job` label for this scrape: `job_label` cannot fix that. The `up` selectors in `alerts.yml`
+     and `dashboard.json` must then name the series Grafana does write.
+
+   Only then rely on the alerts.
 8. Open the dashboard `triagecrew` (URL printed as `dashboard_url`); the panels should show data. Then Alerting ->
    Contact points -> `triagecrew-email` -> Test.
 
@@ -46,5 +53,6 @@ All commands run from the repo root.
 - Local state (`terraform.tfstate`) contains the tokens in plain text. It is git-ignored (`*.tfstate*`, `*.tfvars`,
   `.terraform/`); keep the folder private. Where Terraform runs for good is your choice; the default is local state.
 - Alert rules: each Prometheus expression returns a series only while the problem holds, so Grafana's copy is
-  `(expr) * 0 + 1 > 0`; no series = healthy. A failing query puts the rule in Error and emails you.
+  `(expr) * 0 + 1 > 0`; an empty result = healthy (`TriagecrewDown` turns a missing `up` series into a
+  result). A failing query puts the rule in Error and emails you.
 - Remove everything: `terraform -chdir=deploy/terraform/grafana destroy` (needs the same variables set).
