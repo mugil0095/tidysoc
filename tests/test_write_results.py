@@ -144,8 +144,8 @@ P5 = {"commit": "abc1234def", "date": "2026-12-18T10:00:00Z", "cluster_create_s"
       "image_import_s": 6, "terraform_apply_s": 48, "healthz_ok": True, "status_without_token": 401,
       "postgres_recreate_s": 17, "app_restart_s": 12, "restart_same_job": True, "upgrade_s": 33,
       "upgrade_health_checks": 61, "upgrade_health_failures": 0, "upgrade_replaced_pod": True, "rollback_s": 25,
-      "rollback_ok": True, "rollback_same_job": True, "prometheus_install_s": 70, "prometheus_first_scrape_s": 45,
-      "prometheus_up": 1, "prometheus_jobs_series": 4, "cluster_delete_s": 5}
+      "rollback_health_checks": 52, "rollback_health_failures": 0, "rollback_ok": True, "rollback_same_job": True,
+      "prometheus_install_s": 70, "prometheus_first_scrape_s": 45, "prometheus_up": 1, "prometheus_jobs_series": 4, "cluster_delete_s": 5}
 
 
 def test_phase5_block_from_the_k8s_run(tmp_path):
@@ -155,6 +155,8 @@ def test_phase5_block_from_the_k8s_run(tmp_path):
     text = render_phase5(tmp_path)
     assert "v1.31.4+k3s1" in text and "abc1234" in text and "`results/phase5/k8s_ci.json`" in text
     assert "0 of 61 health checks failed" in text and "33 s" in text and "same job id" in text
+    [rollback] = [line for line in text.splitlines() if line.startswith("| Rollback |")]
+    assert "25 s; 0 of 52 health checks failed;" in rollback
     assert "4 `triagecrew_jobs` series" in text
 
 
@@ -166,12 +168,16 @@ def test_phase5_refuses_an_incomplete_run(tmp_path):
     (tmp_path / "k8s_ci.json").write_text(json.dumps({k: P5[k] for k in list(P5)[:10]}))
     with pytest.raises(ValueError, match="upgrade_s"):
         render_phase5(tmp_path)
+    for key in ("rollback_health_checks", "rollback_health_failures"):
+        (tmp_path / "k8s_ci.json").write_text(json.dumps({k: v for k, v in P5.items() if k != key}))
+        with pytest.raises(ValueError, match=f"missing: {key}"):
+            render_phase5(tmp_path)
 
 
 @pytest.mark.parametrize("key,bad", [("healthz_ok", False), ("rollback_ok", False), ("restart_same_job", False),
                                      ("rollback_same_job", False), ("upgrade_replaced_pod", False),
-                                     ("upgrade_health_failures", 2), ("status_without_token", 200),
-                                     ("prometheus_up", 0)])
+                                     ("upgrade_health_failures", 2), ("rollback_health_failures", 1),
+                                     ("status_without_token", 200), ("prometheus_up", 0)])
 def test_phase5_refuses_a_failed_check(tmp_path, key, bad):
     from scripts.write_results import render_phase5
 

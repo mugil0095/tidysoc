@@ -220,9 +220,10 @@ R5 = Path("results/phase5")
 START5, END5 = "<!-- phase5:start -->", "<!-- phase5:end -->"
 KEYS5 = ("commit", "cluster_create_s", "kubernetes", "image_import_s", "terraform_apply_s", "healthz_ok",
          "status_without_token", "postgres_recreate_s", "app_restart_s", "restart_same_job", "upgrade_s",
-         "upgrade_health_checks", "upgrade_health_failures", "upgrade_replaced_pod", "rollback_s", "rollback_ok",
-         "rollback_same_job", "prometheus_install_s", "prometheus_first_scrape_s", "prometheus_up",
-         "prometheus_jobs_series", "cluster_delete_s")
+         "upgrade_health_checks", "upgrade_health_failures", "upgrade_replaced_pod", "rollback_s",
+         "rollback_health_checks", "rollback_health_failures", "rollback_ok", "rollback_same_job",
+         "prometheus_install_s", "prometheus_first_scrape_s", "prometheus_up", "prometheus_jobs_series",
+         "cluster_delete_s")
 
 
 def render_phase5(results: Path = R5) -> str:
@@ -230,7 +231,8 @@ def render_phase5(results: Path = R5) -> str:
     if missing := [x for x in KEYS5 if x not in k]:  # a failed run stops early and writes only what it reached
         raise ValueError(f"{results / 'k8s_ci.json'} is from an incomplete run, missing: {', '.join(missing)}")
     expected = {"healthz_ok": True, "rollback_ok": True, "restart_same_job": True, "rollback_same_job": True,
-                "upgrade_replaced_pod": True, "upgrade_health_failures": 0, "status_without_token": 401,
+                "upgrade_replaced_pod": True, "upgrade_health_failures": 0, "rollback_health_failures": 0,
+                "status_without_token": 401,
                 "prometheus_up": 1}  # the smoke script writes bools and numbers (jq --argjson)
     if failed := [f"{x}={k[x]!r}" for x, v in expected.items() if k[x] != v or type(k[x]) is not type(v)]:
         raise ValueError(f"the k8s run did not pass these checks, so no results are written: {', '.join(failed)}")
@@ -249,8 +251,9 @@ def render_phase5(results: Path = R5) -> str:
         f"| Rolling upgrade | `/api/healthz` polled every 0.5 s while the app pod is replaced | "
         f"{k['upgrade_s']} s; {k['upgrade_health_failures']} of {k['upgrade_health_checks']} health checks failed; "
         f"pod replaced: {_yes(k['upgrade_replaced_pod'])} |",
-        f"| Rollback | `helm rollback` to revision 1 | {k['rollback_s']} s; previous revision running: "
-        f"{_yes(k['rollback_ok'])}; same job id: {_yes(k['rollback_same_job'])} |",
+        f"| Rollback | `helm rollback` to revision 1, `/api/healthz` polled the same way | "
+        f"{k['rollback_s']} s; {k['rollback_health_failures']} of {k['rollback_health_checks']} health checks failed; "
+        f"previous revision running: {_yes(k['rollback_ok'])}; same job id: {_yes(k['rollback_same_job'])} |",
         f"| Metrics | Prometheus scrapes `/api/metrics` with the token | install {k['prometheus_install_s']} s, "
         f"first scrape after {k['prometheus_first_scrape_s']} s; up = {k['prometheus_up']}, "
         f"{k['prometheus_jobs_series']} `triagecrew_jobs` series |",

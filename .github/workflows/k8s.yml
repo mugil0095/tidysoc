@@ -4,7 +4,10 @@
 name: k8s
 on:
   push:
-  pull_request:
+
+concurrency:   # a newer push to the same ref replaces a run still going
+  group: k8s-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -79,7 +82,8 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           df -h /
       - name: Build the image
-        run: docker build -t triagecrew:ci .
+        # no provenance: it makes the tag an index with an attestation, which `k3d image import` cannot load (k3d #1538)
+        run: docker build --provenance=false -t triagecrew:ci .
       - name: Cluster smoke (install, Postgres pod delete, upgrade, rollback, Prometheus scrape)
         run: bash deploy/k8s_smoke.sh
       - name: Upload results
@@ -88,6 +92,16 @@ jobs:
         with:
           name: k8s_ci
           path: results/phase5/k8s_ci.json
+          if-no-files-found: warn
+      - name: Upload the Terraform lock files (commit them after the first green run)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-locks
+          path: |
+            deploy/terraform/cluster/.terraform.lock.hcl
+            deploy/terraform/grafana/.terraform.lock.hcl
+          include-hidden-files: true   # dotfiles are skipped otherwise
           if-no-files-found: warn
       - name: Cluster state and logs on failure
         if: failure()

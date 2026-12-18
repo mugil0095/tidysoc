@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The chart on a throwaway k3s cluster (k3d), installed by Terraform: health and login, the queue surviving a Postgres
-# pod delete, a rolling upgrade with zero failed health checks, a helm rollback, and Prometheus scraping the app with
-# the metrics token. Writes the measured numbers to results/phase5/k8s_ci.json. Run by .github/workflows/k8s.yml.
+# pod delete, a rolling upgrade and a helm rollback with zero failed health checks, and Prometheus scraping the app
+# with the metrics token. Writes the measured numbers to results/phase5/k8s_ci.json. Run by .github/workflows/k8s.yml.
 #
 # Needs docker, k3d, kubectl, helm, terraform, jq, curl, the image triagecrew:ci, and K3S_IMAGE + PROMETHEUS_CHART
 # (pinned in the workflow).
@@ -49,7 +49,7 @@ rolled_out() {  # the Deployment is ready and the replaced pod is gone
 }
 post_incident() {  # prints the job id; otherwise the HTTP status and body go to stderr (never the token)
   local res code body
-  res=$(curl -s --max-time 10 -w '\n%{http_code}' -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
+  res=$(curl -sS --max-time 10 -w '\n%{http_code}' -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
     -d '{"org_id":"1","incident_id":"2"}' "$URL/api/incidents") || true
   code=${res##*$'\n'}
   body=${res%$'\n'*}
@@ -64,6 +64,24 @@ poll() {  # GET /api/healthz every 0.5 s until $TMP/stop exists; then writes "<c
     sleep 0.5
   done
   echo "$((ok + failed)) $failed" > "$TMP/counts"
+}
+start_poll() {
+  rm -f "$TMP/stop" "$TMP/poll_errors"
+  poll &
+  POLLER=$!
+}
+stop_poll() {  # stop_poll <upgrade|rollback>: writes <name>_health_checks and _failures; dies unless all checks passed
+  local checks failed
+  sleep 2   # a few checks with only the new pod serving
+  touch "$TMP/stop"
+  wait "$POLLER"
+  POLLER=
+  read -r checks failed < "$TMP/counts"
+  put "$1_health_checks" "$checks"
+  put "$1_health_failures" "$failed"
+  [ "$checks" -gt 0 ] || die "the health poller made no checks during the $1"
+  [ "$failed" -eq 0 ] || die "$failed of $checks health checks failed during the $1; last errors:
+$(tail -n 5 "$TMP/poll_errors" 2> /dev/null)"
 }
 prom() { kubectl get --raw "/api/v1/namespaces/monitoring/services/prometheus-server:80/proxy/api/v1/query?query=$1"; }
 UP='up%7Bjob%3D%22triagecrew%22%7D'   # up{job="triagecrew"}
@@ -84,6 +102,9 @@ put cluster_create_s "$(since "$t")"
 puts kubernetes "$(kubectl version -o json | jq -r .serverVersion.gitVersion)"
 t=$(now)
 k3d image import triagecrew:ci -c ci
+# k3d 5.9.0 exits 0 even when the import into the node failed, so look inside the node
+until_ok 10 1 "k3d did not import triagecrew:ci into the cluster node (its error is in the log above)" \
+  docker exec k3d-ci-server-0 crictl inspecti docker.io/library/triagecrew:ci
 put image_import_s "$(since "$t")"
 
 echo "== terraform apply (install)"
@@ -121,32 +142,24 @@ put restart_same_job true
 
 echo "== upgrade (terraform apply -var revision=2) while polling /api/healthz every 0.5 s"
 old=$(app_pods)
-poll &
-POLLER=$!
+start_poll
 t=$(now)
 tf_apply -var revision=2
 kubectl rollout status "deployment/$REL" -n "$NS" --timeout=300s
 kubectl wait --for=delete "pod/$old" -n "$NS" --timeout=120s
 put upgrade_s "$(since "$t")"
-sleep 2   # a few checks with only the new pod serving
-touch "$TMP/stop"
-wait "$POLLER"
-POLLER=
-read -r checks failed < "$TMP/counts"
 new=$(app_pods)
-put upgrade_health_checks "$checks"
-put upgrade_health_failures "$failed"
 put upgrade_replaced_pod "$([ "$new" != "$old" ] && echo true || echo false)"
-[ "$checks" -gt 0 ] || die "the health poller made no checks"
-[ "$failed" -eq 0 ] || die "$failed of $checks health checks failed during the upgrade; last errors:
-$(tail -n 5 "$TMP/poll_errors" 2> /dev/null)"
+stop_poll upgrade
 [ "$new" != "$old" ] || die "the upgrade did not replace the app pod"
 
-echo "== helm rollback to revision 1"
+echo "== helm rollback to revision 1, polled the same way"
+start_poll
 t=$(now)
 helm rollback "$REL" 1 -n "$NS" --wait --timeout 5m
 rolled_out
 put rollback_s "$(since "$t")"
+stop_poll rollback
 rev=$(kubectl get "deployment/$REL" -n "$NS" -o jsonpath='{.spec.template.metadata.annotations.revision}')
 [ "$rev" = 1 ] || die "the pods carry revision '$rev' after the rollback, want 1"
 put rollback_ok true
