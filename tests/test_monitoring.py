@@ -55,8 +55,8 @@ def test_every_runbook_names_its_alerts():
             assert r["alert"] in (ROOT / r["annotations"]["runbook"]).read_text(), r["alert"]
 
 
-def test_job_label_substitution_patterns_still_occur():
-    # main.tf swaps these exact texts for var.job_label; if the quoting changes, replace() would silently do nothing
+def test_job_selector_substitution_patterns_still_occur():
+    # main.tf swaps these exact texts for Grafana Cloud's label; if the quoting changes, replace() would silently do nothing
     assert 'job="triagecrew"' in (MON / "alerts.yml").read_text()
     assert 'job=\\"triagecrew\\"' in (MON / "dashboard.json").read_text()
 

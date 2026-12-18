@@ -1,8 +1,9 @@
 locals {
   alerts = yamldecode(file("${path.module}/../../monitoring/alerts.yml"))
   rules  = flatten([for g in local.alerts.groups : g.rules])
-  # alerts.yml and the dashboard say job="triagecrew"; var.job_label swaps it if the stack labels the series differently.
-  job_selector = "job=\"${var.job_label}\""
+  # alerts.yml and the dashboard say job="triagecrew", as in a Prometheus of your own. Grafana Cloud puts the scrape
+  # job's name in `scrape_job` instead (its `job` is "integrations/metrics_endpoint/<id>-...", seen live 2026-12-18).
+  selector = "scrape_job=\"triagecrew\""
 }
 
 resource "grafana_connections_metrics_endpoint_scrape_job" "triagecrew" {
@@ -21,7 +22,7 @@ resource "grafana_folder" "triagecrew" {
 
 resource "grafana_dashboard" "triagecrew" {
   folder      = grafana_folder.triagecrew.uid
-  config_json = replace(file("${path.module}/../../monitoring/dashboard.json"), "job=\\\"triagecrew\\\"", "job=\\\"${var.job_label}\\\"")
+  config_json = replace(file("${path.module}/../../monitoring/dashboard.json"), "job=\\\"triagecrew\\\"", replace(local.selector, "\"", "\\\""))
   overwrite   = true
 }
 
@@ -64,7 +65,7 @@ resource "grafana_rule_group" "triagecrew" {
         }
         model = jsonencode({
           refId   = "A"
-          expr    = "(${replace(rule.value.expr, "job=\"triagecrew\"", local.job_selector)}) * 0 + 1"
+          expr    = "(${replace(rule.value.expr, "job=\"triagecrew\"", local.selector)}) * 0 + 1"
           instant = true
           range   = false
         })

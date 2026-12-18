@@ -5,6 +5,7 @@ provider "registry.terraform.io/grafana/grafana" {
   version     = "5.3.0"
   constraints = "~> 5.3"
   hashes = [
+    "h1:nN+f/bEDjOGy4YMIhy4GKqEUvHp1r7GSDkZKddLQWYo=",
     "h1:tuOys0F2/yeZAWq1NC+bLhSpmfqJ2VGA32ZDX7Cv9Gc=",
     "zh:26131da5ed6679ff6e871d043a97748ff6a18ad0a3a46fe1f5a6b55c51a5ec39",
     "zh:310d72a3eda0493dfdbd2a2be6d8d14347418dbe0e3b1ea20c40103c77a169e2",

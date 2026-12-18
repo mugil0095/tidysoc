@@ -50,9 +50,3 @@ variable "prometheus_datasource_uid" {
   type        = string
   default     = "grafanacloud-prom"
 }
-
-variable "job_label" {
-  description = "Value of the `job` label on the scraped series. alerts.yml and the dashboard select job=\"triagecrew\"; if your stack labels the series differently (check in Explore with up), set it here."
-  type        = string
-  default     = "triagecrew"
-}
