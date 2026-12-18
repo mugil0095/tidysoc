@@ -1,0 +1,2 @@
+# Grafana's default login admin:admin, used on a throwaway container in CI. Not a secret.
+70ebf3f9ed9237f383cd9f84d6efe5dd93dac445:.github/workflows/ci.yml:curl-auth-user:86

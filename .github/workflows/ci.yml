@@ -82,11 +82,12 @@ jobs:
       - name: Monitoring profile (Prometheus scrapes the app, rules load, Grafana shows the dashboard)
         run: |
           docker compose --profile monitoring up -d --no-build prometheus grafana
+          LOGIN=admin:admin   # Grafana's documented first login; this one lives for seconds
           retry() { for i in $(seq 45); do "$@" >/tmp/out 2>&1 && return 0; sleep 2; done; echo "FAIL: $*"; cat /tmp/out; return 1; }
           up() { curl -fsG localhost:9090/api/v1/query --data-urlencode 'query=up{job="triagecrew"}' | jq -e '.data.result[0].value[1] == "1"'; }
           rules() { curl -fs localhost:9090/api/v1/rules | jq -e '[.data.groups[].rules[] | select(.health != "err")] | length == 6'; }
-          dashboard() { curl -fs -u admin:admin localhost:3000/api/dashboards/uid/triagecrew | jq -e '.dashboard.title == "triagecrew"'; }
-          panel() { curl -fsG -u admin:admin localhost:3000/api/datasources/proxy/uid/prometheus/api/v1/query --data-urlencode 'query=triagecrew_jobs' | jq -e '.data.result | length > 0'; }
+          dashboard() { curl -fs -u "$LOGIN" localhost:3000/api/dashboards/uid/triagecrew | jq -e '.dashboard.title == "triagecrew"'; }
+          panel() { curl -fsG -u "$LOGIN" localhost:3000/api/datasources/proxy/uid/prometheus/api/v1/query --data-urlencode 'query=triagecrew_jobs' | jq -e '.data.result | length > 0'; }
           retry up; retry rules; retry dashboard; retry panel
       - name: Logs on failure
         if: failure()
