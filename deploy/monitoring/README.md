@@ -49,6 +49,8 @@ with the free plan afterwards.
    `scrape_job="triagecrew"` with the value 1. **If it does not, do not trust the alerts**: `TriagecrewDown` also fires
    when that series is missing, so it would email you for an app that is up. The label is set in `main.tf` (`selector`).
 5. Alerting -> Contact points -> `triagecrew-email` -> Test. The dashboard is under Dashboards -> triagecrew.
+6. To prove a real alert, disable the scrape job (Connections -> Add new connection -> Metrics Endpoint) for about 15
+   minutes, wait for the `TriagecrewDown` email, and **enable it again**.
 
 After changing `alerts.yml` or `dashboard.json`: the same command with `-AlertsOnly` asks for token 1 alone.
 To remove everything: the same command with `-Destroy`, then delete the tokens and the Space secret. Deleting the stack in
