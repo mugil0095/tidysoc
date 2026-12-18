@@ -527,8 +527,9 @@ def test_a_case_cut_off_before_its_approval_was_saved_is_investigated_again(idle
     """The case says awaiting_approval, but the crew's saved state is older: an approval could not be acted on."""
     if where == "audit":
         failed = fails(monkeypatch, idle.cases, "audit", lambda case, event: event == "awaiting_approval")
-    else:
-        failed = fails(monkeypatch, idle.graph.checkpointer, "put")
+    else:  # the save after output_guard; an earlier one that fails can stop the crew before the case awaits anything
+        failed = fails(monkeypatch, idle.graph.checkpointer, "put", lambda config, checkpoint, *a:
+                       checkpoint["channel_values"].get("status") == "awaiting_approval")
     idle.go(5100, {5000: lambda: idle.other.enqueue(("1", "2"), "api")}, script=[FINISH, TP, CONTAIN] * 2)
     assert failed and idle.llm.calls == 6
     assert idle.cases.get("1:2")["status"] == "awaiting_approval"

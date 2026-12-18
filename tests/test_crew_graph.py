@@ -1,6 +1,7 @@
 import json
 import random
 import sqlite3
+import threading
 
 import pytest
 
@@ -476,13 +477,21 @@ def test_changing_ones_mind_is_refused_plainly_instead_of_ignored(env):
 def test_a_case_whose_action_ran_before_its_state_was_saved_ends_actioned(env, monkeypatch, who, approve):
     graph, cases, _ = env([FINISH, TP, CONTAIN])
     run_case(graph, cases, KEY)
+    acted = threading.Event()
 
-    def down(*a, **kw):
+    def update(*a, **kw):  # the next write after the action was recorded
+        acted.set()
         raise DOWN
-    with monkeypatch.context() as outage:  # the action is recorded, and nothing after it
-        outage.setattr(graph.checkpointer, "put", down)
-        outage.setattr(graph.checkpointer, "put_writes", down)
-        outage.setattr(cases, "update", down)
+
+    def save(*a, **kw):
+        # LangGraph saves in the background. Still under way when the action is recorded, then lost: a save that failed
+        # earlier would stop the crew before it acts (LangGraph 1.3.4 checks before each step, 1.3.0 only at the end)
+        acted.wait(10)
+        raise DOWN
+    with monkeypatch.context() as outage:
+        outage.setattr(graph.checkpointer, "put", save)
+        outage.setattr(graph.checkpointer, "put_writes", save)
+        outage.setattr(cases, "update", update)
         with pytest.raises(sqlite3.OperationalError):
             decide(graph, cases, CASE, "alice", approve=True)
     assert cases.get(CASE)["status"] == "awaiting_approval" and len(_actions(cases)) == 1
