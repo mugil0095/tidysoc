@@ -216,6 +216,55 @@ def render_phase4(results: Path = R4) -> str:
     return "\n".join(out)
 
 
+R5 = Path("results/phase5")
+START5, END5 = "<!-- phase5:start -->", "<!-- phase5:end -->"
+KEYS5 = ("commit", "cluster_create_s", "kubernetes", "image_import_s", "terraform_apply_s", "healthz_ok",
+         "status_without_token", "postgres_recreate_s", "app_restart_s", "restart_same_job", "upgrade_s",
+         "upgrade_health_checks", "upgrade_health_failures", "upgrade_replaced_pod", "rollback_s",
+         "rollback_health_checks", "rollback_health_failures", "rollback_ok", "rollback_same_job",
+         "prometheus_install_s", "prometheus_first_scrape_s", "prometheus_up", "prometheus_jobs_series",
+         "cluster_delete_s")
+
+
+def render_phase5(results: Path = R5) -> str:
+    k = json.loads((results / "k8s_ci.json").read_text())
+    if missing := [x for x in KEYS5 if x not in k]:  # a failed run stops early and writes only what it reached
+        raise ValueError(f"{results / 'k8s_ci.json'} is from an incomplete run, missing: {', '.join(missing)}")
+    expected = {"healthz_ok": True, "rollback_ok": True, "restart_same_job": True, "rollback_same_job": True,
+                "upgrade_replaced_pod": True, "upgrade_health_failures": 0, "rollback_health_failures": 0,
+                "status_without_token": 401,
+                "prometheus_up": 1}  # the smoke script writes bools and numbers (jq --argjson)
+    if failed := [f"{x}={k[x]!r}" for x, v in expected.items() if k[x] != v or type(k[x]) is not type(v)]:
+        raise ValueError(f"the k8s run did not pass these checks, so no results are written: {', '.join(failed)}")
+    return "\n".join([
+        f"One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes {k['kubernetes']}, commit "
+        f"`{k['commit'][:7]}`; `results/phase5/k8s_ci.json`). Times are wall-clock seconds on a GitHub runner.",
+        "",
+        "| Step | What was checked | Result |",
+        "|---|---|---|",
+        f"| Cluster | create, import the image, `terraform apply` of the chart | {k['cluster_create_s']} s + "
+        f"{k['image_import_s']} s + {k['terraform_apply_s']} s |",
+        f"| Health and login | `/api/healthz` answers; `/api/status` without a token | {_yes(k['healthz_ok'])}; HTTP "
+        f"{k['status_without_token']} |",
+        f"| Postgres pod deleted, app restarted | a queued job is still there | {k['postgres_recreate_s']} s + "
+        f"{k['app_restart_s']} s; same job id: {_yes(k['restart_same_job'])} |",
+        f"| Rolling upgrade | `/api/healthz` polled every 0.5 s while the app pod is replaced | "
+        f"{k['upgrade_s']} s; {k['upgrade_health_failures']} of {k['upgrade_health_checks']} health checks failed; "
+        f"pod replaced: {_yes(k['upgrade_replaced_pod'])} |",
+        f"| Rollback | `helm rollback` to revision 1, `/api/healthz` polled the same way | "
+        f"{k['rollback_s']} s; {k['rollback_health_failures']} of {k['rollback_health_checks']} health checks failed; "
+        f"previous revision running: {_yes(k['rollback_ok'])}; same job id: {_yes(k['rollback_same_job'])} |",
+        f"| Metrics | Prometheus scrapes `/api/metrics` with the token | install {k['prometheus_install_s']} s, "
+        f"first scrape after {k['prometheus_first_scrape_s']} s; up = {k['prometheus_up']}, "
+        f"{k['prometheus_jobs_series']} `triagecrew_jobs` series |",
+        f"| Cleanup | cluster deleted | {k['cluster_delete_s']} s |",
+    ])
+
+
+def _yes(v: bool) -> str:
+    return "yes" if v else "no"
+
+
 def main() -> None:
     readme = Path("README.md")
     text = readme.read_text(encoding="utf-8")
@@ -231,6 +280,9 @@ def main() -> None:
     if list(R4.glob("*/candidate_metrics.json")) and START4 in text:
         block4 = f"{START4}\n{render_phase4(R4)}\n{END4}"
         text = re.sub(f"{START4}.*?{END4}", lambda _: block4, text, flags=re.S)
+    if (R5 / "k8s_ci.json").exists() and START5 in text:
+        block5 = f"{START5}\n{render_phase5(R5)}\n{END5}"
+        text = re.sub(f"{START5}.*?{END5}", lambda _: block5, text, flags=re.S)
     readme.write_text(text, encoding="utf-8")
 
 

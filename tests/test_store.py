@@ -1,8 +1,10 @@
 """Queue and spot-check storage. Runs on SQLite; also on Postgres when TEST_DATABASE_URL is set."""
 
+import time
+
 import pytest
 
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.store import ACTIVITY, CaseStore
 
 
 @pytest.fixture
@@ -188,3 +190,93 @@ def test_prune_drops_only_old_scored_and_shadow_rows(url):
     s.add_scored("3:4", "BenignPositive", 0.1, [2.0], "v1")
     assert s.prune(older_than_s=86400) == 2
     assert [r["case_id"] for r in s.scored(since=0)] == ["3:4"] and s.shadow_rows("v2") == []
+
+
+def test_activity_counts_every_statement_and_only_the_writes_that_changed_something(url):
+    a, b = CaseStore(url), CaseStore(url)
+
+    def counted(fn, *args):
+        uses, writes = ACTIVITY.uses, ACTIVITY.writes
+        fn(*args)
+        return ACTIVITY.uses - uses, ACTIVITY.writes - writes
+    assert counted(a.enqueue, ("1", "2"), "api") == (2, 1)  # the insert and the read of its job id
+    assert counted(b.enqueue, ("1", "2"), "replay") == (2, 0)  # already queued: nothing changed, no work for a worker
+    assert counted(b.jobs) == (1, 0)
+    assert counted(a.claim_job, "w") == (1, 0)  # a worker's own claim must not wake it
+    assert counted(a.claim_job, "w") == (1, 0)
+    assert counted(b.set_production, "v9", "root") == (1, 0)  # no such version
+
+
+def test_next_due_is_when_the_next_unfinished_job_can_be_claimed(url):
+    s = CaseStore(url)
+    assert s.next_due() is None
+    s.enqueue(("1", "1"), source="api")
+    assert s.next_due() == 0  # ready now
+    running = s.claim_job("w")
+    assert s.next_due() == pytest.approx(running["updated_at"] + 1800, abs=1)  # a dead worker's job: after its lease
+    assert s.next_due(lease_s=60) == pytest.approx(running["updated_at"] + 60, abs=1)
+    s.enqueue(("1", "2"), source="api")
+    deferred = s.claim_job("w")
+    s.defer_job(deferred["job_id"], "llm_unavailable", delay_s=600)
+    [row] = s.jobs("deferred")
+    assert s.next_due() == pytest.approx(row["not_before"], abs=1)  # the earliest of the two
+    uses = ACTIVITY.uses
+    s.next_due()
+    assert ACTIVITY.uses == uses + 1  # one statement
+    for job in (running, deferred):
+        s.finish_job(job["job_id"], "done")
+    assert s.next_due() is None
+
+
+def test_a_worker_puts_back_only_its_own_running_jobs(url):
+    s = CaseStore(url)
+    for i in range(3):
+        s.enqueue(("1", str(i)), source="t")
+    mine, theirs, done = s.claim_job("w1"), s.claim_job("w2"), s.claim_job("w1")
+    s.finish_job(done["job_id"], "done")
+    assert s.requeue_own("w1") == 1
+    assert {j["job_id"]: j["status"] for j in s.jobs()} == {
+        mine["job_id"]: "queued", theirs["job_id"]: "running", done["job_id"]: "done"}
+    assert s.claim_job("w2")["job_id"] == mine["job_id"]
+
+
+def test_a_claim_that_could_not_commit_leaves_the_connection_usable(tmp_path):
+    import sqlite3
+
+    s = CaseStore(tmp_path / "c.db")
+    s.enqueue(("1", "2"), source="t")
+    s.db.execute("PRAGMA busy_timeout = 50")
+    reader = sqlite3.connect(tmp_path / "c.db", isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT * FROM jobs").fetchall()  # a read transaction: the claim can write but not commit
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        s.claim_job("w")
+    reader.execute("COMMIT")
+    assert s.claim_job("w")["attempts"] == 1
+    assert reader.execute("SELECT status FROM jobs").fetchone()[0] == "running"  # committed, not left open
+
+
+def test_next_due_is_also_when_a_decision_left_unfinished_can_be_released(url):
+    s = CaseStore(url)
+    s.create("1:1", "1", "1")
+    assert s.next_due() is None
+    s.update("1:1", status="deciding")
+    assert s.next_due() == pytest.approx(s.get("1:1")["updated_at"] + 300, abs=0.01)
+    assert s.release_decisions() == 0
+    s._x("UPDATE cases SET updated_at = updated_at - 301")
+    assert s.next_due() <= time.time() and s.release_decisions() == 1 and s.next_due() is None
+    s.enqueue(("1", "1"), source="api")
+    s.update("1:1", status="deciding")
+    assert s.next_due() == 0  # the earliest of the two
+
+
+def test_an_action_is_recorded_once_and_never_after_a_rejection(url):
+    s = CaseStore(url)
+    s.add_approval("1:2", "eve", "reject")  # another case's rejection does not count
+    s.add_approval("1:1", "alice", "approve")
+    assert s.add_action("1:1", "contain_account", "AccountUpn", None, "alice") is True
+    assert s.add_action("1:1", "isolate_device", "DeviceId", "9", "bob") is False
+    s.add_approval("1:1", "bob", "reject")
+    assert [(a["action"], a["target_value"], a["approved_by"]) for a in s.actions("1:1")] == [
+        ("contain_account", None, "alice")]
+    assert s.add_action("1:2", "contain_account", "AccountUpn", "A", "alice") is False and s.actions("1:2") == []

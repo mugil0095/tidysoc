@@ -27,7 +27,12 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
      `.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"` (keep a copy for login tokens);
      `GEMINI_API_KEY` = your Gemini key; `HF_TOKEN` = the **read** token.
    - Variables: `HF_DATA_REPO` = `<hf-name>/triagecrew-evidence`; optional `REPLAY_LIMIT` = `200` (feeds 200 test
-     incidents, one every 20 s; crew cases use the Gemini free quota).
+     incidents, one every 20 s; crew cases use the Gemini free quota); optional `WORKER_IDLE_MAX_S` (default `1800`),
+     the longest an idle worker waits before it looks in the database for a job again. Neon's free plan gives 100
+     CU-hours a month (400 hours at 0.25 CU), sleeps after 5 idle minutes and stops until the next period when they are
+     used up, so an idle worker backs off (2, 8, 32, 128, 512 s, then this). An upload, a submitted incident or a
+     promotion in the app wakes it within a second; a job from another process can wait this long. `2` polls all the
+     time, for a database that need not sleep (`compose.yaml` sets it).
 3. GitHub repo, Settings, Secrets and variables, Actions: secret `HF_TOKEN` = the **write** token
    (`gh secret set HF_TOKEN -R <owner>/triagecrew` prompts for it); variable `HF_SPACE` = `<hf-name>/triagecrew`.
 4. GitHub, Actions, deploy, Run workflow (main). The first build takes 10-20 minutes.

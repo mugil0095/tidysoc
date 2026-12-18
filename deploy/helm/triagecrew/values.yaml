@@ -1,0 +1,42 @@
+image:
+  repository: triagecrew
+  tag: local
+  pullPolicy: IfNotPresent
+
+# Existing Secret holding TRIAGECREW_JWT_KEY (32+ chars), POSTGRES_PASSWORD (when postgres.enabled),
+# DATABASE_URL (when postgres.enabled=false), and optionally METRICS_TOKEN and GEMINI_API_KEY.
+# Secrets never come from values.
+# METRICS_TOKEN: a scraper of /api/metrics must send it as a bearer token (so no prometheus.io/* pod annotations).
+existingSecret: triagecrew-secrets
+
+# Plain (non-secret) settings, e.g. PUBLIC_DEMO, REPLAY_LIMIT, REPLAY_SPEED, HF_DATA_REPO,
+# TRIAGECREW_ROLES, TRIAGECREW_DEFAULT_ROLE, WORKER_IDLE_MAX_S (deploy/README.md).
+env: {}
+
+# Merged into the pod template; change a value (e.g. revision) to force a rolling upgrade.
+podAnnotations: {}
+
+service:
+  type: ClusterIP
+  port: 7860
+  nodePort: null   # used only when type is NodePort
+
+# App pod/container security (image user app = uid 1000). Override to adjust.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+resources: {}
+
+postgres:
+  enabled: true
+  image: postgres:17
+  storage: 1Gi
+  storageClassName: ""   # empty = cluster default (k3s: local-path)

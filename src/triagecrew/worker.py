@@ -1,6 +1,7 @@
 """Worker: takes queued incidents, scores and routes them, auto-closes the clear ones, sends the rest to the crew.
 
-  python -m triagecrew.worker        # one worker; run more processes for more crew parallelism
+  python -m triagecrew.worker        # one worker; run more processes for more crew parallelism, each with
+                                     # WORKER_IDLE_MAX_S=2: a worker is not woken by jobs another process queues
 """
 
 import json
@@ -13,11 +14,14 @@ import traceback
 import uuid
 from pathlib import Path
 
-from triagecrew.crew.graph import no_proposal_yet, run_case
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.graph import kept_status, run_case
+from triagecrew.crew.store import ACTIVITY, DB_ERRORS, CaseStore
 
 SPOT_CHECK_RATE = 0.02
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
+IDLE_MAX_S = 1800  # longest wait between looks for a job: Neon's free database sleeps after 5 idle minutes
+DECIDING_S = 30  # a person is deciding on the case: look again then
+RETRY_S, RETRY_MAX_S = 5, 600  # waits after a database error: the longest still lets a free database sleep
 
 
 def load_model(bundle: Path):
@@ -29,6 +33,10 @@ def load_model(bundle: Path):
     if (bundle / "golden.json").exists():
         check_golden(info, json.loads((bundle / "golden.json").read_text()))
     return info
+
+
+class ModelLoadError(RuntimeError):
+    """The production model cannot load and there is no loaded one to keep (the worker's start)."""
 
 
 class ProductionModel:
@@ -53,10 +61,11 @@ class ProductionModel:
         try:
             info = self.load(Path(prod["path"]))
         except Exception as e:
+            error = f"could not load {prod['version']}: {type(e).__name__}: {e}"[:300]
+            self.failed, self.error = prod["version"], error  # before the audit: if that fails, no second load
             self.cases.audit(f"model:{prod['version']}", "model_load_failed", error=f"{type(e).__name__}: {e}"[:300])
             if self.info is None:
-                raise
-            self.failed, self.error = prod["version"], f"could not load {prod['version']}: {type(e).__name__}: {e}"[:300]
+                raise ModelLoadError(error) from e
             return
         self.info, self.version, self.failed, self.error = info, prod["version"], None, None
         self.cases.audit(f"model:{self.version}", "model_loaded")
@@ -85,14 +94,17 @@ class ShadowModel:
             return
         try:
             self.info = self.load(Path(cand["path"]))
-            self.cases.audit(f"model:{version}", "shadow_loaded")
         except Exception as e:
             self.error = f"could not load candidate {version}: {type(e).__name__}: {e}"[:300]
             self.cases.audit(f"model:{version}", "model_load_failed", error=self.error)
+        else:
+            self.cases.audit(f"model:{version}", "shadow_loaded")
 
 
 def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, spot_rate: float = SPOT_CHECK_RATE,
             defer_s: float = 600, shadow: ShadowModel | None = None) -> str:
+    """Scores and routes one incident. A database error is raised and the job may run again from the start: inserts
+    ignore what is there, and a case that got a final status, or a proposal someone can act on, keeps it."""
     case_id = job["case_key"]
     key = tuple(case_id.split(":"))
     try:
@@ -103,16 +115,22 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             try:  # stored for comparison only: nothing the candidate says changes what happens to the incident
                 cases.add_shadow(case_id, shadow.version, info, shadow.info(key))
                 shadow.error = None  # an earlier incident's failure is over
+            except DB_ERRORS:
+                raise
             except Exception as e:
                 shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
         if info["route"] == "fast_path":
             existing = cases.get(case_id)
-            # a case left by an LLM outage or by a worker that died mid-investigation has no proposal yet,
-            # so the model's routing can still close it
-            if not existing or no_proposal_yet(existing):
+            # a case left by an LLM outage or by a worker that died mid-investigation has no proposal a person
+            # could have decided on, so the model's routing can still close it
+            kept = kept_status(crew, cases, existing)
+            if kept == "deciding":
+                cases.defer_job(job["job_id"], "deciding", DECIDING_S)
+                return "deferred"
+            if not kept:
                 if not existing:
                     cases.create(case_id, *key)
-                cases.update(case_id, status="auto_closed", reason=f"model:{info['pred']}",
+                cases.update(case_id, status="auto_closed", reason=f"model:{info['pred']}", proposal_json=None,
                              verdict_json=json.dumps({"grade": info["pred"], "source": "phase1_model"} | info,
                                                      default=str))
                 cases.audit(case_id, "auto_closed", **info)
@@ -122,11 +140,16 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             return "auto_closed"
         cases.audit(case_id, "routed_to_crew", **info)
         status = run_case(crew, cases, key)
+        if status == "deciding":
+            cases.defer_job(job["job_id"], "deciding", DECIDING_S)
+            return "deferred"
         if status == "escalated" and cases.get(case_id)["reason"] == "llm_unavailable":
             cases.defer_job(job["job_id"], "llm_unavailable", defer_s)  # quota/outage: try again later
             return "deferred"
         cases.finish_job(job["job_id"], "done", status)
         return status
+    except DB_ERRORS:  # not this incident's fault
+        raise
     except Exception as e:  # one bad incident must not stop the queue
         if not cases.get(case_id):
             cases.create(case_id, *key)
@@ -137,34 +160,95 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         return "failed"
 
 
+def idle(stop: threading.Event, seconds: float, writes: int) -> None:
+    """Waits without touching the database, until `stop` or a write by this process since it had made `writes`."""
+    end = time.monotonic() + seconds
+    while ACTIVITY.writes == writes and (left := end - time.monotonic()) > 0 and not stop.wait(min(1, left)):
+        pass
+
+
 def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, poll_s: float = 2.0,
         seed: int | None = None, status: dict | None = None, shadow: ShadowModel | None = None):
-    """`status`: a dict to keep the model versions (and any load error) in, shown by /api/status."""
+    """`status`: a dict to keep the model versions (and any load error) in, shown by /api/status.
+    With no job ready the waits grow from `poll_s` to WORKER_IDLE_MAX_S (environment), never past the next due job;
+    a write by this process ends them, one by another process does not (docs/runbooks/backlog.md).
+    A database error is retried until the database answers; any other error ends the worker."""
     worker, rng, checked = f"w-{uuid.uuid4().hex[:8]}", random.Random(seed), time.monotonic()
-    if requeued := cases.requeue_stuck():
-        print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
-    if pruned := cases.prune():
-        print(f"dropped {pruned} scored/shadow row(s) older than 60 days", flush=True)
+    idle_max = float(os.environ.get("WORKER_IDLE_MAX_S") or IDLE_MAX_S)
+    polls_often = idle_max <= REGISTRY_CHECK_S
+    delay, seen, retry_s = poll_s, None, 0
 
-    def report() -> None:
+    def report(**stage) -> None:
         if status is not None:
             status.update(model=model.version, model_error=model.error,
                           shadow=shadow.version if shadow and shadow.info else None,
-                          shadow_error=shadow.error if shadow else None)
-    report()
-    while not stop.is_set():
-        if time.monotonic() - checked > REGISTRY_CHECK_S:
+                          shadow_error=shadow.error if shadow else None, **stage)
+
+    def persist(step):
+        """What step() returns, tried again after a growing wait while the database fails; None if stopped."""
+        nonlocal retry_s
+        while True:
+            try:
+                if retry_s:
+                    cases.requeue_own(worker)
+                result = step()
+            except DB_ERRORS as e:
+                retry_s = min(retry_s * 4, RETRY_MAX_S) or RETRY_S
+                print(f"{time.strftime('%H:%M:%S')} database error, next try in {retry_s} s: {type(e).__name__}: {e}",
+                      flush=True)
+                # the text can name the host and user, and the demo's visitors see the status
+                report(stage="database error", error=f"{type(e).__name__} (details in the log)")
+                idle(stop, retry_s, ACTIVITY.writes)
+                if stop.is_set():
+                    return None
+                continue
+            if retry_s:
+                retry_s = 0
+                report(stage="running", error=None)
+            return result
+
+    def repair() -> None:
+        if requeued := cases.requeue_stuck():
+            print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
+        if pruned := cases.prune():
+            print(f"dropped {pruned} scored/shadow row(s) older than 60 days", flush=True)
+
+    def look() -> tuple[float, int] | None:
+        """Processes a ready job, or returns how long to wait for one and the writes counted before looking."""
+        nonlocal checked, delay, seen
+        writes = ACTIVITY.writes  # before looking for a job: one queued from here on ends the wait
+        due = cases.next_due()
+        ready = due is not None and due <= time.time()
+        changed = writes != seen  # since the last look that read the registry: there may be a promotion
+        if ready or polls_often:
+            read_registry = time.monotonic() - checked > REGISTRY_CHECK_S
+        else:  # going idle: now, as the next look can be half an hour away
+            read_registry = changed
+        if read_registry:  # before the claim: an error here must not leave a job claimed
             model.refresh()
             if shadow is not None:
                 shadow.refresh()
             checked = time.monotonic()
             report()
-        job = cases.claim_job(worker)
-        if job is None:
-            stop.wait(poll_s)
-            continue
-        print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng, shadow=shadow),
-              flush=True)
+        if read_registry or polls_often:
+            seen = writes
+        if ready:
+            cases.release_decisions()  # before the job: it may be that case's, and would be put off again
+        if ready and (job := cases.claim_job(worker)):
+            print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng, shadow=shadow),
+                  flush=True)
+            return None
+        if changed:
+            delay = poll_s
+        wait = min(delay, idle_max) if due is None else min(delay, idle_max, due - time.time())
+        delay = min(delay * 4, idle_max)
+        return max(1, wait), writes  # at least 1 s: a due job that is not ours is being taken by another worker
+
+    persist(repair)
+    report()
+    while not stop.is_set():
+        if pause := persist(look):
+            idle(stop, *pause)
 
 
 def build_worker() -> tuple:

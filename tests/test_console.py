@@ -9,7 +9,7 @@ DETAIL = CASE | {"verdict": {"grade": "TruePositive", "confidence": 0.9, "summar
                  "proposal": {"action": "contain_account", "target_col": "AccountUpn", "target_value": "A", "reason": "r"},
                  "audit": [{"event": "routed_to_crew", "ts": 0, "case_id": "1:2",
                             "detail_json": '{"pred": "TruePositive", "p_TP": 0.9, "route": "crew"}'}],
-                 "approvals": [], "actions": []}
+                 "approvals": [], "actions": [], "proposal_id": "abc"}
 
 
 @pytest.fixture
@@ -37,19 +37,73 @@ def test_lists_cases_with_the_token(api):
 
 
 def test_case_detail_shows_model_verdict_and_proposal(api):
-    md = console.case_detail("tok", "1:2")
+    md, seen = console.case_detail("tok", "1:2")
+    assert seen == {"case_id": "1:2", "proposal_id": "abc"}
     assert "contain_account" in md and "bad sign-in" in md and "p(TP) 0.900" in md
 
 
 def test_decisions_post_and_report_refusals(api):
-    assert console.decide("tok", "1:2", True) == "Case 1:2 is now **actioned**."
-    assert api[-1][0] == "POST" and api[-1][3] == {"approve": True}
-    assert "Not allowed" in console.decide("viewer-tok", "1:2", False)
+    _, seen = console.case_detail("tok", "1:2")
+    assert console.decide("tok", " 1:2 ", True, seen) == "Case 1:2 is now **actioned**."
+    assert api[-1][0] == "POST" and api[-1][3] == {"approve": True, "proposal_id": "abc"}
+    assert "Not allowed" in console.decide("viewer-tok", "1:2", False, seen)
+
+
+def test_no_decision_on_a_case_that_is_not_the_one_on_screen(api):
+    _, seen = console.case_detail("tok", "1:2")
+    calls = len(api)
+    for case, on_screen in (("1:3", seen), ("1:2", {}), ("1:2", None), ("", seen)):
+        assert "Open the case first" in console.decide("tok", case, True, on_screen)
+    assert len(api) == calls
+
+
+def test_no_answer_to_a_decision_says_that_deciding_again_is_safe(api, monkeypatch):
+    def slow(*a, **kw):
+        raise httpx.ReadTimeout("timed out at db.internal")
+    monkeypatch.setattr(httpx, "request", slow)
+    msg = console.decide("tok", "1:2", True, {"case_id": "1:2", "proposal_id": "abc"})
+    assert "safe" in msg and "db.internal" not in msg
+
+
+def test_only_approvals_count_as_so_far(api, monkeypatch):
+    monkeypatch.setitem(DETAIL, "approvals", [{"approver": "a", "decision": "approve"}, {"approver": "b", "decision": "reject"}])
+    assert "1 so far" in console.case_detail("tok", "1:2")[0]
+
+
+def test_a_case_being_decided_can_be_listed():
+    assert "deciding" in console.STATUSES
+
+
+def test_the_console_refuses_a_page_whose_proposal_was_replaced(env, monkeypatch):
+    """The console's own functions against the real API and crew."""
+    from fastapi.testclient import TestClient
+
+    from tests.test_api import FIRST, JWT, tok
+    from tests.test_crew_graph import by_schema, lost_state, work
+    from triagecrew.api.app import create_app
+
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    monkeypatch.setenv("TRIAGECREW_API", "http://testserver")
+    graph, cases, llm = env([])
+    by_schema(llm)
+    lost_state(graph, cases, "queued", FIRST)
+    client = TestClient(create_app(cases, graph))
+    monkeypatch.setattr(httpx, "request", lambda method, url, timeout, **kw: client.request(method, url, **kw))
+    bob = tok("bob", "approver")["Authorization"].removeprefix("Bearer ")
+    md, seen = console.case_detail(bob, "1:2")
+    assert "isolate_device" in md
+    work(graph, cases)
+    assert "proposal has changed" in console.decide(bob, "1:2", True, seen) and cases.actions("1:2") == []
+    md, seen = console.case_detail(bob, "1:2")
+    assert "contain_account" in md
+    assert "**actioned**" in console.decide(bob, "1:2", True, seen)
+    assert cases.actions("1:2")[0]["action"] == "contain_account"
 
 
 def test_no_call_without_token_or_with_a_malformed_case_id(api):
-    assert "token" in console.case_detail("  ", "1:2")
-    assert "org:incident" in console.decide("tok", "1:2/../x", True)
+    md, seen = console.case_detail("  ", "1:2")
+    assert "token" in md and seen == {}  # nothing on screen to decide on
+    assert "org:incident" in console.case_detail("tok", "1:2/../x")[0]
     assert api == []
 
 
@@ -119,7 +173,7 @@ def test_grade_correction_posts_the_grade(api):
 
 def test_case_detail_shows_the_latest_label(api, monkeypatch):
     monkeypatch.setitem(DETAIL, "labels", [{"grade": "FalsePositive", "analyst": "carol", "source": "spot_check"}])
-    assert "**Label:** FalsePositive by carol (spot_check)" in console.case_detail("tok", "1:2")
+    assert "**Label:** FalsePositive by carol (spot_check)" in console.case_detail("tok", "1:2")[0]
 
 
 def test_model_health_renders_levels_and_the_daily_mix(monkeypatch):

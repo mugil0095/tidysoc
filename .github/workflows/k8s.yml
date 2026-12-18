@@ -1,0 +1,120 @@
+# The Helm chart and Terraform on a throwaway k3s cluster (k3d), every push: chart and Terraform checks, then
+# deploy/k8s_smoke.sh (install, Postgres pod delete, zero-failure rolling upgrade, helm rollback, Prometheus scrape).
+# Separate from ci on purpose: deploy.yml waits only for ci, so this never gates or slows the Space deploy.
+name: k8s
+on:
+  push:
+
+concurrency:   # a newer push to the same ref replaces a run still going
+  group: k8s-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failing `helm template` fails its pipe into kubeconform
+
+env:
+  # Pinned tools, each checked against the SHA-256 in its release's own checksums file.
+  TERRAFORM_VERSION: 1.17.3
+  TERRAFORM_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510    # terraform_*_linux_amd64.zip
+  HELM_VERSION: v3.22.2
+  HELM_SHA256: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd         # helm-*-linux-amd64.tar.gz
+  K3D_VERSION: v5.9.0
+  K3D_SHA256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0          # k3d-linux-amd64
+  KUBECONFORM_VERSION: v0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  # kubeconform-linux-amd64.tar.gz
+  K3S_IMAGE: rancher/k3s:v1.36.8-k3s1
+  KUBERNETES_SCHEMA: 1.36.8   # kubeconform schemas for the Kubernetes in K3S_IMAGE
+  PROMETHEUS_CHART: 31.2.0    # prometheus-community/prometheus (Prometheus v3.17.0)
+
+jobs:
+  k8s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Terraform, Helm, k3d and kubeconform (pinned, SHA-256 checked)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo terraform.zip \
+            "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          echo "$TERRAFORM_SHA256  terraform.zip" | sha256sum -c
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  helm.tar.gz" | sha256sum -c
+          curl -fsSLo k3d "https://github.com/k3d-io/k3d/releases/download/$K3D_VERSION/k3d-linux-amd64"
+          echo "$K3D_SHA256  k3d" | sha256sum -c
+          curl -fsSLo kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz"
+          echo "$KUBECONFORM_SHA256  kubeconform.tar.gz" | sha256sum -c
+          unzip -oq terraform.zip terraform
+          tar xzf helm.tar.gz linux-amd64/helm
+          tar xzf kubeconform.tar.gz
+          sudo install -m 0755 terraform linux-amd64/helm k3d kubeconform /usr/local/bin/
+          # the runner has its own helm: make sure the pinned ones are the ones on PATH
+          test "$(terraform version -json | jq -r .terraform_version)" = "$TERRAFORM_VERSION"
+          test "$(helm version --template '{{.Version}}')" = "$HELM_VERSION"
+          k3d version && kubeconform -v && kubectl version --client
+      - name: Chart checks (lint, render, Kubernetes schemas; with and without Postgres)
+        run: |
+          for pe in true false; do
+            helm lint deploy/helm/triagecrew --set postgres.enabled=$pe
+            helm template t deploy/helm/triagecrew --set postgres.enabled=$pe --set service.type=NodePort \
+              --set service.nodePort=30080 | kubeconform -strict -summary -kubernetes-version "$KUBERNETES_SCHEMA"
+          done
+      - name: Terraform checks (fmt, init, validate)
+        run: |
+          terraform fmt -check -recursive deploy/terraform
+          terraform -chdir=deploy/terraform/cluster init -input=false
+          terraform -chdir=deploy/terraform/cluster validate
+          terraform -chdir=deploy/terraform/grafana init -input=false
+          terraform -chdir=deploy/terraform/grafana validate
+      - name: Alert rules (promtool check and unit tests)
+        run: |
+          PROMTOOL="docker run --rm -v $PWD:/w -w /w --entrypoint promtool prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c"
+          $PROMTOOL check rules deploy/monitoring/alerts.yml
+          $PROMTOOL test rules deploy/monitoring/alerts_test.yml
+      - name: Free disk space (the image gets a second copy inside the cluster)
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - name: Build the image
+        # no provenance: it makes the tag an index with an attestation, which `k3d image import` cannot load (k3d #1538)
+        run: docker build --provenance=false -t triagecrew:ci .
+      - name: Cluster smoke (install, Postgres pod delete, upgrade, rollback, Prometheus scrape)
+        run: bash deploy/k8s_smoke.sh
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k8s_ci
+          path: results/phase5/k8s_ci.json
+          if-no-files-found: warn
+      - name: Upload the Terraform lock files (commit them after the first green run)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-locks
+          path: |
+            deploy/terraform/cluster/.terraform.lock.hcl
+            deploy/terraform/grafana/.terraform.lock.hcl
+          include-hidden-files: true   # dotfiles are skipped otherwise
+          if-no-files-found: warn
+      - name: Cluster state and logs on failure
+        if: failure()
+        run: |
+          set +e
+          kubectl get all -A
+          kubectl describe pods -n triagecrew
+          kubectl get events -n triagecrew --sort-by=.lastTimestamp
+          kubectl logs -n triagecrew -l app.kubernetes.io/component=app --prefix --tail=200
+          kubectl logs -n triagecrew -l app.kubernetes.io/component=app --prefix --previous --tail=100
+          kubectl logs -n triagecrew -l app.kubernetes.io/component=postgres --prefix --tail=100
+          kubectl logs -n monitoring -l app.kubernetes.io/component=server --all-containers --prefix --tail=100
+          # scrape health per target, e.g. a 401 (Prometheus never shows the credentials here)
+          kubectl get --raw /api/v1/namespaces/monitoring/services/prometheus-server:80/proxy/api/v1/targets \
+            | jq '.data.activeTargets[] | {scrapePool,health,lastError}'
+          exit 0

@@ -1,0 +1,69 @@
+# Standard Prometheus rule file, one group. Task 6 loads the same group into Grafana Cloud.
+# Reasons for the numbers: the replay feeds 0.05 incidents/s (one every 20 s); a crew case takes ~40 s (p95 ~90 s),
+# so one worker clears ~1.5 cases/min and a short queue is normal. LLM outages defer jobs and the worker retries them.
+groups:
+  - name: triagecrew
+    rules:
+      # Scrape fails, the app is down, or there is no `up` series at all (scrape job gone or disabled): absent() then
+      # returns 1. 5 m = five missed 60 s scrapes, so one slow restart does not page.
+      - alert: TriagecrewDown
+        expr: absent(up{job="triagecrew"}) or up{job="triagecrew"} == 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "triagecrew cannot be scraped: the app is down or unreachable."
+          runbook: docs/runbooks/rollback.md
+
+      # Worker thread stopped. 10 m > a restart plus the model load, shorter than the time to build a real backlog.
+      - alert: WorkerDown
+        expr: triagecrew_worker_running == 0
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "The triage worker is not running, so queued cases are not being processed."
+          runbook: docs/runbooks/backlog.md
+
+      # >50 queued: the worker clears ~1.5 cases/min (40 s each), so 50 is over 30 min of work, far above the replay's
+      # bursts. 30 m sustained means the queue is not draining, not just a burst.
+      - alert: QueueBacklog
+        expr: triagecrew_jobs{status="queued"} > 50
+        for: 30m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "More than 50 jobs have been queued for 30 minutes; the worker is not keeping up."
+          runbook: docs/runbooks/backlog.md
+
+      # The production model failed to load; cases cannot be scored. 5 m rides out a reload after a promotion.
+      - alert: ModelLoadFailed
+        expr: triagecrew_model_load_error == 1
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "The production model failed to load."
+          runbook: docs/runbooks/model-promotion.md
+
+      # Any deferred job means the LLM refused or ran out of quota. A job retries within minutes, so only 30 m of
+      # continuously deferred jobs counts as an outage (quota exhausted, key invalid).
+      - alert: LlmQuotaOut
+        expr: triagecrew_jobs{status="deferred"} > 0
+        for: 30m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Jobs have been deferred for 30 minutes: the LLM quota is out or the LLM is down."
+          runbook: docs/runbooks/llm-quota.md
+
+      # Level 2 = drift. The app computes drift over the last 24 h at most once an hour, and only while the database is
+      # in use, so one value lasts an hour or more; 2 h = a single value does not alert while the app is in use.
+      - alert: Drift
+        expr: triagecrew_drift_level == 2
+        for: 2h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Incident data has drifted from the production model's training data; consider retraining."
+          runbook: docs/runbooks/model-promotion.md

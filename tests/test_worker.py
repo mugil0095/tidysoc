@@ -1,11 +1,22 @@
 import json
 import random
+import sqlite3
+import threading
+import time
+from types import SimpleNamespace
 
+import httpx
+import openai
+import psycopg
+import psycopg_pool
 import pytest
 
+from tests.fakes import decide
 from tests.test_crew_graph import CONTAIN, FINISH, TP
+from triagecrew.crew.graph import NotCounted, run_case
+from triagecrew.crew.store import ACTIVITY, CaseStore
 from triagecrew.llm.client import LLMUnavailable
-from triagecrew.worker import process
+from triagecrew.worker import ProductionModel, ShadowModel, process, run
 
 
 def info_for(fast_keys):
@@ -97,7 +108,7 @@ def test_worker_switches_to_a_promoted_model_and_a_restart_lands_on_it(env):
 
 
 def test_a_model_that_fails_to_load_is_not_used_or_retried(env):
-    from triagecrew.worker import ProductionModel
+    from triagecrew.worker import ModelLoadError, ProductionModel
 
     graph, cases, _ = env([])
     cases.register_model("v1", "models/v1", {}, stage="production")
@@ -116,7 +127,7 @@ def test_a_model_that_fails_to_load_is_not_used_or_retried(env):
     assert model.version == "v1" and "v2" in model.error and "scores differ" in model.error
     assert tries == ["v1", "v2"]  # not reloaded every check
     assert cases.audit_log("model:v2")[-1]["event"] == "model_load_failed"
-    with pytest.raises(RuntimeError, match="scores differ"):  # at start-up there is no model to keep
+    with pytest.raises(ModelLoadError, match="could not load v2: RuntimeError: model scores differ"):  # nothing to keep
         ProductionModel(cases, load)
 
 
@@ -246,3 +257,384 @@ def test_worker_start_drops_old_scored_rows(env):
     stop.set()
     run(cases, None, graph, stop)
     assert cases.scored(since=0) == []
+
+
+class Clock(threading.Event):
+    """A `stop` for the real run() whose wait() moves the clock of the worker and the store instead of sleeping, so
+    days pass in a moment. `events`: {second: function}, called when the clock gets there. `looks`: the seconds at
+    which the worker used the database since its last wait."""
+
+    def __init__(self, monkeypatch, until, events=None):
+        super().__init__()
+        self.s, self.until, self.events, self.looks, self.longest = 0.0, until, sorted((events or {}).items()), [], 0
+        self.uses = ACTIVITY.uses
+        fake = SimpleNamespace(time=lambda: 1.8e9 + self.s, monotonic=lambda: 1000 + self.s, strftime=time.strftime)
+        monkeypatch.setattr("triagecrew.worker.time", fake)
+        monkeypatch.setattr("triagecrew.crew.store.time", fake)
+
+    def wait(self, timeout=None):
+        if ACTIVITY.uses != self.uses:
+            self.looks.append(round(self.s))
+        self.s, self.longest = self.s + timeout, max(self.longest, timeout)
+        while self.events and self.events[0][0] <= self.s:
+            self.events.pop(0)[1]()
+        self.uses = ACTIVITY.uses
+        if self.s >= self.until:
+            self.set()
+        return self.is_set()
+
+
+@pytest.fixture
+def idle(env, db, monkeypatch):
+    """idle(until, events, script) runs the real run() from second 0 with production v1 and candidate v2, every
+    incident on the fast path unless a crew `script` is given. `other` is a second store of the same process."""
+    monkeypatch.delenv("WORKER_IDLE_MAX_S", raising=False)
+    graph, cases, llm = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    cases.register_model("v2", "models/v2", {})
+    other = CaseStore(db[0])
+
+    def go(until, events=None, script=None, during=None):
+        clock = Clock(monkeypatch, until, events)
+        llm.script = list(script or [])
+        seen = SimpleNamespace(clock=clock, scored=[], loaded=[], status={"stage": "running", "error": None})
+        go.seen = seen
+
+        def load(path):
+            seen.loaded.append((path.name, clock.s))
+
+            def info(key, features=False):
+                if features and during:
+                    during(clock)
+                if features:
+                    seen.scored.append((":".join(key), path.name, clock.s))
+                return info_for(set() if script else {":".join(key)})(key, features)
+            return info
+        model, shadow = ProductionModel(cases, load), ShadowModel(cases, load)
+        uses = ACTIVITY.uses
+        run(cases, model, graph, clock, seed=1, shadow=shadow, status=seen.status)
+        seen.uses = ACTIVITY.uses - uses
+        return seen
+    return SimpleNamespace(go=go, cases=cases, other=other, graph=graph, llm=llm, db=db[0])
+
+
+def elsewhere(fn, *args):
+    """A write by another process: the same database, but none of this process's counters."""
+    def event():
+        before = ACTIVITY.uses, ACTIVITY.writes
+        fn(*args)
+        ACTIVITY.uses, ACTIVITY.writes = before
+    return event
+
+
+def test_an_idle_worker_backs_off_to_half_an_hour(idle):
+    seen = idle.go(86_400)
+    assert seen.clock.looks[:8] == [0, 2, 10, 42, 170, 682, 2482, 4282]  # waits 2, 8, 32, 128, 512, then 1800
+    assert {b - a for a, b in zip(seen.clock.looks[5:], seen.clock.looks[6:])} == {1800}
+    assert seen.uses < 60  # statements in a day, the start-up repair included (was 43,200 looks)
+
+
+def test_a_write_by_this_process_ends_the_wait_and_the_delay_starts_again(idle):
+    seen = idle.go(5200, {5000: lambda: idle.other.enqueue(("1", "2"), "api")})
+    [(case, _, at)] = seen.scored
+    assert case == "1:2" and 5000 <= at <= 5001
+    assert idle.cases.jobs()[0]["status"] == "done"
+    after = [t - at for t in seen.clock.looks if t >= at]
+    assert after == [0, 2, 10, 42, 170]
+
+
+def test_a_job_queued_while_the_worker_looks_is_not_missed(idle, monkeypatch):
+    real, late = idle.cases.next_due, []
+
+    def next_due(*a):  # at the look at second 682 the job lands just after the database answered "nothing"
+        due = real(*a)
+        if not late and seen_at() == 682:
+            late.append(idle.other.enqueue(("1", "2"), "api"))
+        return due
+    monkeypatch.setattr(idle.cases, "next_due", next_due)
+
+    def seen_at():
+        import triagecrew.worker as w
+        return round(w.time.monotonic() - 1000)
+    seen = idle.go(3000)
+    assert late and [case for case, _, _ in seen.scored] == ["1:2"]
+    assert 682 <= seen.scored[0][2] <= 683
+
+
+def test_a_deferred_job_is_picked_up_when_it_is_due(idle):
+    seen = idle.go(5000, {3000: lambda: idle.other.enqueue(("1", "2"), "api")},
+                   script=[LLMUnavailable("quota"), FINISH, TP, CONTAIN])
+    first, second = [at for _, _, at in seen.scored]
+    assert 600 <= second - first <= 601  # process() defers by 600 s; the waits alone would give 682
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval"
+
+
+def test_a_dead_workers_job_is_picked_up_when_its_lease_ends(idle):
+    def claimed_elsewhere():
+        idle.other.enqueue(("1", "2"), "api")
+        assert idle.other.claim_job("w-dead")
+    seen = idle.go(9000, {3000: elsewhere(claimed_elsewhere)})
+    [(_, _, at)] = seen.scored
+    assert 4800 <= at <= 4802
+
+
+def test_a_promotion_and_a_rollback_are_loaded_within_30_s_from_deep_idle(idle):
+    seen = idle.go(9000, {4990: lambda: idle.other.enqueue(("1", "1"), "api"),  # the registry was read just before
+                          5000: lambda: idle.other.set_production("v2", "root"),
+                          8000: lambda: idle.other.set_production("v1", "root", replaced="rolled_back")})
+    at = {name: s for name, s in seen.loaded}  # the last load of each (v2 was also loaded at 0, as the candidate)
+    assert 5000 <= at["v2"] <= 5030 and 8000 <= at["v1"] <= 8030
+
+
+def test_a_promotion_while_a_job_is_scored_is_loaded_within_30_s(idle):
+    def promote(clock):
+        if clock.s >= 5000 and idle.other.production()["version"] == "v1":
+            idle.other.set_production("v2", "root")
+    seen = idle.go(9000, {4990: lambda: idle.other.enqueue(("1", "1"), "api"),
+                          5000: lambda: idle.other.enqueue(("1", "2"), "api")}, during=promote)
+    assert [c for c, _, _ in seen.scored] == ["1:1", "1:2"]
+    assert idle.cases.production()["version"] == "v2"
+    assert [s for name, s in seen.loaded if name == "v2" and 5000 <= s <= 5030]
+
+
+def test_stop_ends_a_long_wait(idle):
+    seen = idle.go(5000)  # stops in the middle of the wait from 4282 to 6082
+    assert seen.clock.s == 5000 and seen.clock.longest <= 1  # it looks at `stop` once a second
+
+
+def test_idle_max_2_polls_every_2_s_and_reads_the_registry_every_30_s(idle, monkeypatch):
+    monkeypatch.setenv("WORKER_IDLE_MAX_S", "2")
+    seen = idle.go(400, {201: elsewhere(idle.other.enqueue, ("1", "2"), "replay"),
+                         301: elsewhere(idle.other.set_production, "v2", "root")})
+    assert seen.clock.looks == list(range(0, 400, 2))
+    assert 201 <= seen.scored[0][2] <= 203
+    assert [s for name, s in seen.loaded if name == "v2" and 301 <= s <= 333]
+
+
+def test_another_process_s_job_waits_at_most_half_an_hour_and_gets_the_promoted_model(idle):
+    seen = idle.go(9000, {3000: elsewhere(idle.other.set_production, "v2", "root"),
+                          3001: elsewhere(idle.other.enqueue, ("1", "2"), "replay")})
+    [(case, model, at)] = seen.scored
+    assert (case, model) == ("1:2", "v2") and 3001 < at <= 3001 + 1800
+
+
+DOWN = sqlite3.OperationalError("disk I/O error")
+
+
+def fails(monkeypatch, obj, name, when=lambda *a: True, times=1, error=DOWN):
+    """obj.name raises `error` the first `times` times that `when(*args)` holds; returns the list of failures."""
+    real, failed = getattr(obj, name), []
+
+    def call(*a, **kw):
+        if len(failed) < times and when(*a):
+            failed.append(a)
+            raise error
+        return real(*a, **kw)
+    monkeypatch.setattr(obj, name, call)
+    return failed
+
+
+def test_a_failing_registry_read_does_not_strand_a_job(idle, monkeypatch):
+    def broken():
+        if idle.cases.jobs():
+            raise RuntimeError("not a database error")
+        return real()
+    real = idle.cases.production
+    monkeypatch.setattr(idle.cases, "production", broken)
+    with pytest.raises(RuntimeError, match="not a database error"):
+        idle.go(9000, {5000: lambda: idle.other.enqueue(("1", "2"), "api")})
+    assert [j["status"] for j in idle.cases.jobs()] == ["queued"]  # not "running" until its lease ends
+
+
+def test_a_promotion_whose_registry_read_failed_is_still_loaded(idle, monkeypatch):
+    failed = fails(monkeypatch, idle.cases, "production", lambda: idle.go.seen.clock.s >= 5000)
+    seen = idle.go(9000, {5000: lambda: idle.other.set_production("v2", "root")})
+    assert failed and [s for name, s in seen.loaded if name == "v2" and 5000 <= s <= 5030]
+
+
+def test_the_worker_outlives_a_database_outage(idle, monkeypatch):
+    stages = []
+    down = fails(monkeypatch, idle.cases, "_run", lambda *a: 5000 <= idle.go.seen.clock.s < 5300, times=999)
+
+    def note():
+        stages.append(dict(idle.go.seen.status))
+    seen = idle.go(9000, {4999: note, 5000: lambda: idle.other.enqueue(("1", "1"), "api"), 5050: note,
+                          5100: lambda: idle.other.enqueue(("1", "2"), "api"), 8999: note})
+    assert len(down) < 10
+    assert [(s["stage"], s["error"]) for s in stages] == [
+        ("running", None), ("database error", "OperationalError (details in the log)"), ("running", None)]
+    assert [c for c, _, _ in seen.scored] == ["1:1", "1:2"]
+    assert all(5300 <= at <= 5300 + 600 for _, _, at in seen.scored)
+    assert {j["status"] for j in idle.cases.jobs()} == {"done"}
+
+
+def test_retries_grow_to_ten_minutes_and_a_write_or_stop_ends_the_wait(idle, monkeypatch):
+    tries = []
+    fails(monkeypatch, idle.cases, "_run", times=999, when=lambda *a: idle.go.seen.clock.s >= 5000
+          and (tries.append(round(idle.go.seen.clock.s)) or True))
+    seen = idle.go(8500, {5000: lambda: idle.other.enqueue(("1", "1"), "api"),
+                          8000: lambda: idle.other.enqueue(("1", "2"), "api")})
+    assert [b - a for a, b in zip(tries, tries[1:])][:7] == [5, 20, 80, 320, 600, 600, 600]
+    assert 8000 in tries and seen.clock.s == 8500  # the write ended one wait, stop the last
+
+
+def test_a_second_outage_starts_again_with_a_short_wait(idle, monkeypatch):
+    tries = []
+    fails(monkeypatch, idle.cases, "_run", times=999, when=lambda *a: (
+        5000 <= idle.go.seen.clock.s < 5300 or 7000 <= idle.go.seen.clock.s < 7020)
+        and (tries.append(round(idle.go.seen.clock.s)) or True))
+    idle.go(7100, {5000: lambda: idle.other.enqueue(("1", "1"), "api"),
+                   7000: lambda: idle.other.enqueue(("1", "2"), "api")})
+    assert tries == [5000, 5005, 5025, 5105, 7000, 7005]
+    assert {j["status"] for j in idle.cases.jobs()} == {"done"}
+
+
+def test_the_start_up_repair_is_retried(idle, monkeypatch):
+    failed = [fails(monkeypatch, idle.cases, name) for name in ("requeue_stuck", "prune")]
+    idle.cases.enqueue(("1", "2"), "api")
+    seen = idle.go(100)
+    assert all(failed) and [c for c, _, _ in seen.scored] == ["1:2"]
+
+
+@pytest.mark.parametrize("error", [sqlite3.ProgrammingError("bug"), psycopg.ProgrammingError("bug"), KeyError("bug")])
+def test_a_programming_error_still_ends_the_worker(idle, monkeypatch, error):
+    fails(monkeypatch, idle.cases, "next_due", lambda: idle.go.seen.clock.s >= 100, error=error)
+    with pytest.raises(type(error)):
+        idle.go(9000)
+
+
+@pytest.mark.parametrize("error", [DOWN, psycopg.OperationalError("gone"), psycopg_pool.PoolTimeout("30 s")])
+def test_a_database_error_after_an_auto_close_keeps_the_case_closed(idle, monkeypatch, error):
+    failed = fails(monkeypatch, idle.cases, "finish_job", error=error)
+    seen = idle.go(5100, {5000: lambda: idle.other.enqueue(("1", "2"), "api")})
+    assert failed and idle.cases.get("1:2")["status"] == "auto_closed"
+    [job] = idle.cases.jobs()
+    assert (job["status"], job["reason"], job["attempts"]) == ("done", "auto_closed", 2)
+    assert seen.scored[-1][2] <= 5010  # put back by the worker itself, not after its 30 min lease
+
+
+def test_a_database_error_after_the_crew_keeps_the_case_awaiting_approval(idle, monkeypatch):
+    failed = fails(monkeypatch, idle.cases, "finish_job")
+    idle.go(5100, {5000: lambda: idle.other.enqueue(("1", "2"), "api")}, script=[FINISH, TP, CONTAIN])
+    assert failed and idle.llm.calls == 3  # not investigated twice
+    assert idle.cases.jobs()[0]["status"] == "done"
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval"
+    assert decide(idle.graph, idle.cases, "1:2", "alice", approve=True) == "actioned"
+
+
+@pytest.mark.parametrize("where", ["audit", "checkpoint"])
+def test_a_case_cut_off_before_its_approval_was_saved_is_investigated_again(idle, monkeypatch, where):
+    """The case says awaiting_approval, but the crew's saved state is older: an approval could not be acted on."""
+    if where == "audit":
+        failed = fails(monkeypatch, idle.cases, "audit", lambda case, event: event == "awaiting_approval")
+    else:  # the save after output_guard; an earlier one that fails can stop the crew before the case awaits anything
+        failed = fails(monkeypatch, idle.graph.checkpointer, "put", lambda config, checkpoint, *a:
+                       checkpoint["channel_values"].get("status") == "awaiting_approval")
+    idle.go(5100, {5000: lambda: idle.other.enqueue(("1", "2"), "api")}, script=[FINISH, TP, CONTAIN] * 2)
+    assert failed and idle.llm.calls == 6
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval"
+    assert decide(idle.graph, idle.cases, "1:2", "alice", approve=True) == "actioned"
+
+
+def test_a_database_error_in_the_shadow_write_is_not_a_shadow_error(env, monkeypatch):
+    graph, cases, _ = env([])
+    fails(monkeypatch, cases, "add_shadow")
+    cases.enqueue(("1", "2"), "replay")
+    shadow = FakeShadow()
+    with pytest.raises(sqlite3.OperationalError):
+        process(cases.claim_job("w"), cases, info_for({"1:2"}), graph, rng=random.Random(0), shadow=shadow)
+    assert shadow.error is None
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError("refused"), ConnectionResetError("reset"),
+                                   openai.APIConnectionError(request=httpx.Request("POST", "http://llm"))])
+def test_a_network_error_is_not_taken_for_a_database_error(env, error):
+    graph, cases, _ = env([])
+    cases.enqueue(("3", "4"), "replay")
+
+    def broken(key, features=False):
+        raise error
+    assert process(cases.claim_job("w"), cases, broken, graph, rng=random.Random(0)) == "failed"
+    assert cases.get("3:4")["reason"] == "worker_error"
+
+
+def test_a_database_error_in_a_registry_audit_leaves_the_models_state_right(env, monkeypatch):
+    graph, cases, _ = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    tries = []
+
+    def load(path):
+        tries.append(path.name)
+        if path.name == "v2":
+            raise RuntimeError("bad bundle")
+        return info_for(set())
+    model = ProductionModel(cases, load)
+    cases.register_model("v2", "models/v2", {})
+    cases.set_production("v2", "root")
+    fails(monkeypatch, cases, "audit")
+    with pytest.raises(sqlite3.OperationalError):
+        model.refresh()
+    model.refresh()
+    assert tries == ["v1", "v2"] and "bad bundle" in model.error and model.version == "v1"  # not loaded again
+
+    cases.register_model("v3", "models/v3", {})
+    shadow = ShadowModel(cases, lambda path: None)
+    cases.register_model("v4", "models/v4", {})
+    shadow.load = load
+    fails(monkeypatch, cases, "audit")
+    with pytest.raises(sqlite3.OperationalError):
+        shadow.refresh()
+    assert shadow.version == "v4" and shadow.info is not None and shadow.error is None  # it did load
+
+
+def test_the_status_shows_a_switch_whose_audit_failed(idle, monkeypatch):
+    fails(monkeypatch, idle.cases, "audit", lambda case, event: case == "model:v2" and event == "model_loaded")
+    shown = []
+    idle.go(5100, {5000: lambda: idle.other.set_production("v2", "root"),
+                   5003: lambda: shown.append(idle.go.seen.status["model"])})
+    assert shown == ["v2"]
+
+
+def test_the_worker_start_releases_a_case_left_deciding_by_a_dead_process(idle, monkeypatch):
+    for case, age in (("1:2", 301), ("3:4", 10)):  # 3:4 may be a decision in another process right now
+        idle.cases.create(case, *case.split(":"))
+        idle.cases.update(case, status="deciding")
+        idle.cases._x("UPDATE cases SET updated_at = ? WHERE case_id = ?", (1.8e9 - age, case))
+    idle.go(1)
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval" and idle.cases.get("3:4")["status"] == "deciding"
+
+
+def test_a_rejection_during_an_outage_wakes_the_worker_and_is_on_record(idle, monkeypatch):
+    fails(monkeypatch, idle.cases, "audit", lambda case, event: event == "awaiting_approval")
+    told = []
+
+    def reject():
+        try:
+            decide(idle.graph, idle.cases, "1:2", "alice", approve=False)
+        except NotCounted as e:
+            told.append(str(e))
+    seen = idle.go(5100, {5000: lambda: idle.other.enqueue(("1", "2"), "api"), 5003: reject},
+                   script=[FINISH, TP, CONTAIN] * 2)
+    assert "not recorded" in told[0] and seen.scored[-1][2] <= 5004  # at once, not at the next try (5005)
+    assert "decision_not_counted" in [e["event"] for e in idle.cases.audit_log("1:2")]
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval" and idle.cases.actions("1:2") == []
+    assert decide(idle.graph, idle.cases, "1:2", "bob", approve=True) == "actioned"
+
+
+@pytest.mark.parametrize("job", [None, "queued"])
+def test_a_running_worker_frees_a_case_left_deciding_and_goes_idle_again(idle, job):
+    """A quick restart in the middle of a decision: the case is too young to be freed at the worker's start."""
+    idle.llm.script = [FINISH, TP, CONTAIN]
+    assert run_case(idle.graph, idle.cases, ("1", "2")) == "awaiting_approval"
+    if job:
+        idle.cases.enqueue(("1", "2"), "api")
+    idle.cases.update("1:2", status="deciding")
+    idle.cases._x("UPDATE cases SET updated_at = ?", (1.8e9 - 10,))
+    freed = []
+    seen = idle.go(86_400, {289: lambda: freed.append(idle.cases.get("1:2")["status"]),
+                            292: lambda: freed.append(idle.cases.get("1:2")["status"])}, script=[FINISH, TP, CONTAIN])
+    assert freed == ["deciding", "awaiting_approval"]
+    assert all(j["status"] == "done" for j in idle.cases.jobs())
+    after = [t for t in seen.clock.looks if t > 3000]
+    assert {b - a for a, b in zip(after, after[1:])} == {1800}  # no 30 s loop: the database can sleep
+    assert decide(idle.graph, idle.cases, "1:2", "alice", approve=True) == "actioned"

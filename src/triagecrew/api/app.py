@@ -3,9 +3,11 @@
   uvicorn --factory triagecrew.api.app:from_env
 """
 
+import hmac
 import json
 import os
 import time
+import traceback
 from collections import Counter, defaultdict, deque
 from functools import lru_cache
 from pathlib import Path
@@ -13,12 +15,13 @@ from typing import Literal
 
 import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
-from triagecrew.crew.graph import build_crew, case_summary, decide
-from triagecrew.crew.store import FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
+from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
+from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide
+from triagecrew.crew.store import ACTIVITY, DB_ERRORS, FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
@@ -39,6 +42,7 @@ class Incident(BaseModel):
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approve: bool
+    proposal_id: str = Field(max_length=64)  # of the case as the person saw it (GET /cases/{id})
 
 
 class Grade(BaseModel):
@@ -91,10 +95,12 @@ def promotion_checks(cases: CaseStore, cand: dict, prod: dict) -> list[dict]:
 
 
 def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: dict | None = None,
-               drift_reference=None) -> FastAPI:
+               drift_reference=None, clock=time.time) -> FastAPI:
     """`worker`: a live dict {stage, error, model} kept by whoever runs the worker (serve.py), if any.
-    `drift_reference(model)`: a registry row's training profile (triagecrew.drift.profile), or None."""
+    `drift_reference(model)`: a registry row's training profile (triagecrew.drift.profile), or None.
+    `clock`: seconds, injectable so a test can move the metrics' one-hour drift cache."""
     app = FastAPI(title="triagecrew", docs_url=None, redoc_url=None)
+    latency, drift_cache, snapshot = Latency(), {}, {"at": None, "text": ""}
     recent: dict[str, deque] = defaultdict(deque)  # shortcut: per-process limiter; move to Postgres/Redis if >1 API replica
 
     @app.middleware("http")
@@ -103,6 +109,14 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         if int(request.headers.get("content-length") or 0) > limit:
             return JSONResponse({"detail": "body too large"}, status_code=413)
         return await call_next(request)
+
+    @app.middleware("http")  # added last = outermost: times everything, the 413s included
+    async def timed(request: Request, call_next):
+        start = time.perf_counter()
+        try:
+            return await call_next(request)
+        finally:
+            latency.observe(time.perf_counter() - start)
 
     def rate_limited(user: User) -> None:
         q, now = recent[user.sub], time.monotonic()
@@ -132,12 +146,47 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.get("/status")
     def status(_: User = Depends(require("viewer"))):
-        return {"worker": worker, "jobs": dict(Counter(j["status"] for j in cases.jobs())),
-                "cases": dict(Counter(c["status"] for c in cases.list_cases()))}
+        return {"worker": worker, "jobs": cases.counts("jobs", "status"),
+                "cases": cases.counts("cases", "status")}
+
+    @app.get("/metrics")
+    def metrics(request: Request):
+        """Prometheus scrape: totals for the operator, behind METRICS_TOKEN (off, 404, while it is unset).
+        The database part is read again only if something other than a scrape has used the database since (it is awake
+        then anyway): a scrape every minute must not keep a free database from sleeping."""
+        token = os.environ.get("METRICS_TOKEN")
+        if not token:
+            raise HTTPException(404, "not found")
+        sent = request.headers.get("authorization", "")
+        if not hmac.compare_digest(sent.encode(), f"Bearer {token}".encode()):
+            raise HTTPException(401, "bad token")
+        if snapshot["at"] != (ACTIVITY.uses, ACTIVITY.writes):
+            writes = ACTIVITY.writes  # before the reads: a write during them makes the next scrape read again
+            text = render_database(cases, drift_totals())
+            snapshot.update(at=(ACTIVITY.uses, writes), text=text)
+        return PlainTextResponse(snapshot["text"] + render_process(worker, latency),
+                                 media_type="text/plain; version=0.0.4")
+
+    def drift_totals() -> dict | None:
+        """Drift of the last 24 h for the production model, computed at most once an hour (it reads every row scored
+        in those 24 h); None without a production model or a reference."""
+        model = cases.production()
+        ref = drift_reference(model) if model and drift_reference else None
+        if ref is None:
+            return None
+        now = clock()
+        if drift_cache.get("version") != model["version"] or now - drift_cache["at"] >= 3600:
+            health = window_report(model, ref, 24, lambda case_id: True)
+            worst = max([f["psi"] for f in health["features"]] + [health["pred_psi"] or 0.0])  # None when empty
+            drift_cache.update(version=model["version"], at=now, value={
+                "level": DRIFT_LEVELS[health["level"]], "worst_psi": worst,
+                "retrain": retrain_advice(health, model)["recommended"]})
+        return drift_cache["value"]
 
     @app.post("/incidents")
     def submit(body: Incident, user: User = Depends(require("admin"))):
         job = cases.enqueue((body.org_id, body.incident_id), source=f"api:{user.sub}")
+        ACTIVITY.count(wrote=True)  # wake the worker even if another process had queued it: someone is waiting
         return {"job_id": job}
 
     @app.get("/cases")
@@ -157,11 +206,16 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
         rate_limited(user)
-        before = existing(case_id, user)["status"]
-        status = decide(graph, cases, case_id, user.sub, body.approve)  # audits an ignored decision itself
-        if before != "awaiting_approval":
-            raise HTTPException(409, f"case is {status}, not awaiting approval")
-        return {"status": status}
+        try:
+            existing(case_id, user)
+            return {"status": decide(graph, cases, case_id, user.sub, body.approve, body.proposal_id)}
+        except NotCounted as e:
+            raise HTTPException(409, str(e)) from None
+        except DB_ERRORS:
+            traceback.print_exc()  # for the log only: the text can name the host and user
+            raise HTTPException(503, "The database did not answer, so your decision may or may not have been recorded. "
+                                     "Open the case and decide again: that is safe, nobody is counted twice. If the "
+                                     "case shows 'deciding', wait 5 minutes first.") from None
 
     @app.get("/spot-checks")
     def spot_checks(user: User = Depends(require("analyst"))):
@@ -198,20 +252,25 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         if ref is None:
             return {"available": False, "detail": "no drift reference for this model"}
         now, owners = time.time(), cases.org_owners()
-        recent = cases.scored(since=now - hours * 3600, limit=MAX_N, version=model["version"])
-        capped = len(recent) == MAX_N
-        recent = [r for r in recent if not hidden(r["case_id"], user, owners)]
+        health = window_report(model, ref, hours, lambda case_id: not hidden(case_id, user, owners))
         rows = [r for r in cases.scored(since=now - 14 * 86400, features=False)
                 if not hidden(r["case_id"], user, owners)]
-        X = np.array([r["features"] for r in recent], dtype=float)  # empty window: report() needs no columns
         by_day = defaultdict(list)
         for r in rows:
             by_day[time.strftime("%Y-%m-%d", time.gmtime(r["ts"]))].append(r["pred"])
         daily = [{"day": d, "n": len(p), "pred_mix": {k: round(v / len(p), 4) for k, v in sorted(Counter(p).items())}}
                  for d, p in sorted(by_day.items())]
-        health = report(ref, X, [r["pred"] for r in recent]) | {
-            "model_version": model["version"], "hours": hours, "capped": capped, "daily": daily}
+        health = health | {"daily": daily}
         return health | {"retrain": retrain_advice(health, model)}
+
+    def window_report(model: dict, ref: dict, hours: int, keep) -> dict:
+        """The drift report of the model's incidents scored in the last `hours`, those whose case id `keep` allows."""
+        recent = cases.scored(since=time.time() - hours * 3600, limit=MAX_N, version=model["version"])
+        capped = len(recent) == MAX_N
+        recent = [r for r in recent if keep(r["case_id"])]
+        X = np.array([r["features"] for r in recent], dtype=float)  # empty window: report() needs no columns
+        return report(ref, X, [r["pred"] for r in recent]) | {
+            "model_version": model["version"], "hours": hours, "capped": capped}
 
     def retrain_advice(health: dict, model: dict) -> dict:
         """A retrain is worth it after 200 new labels from people (the ones scripts/retrain.py would use) since this

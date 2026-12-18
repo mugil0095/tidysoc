@@ -5,17 +5,27 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.fakes import FakeStore
-from tests.test_crew_graph import CASE, CONTAIN, FINISH, KEY, TP
+from tests.test_crew_graph import CASE, CONTAIN, DOWN, FINISH, KEY, TP, by_schema, events, fails_once, lost_state, work
 from triagecrew.api.app import create_app
 from triagecrew.api.auth import issue_token
 from triagecrew.crew.graph import run_case
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.store import ACTIVITY, CaseStore
 
 JWT = "j" * 40
 
 
 def tok(sub, role):
     return {"Authorization": "Bearer " + issue_token(sub, role, 5, JWT)}
+
+
+def open_case(client, who, case=CASE):
+    return client.get(f"/cases/{case}", headers=tok(who, "approver")).json()
+
+
+def choose(client, who, approve, case=CASE, role="approver", seen=None):
+    """One person's click, on the page they opened earlier (`seen`) or have just opened."""
+    body = {"approve": approve, "proposal_id": (seen or open_case(client, who, case))["proposal_id"]}
+    return client.post(f"/cases/{case}/decision", json=body, headers=tok(who, role))
 
 
 @pytest.fixture
@@ -39,26 +49,105 @@ def test_viewer_reads_cases_but_cannot_decide(api):
     assert [c["case_id"] for c in client.get("/cases", headers=tok("v", "viewer")).json()] == [CASE]
     detail = client.get(f"/cases/{CASE}", headers=tok("v", "viewer")).json()
     assert detail["proposal"]["action"] == "contain_account" and detail["audit"]
-    assert client.post(f"/cases/{CASE}/decision", json={"approve": True}, headers=tok("v", "viewer")).status_code == 403
+    assert choose(client, "v", True, role="viewer").status_code == 403
     assert cases.actions(CASE) == []
 
 
 def test_approver_identity_comes_from_the_token(api):
     client, cases = api(devices=5)  # needs two people
     for _ in range(2):  # same subject, two different tokens
-        r = client.post(f"/cases/{CASE}/decision", json={"approve": True}, headers=tok("Alice", "approver"))
+        r = choose(client, "Alice", True)
         assert r.json()["status"] == "awaiting_approval"
-    r = client.post(f"/cases/{CASE}/decision", json={"approve": True}, headers=tok("bob", "approver"))
+    r = choose(client, "bob", True)
     assert r.json()["status"] == "actioned"
     assert {a["approver"] for a in cases.approvals(CASE)} == {"alice", "bob"}
 
 
 def test_decision_on_a_closed_case_is_refused_and_audited(api):
     client, cases = api()
-    client.post(f"/cases/{CASE}/decision", json={"approve": False}, headers=tok("alice", "approver"))
-    r = client.post(f"/cases/{CASE}/decision", json={"approve": True}, headers=tok("bob", "approver"))
+    choose(client, "alice", False)
+    r = choose(client, "bob", True)
     assert r.status_code == 409 and cases.actions(CASE) == []
     assert cases.audit_log(CASE)[-1]["event"] == "decision_ignored"
+
+
+def test_a_decision_that_did_not_count_never_looks_like_success(api, monkeypatch):
+    client, cases = api()
+    cases.create("5:6", "5", "6")
+    cases.update("5:6", status="awaiting_approval")  # a database error kept the crew's state from being saved
+    r = choose(client, "alice", False, case="5:6")
+    assert r.status_code == 409 and "not recorded" in r.json()["detail"]
+    real = cases.claim
+    monkeypatch.setattr(cases, "claim", lambda c, old, new: cases.update(c, status="deciding") or real(c, old, new))
+    r = choose(client, "bob", False)
+    assert r.status_code == 409  # someone else was faster, after this request had seen the case waiting
+
+
+# what the first investigation proposed; by_schema() proposes CONTAIN the next time
+FIRST = CONTAIN.model_copy(update={"action": "isolate_device", "target_col": "DeviceId", "target_value": "9"})
+
+
+@pytest.mark.parametrize("approve", [True, False])
+@pytest.mark.parametrize("refused_first", [False, True])
+def test_a_decision_never_counts_for_a_proposal_the_person_did_not_see(env, monkeypatch, approve, refused_first):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, llm = env([])
+    by_schema(llm)
+    lost_state(graph, cases, "queued", FIRST)  # cut off after showing the first proposal
+    client = TestClient(create_app(cases, graph))
+    page = open_case(client, "bob")
+    assert page["proposal"]["action"] == "isolate_device"
+    if refused_first:
+        assert choose(client, "alice", True).status_code == 409
+    assert work(graph, cases) == "awaiting_approval"
+
+    r = choose(client, "bob", approve, seen=page)
+    assert r.status_code == 409 and "proposal has changed" in r.json()["detail"]
+    assert "open the case again" in r.json()["detail"].lower()
+    case = open_case(client, "bob")
+    assert (case["status"], case["approvals"], case["actions"]) == ("awaiting_approval", [], [])
+    assert events(cases)[-1] == ("decision_not_counted", {
+        "approver": "bob", "approve": approve, "reason": "proposal changed", "seen": page["proposal_id"]})
+
+    r = choose(client, "bob", approve, seen=case)
+    assert r.json() == {"status": "actioned" if approve else "rejected"}
+    assert [(a["action"], a["target_value"]) for a in cases.actions(CASE)] == ([("contain_account", "A")] if approve else [])
+
+
+def test_a_page_opened_before_somebody_elses_approval_still_counts(api):
+    client, cases = api(devices=5)
+    page = open_case(client, "bob")
+    assert choose(client, "alice", True).json()["status"] == "awaiting_approval"
+    assert choose(client, "bob", True, seen=page).json()["status"] == "actioned"
+
+
+def test_a_decision_that_does_not_say_which_proposal_is_refused(api):
+    client, cases = api()
+    for extra in ({}, {"proposal_id": None}):
+        r = client.post(f"/cases/{CASE}/decision", json={"approve": True} | extra, headers=tok("alice", "approver"))
+        assert r.status_code == 422 and "proposal_id" in r.text
+    assert choose(client, "alice", True, seen={"proposal_id": ""}).status_code == 409
+    assert cases.approvals(CASE) == [] and cases.actions(CASE) == []
+
+
+@pytest.mark.parametrize("failing", ["get", "audit", "add_approval", "add_action"])
+def test_a_database_error_in_a_decision_tells_the_person_to_decide_again(api, monkeypatch, failing):
+    client, cases = api()
+    page = open_case(client, "alice")
+    fails_once(monkeypatch, cases, failing)
+    r = choose(client, "alice", True, seen=page)
+    assert r.status_code == 503 and "safe" in r.json()["detail"] and str(DOWN) not in r.text
+    assert choose(client, "alice", True, seen=page).json() == {"status": "actioned"}
+    assert len(cases.approvals(CASE)) == len(cases.actions(CASE)) == 1
+
+
+def test_a_rejection_after_the_action_ran_is_told_so(api, monkeypatch):
+    client, cases = api()
+    cases.add_approval(CASE, "alice", "approve")  # what is left when nothing after the action could be saved
+    cases.add_action(CASE, "contain_account", "AccountUpn", "A", "alice")
+    r = choose(client, "bob", False)
+    assert r.status_code == 409 and "already run" in r.json()["detail"]
+    assert cases.get(CASE)["status"] == "actioned"
 
 
 def test_unknown_case_bad_ids_and_big_bodies(api):
@@ -80,6 +169,18 @@ def test_admin_enqueues_once_and_analyst_cannot(api):
     assert len(cases.jobs()) == 1
 
 
+def test_submitting_or_uploading_again_still_wakes_the_worker(api, tmp_path, monkeypatch):
+    """The job may have been queued by another process, which an idle worker has not seen."""
+    monkeypatch.setattr("triagecrew.ingest.UPLOADS", tmp_path)
+    client, cases = api()
+    for path, send in (("/incidents", {"json": {"org_id": "5", "incident_id": "6"}}), ("/alerts", {"content": CSV})):
+        for _ in range(2):
+            writes = ACTIVITY.writes
+            assert client.post(path, headers=tok("root", "admin"), **send).status_code == 200
+            assert ACTIVITY.writes > writes, path
+    assert len(cases.jobs()) == 2
+
+
 def test_spot_check_by_analyst(api):
     client, cases = api()
     cases.add_spot_check("5:6")
@@ -92,7 +193,7 @@ def test_spot_check_by_analyst(api):
 
 def test_decisions_are_rate_limited_per_person(api):
     client, _ = api(per_minute=2)
-    codes = [client.post(f"/cases/{CASE}/decision", json={"approve": False}, headers=tok("alice", "approver")).status_code
+    codes = [choose(client, "alice", False).status_code
              for _ in range(3)]
     assert codes[-1] == 429
 
@@ -139,7 +240,8 @@ def test_other_peoples_uploaded_cases_are_hidden(api):
     assert f"{bob_org}:5" in seen("bob", "analyst") and f"{bob_org}:5" in seen("root", "admin")
     assert seen("alice", "approver") == [CASE]  # GUIDE cases stay visible to everyone
     assert client.get(f"/cases/{bob_org}:5", headers=tok("alice", "approver")).status_code == 404
-    r = client.post(f"/cases/{bob_org}:5/decision", json={"approve": True}, headers=tok("alice", "approver"))
+    r = client.post(f"/cases/{bob_org}:5/decision", json={"approve": True, "proposal_id": "0"},
+                    headers=tok("alice", "approver"))
     assert r.status_code == 404
     assert client.get("/spot-checks", headers=tok("alice", "analyst")).json() == []
     assert client.post(f"/spot-checks/{bob_org}:5", json={"grade": "FalsePositive"},

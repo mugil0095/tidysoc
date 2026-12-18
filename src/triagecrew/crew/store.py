@@ -11,6 +11,8 @@ import time
 import uuid
 from pathlib import Path
 
+import psycopg
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cases (
   case_id TEXT PRIMARY KEY, org_id TEXT, incident_id TEXT, status TEXT, reason TEXT,
@@ -47,6 +49,12 @@ FIRST_UPLOAD_ORG = 1_000_000  # uploaders' own organisations start here, above G
 LABEL_ROLES = ("analyst", "approver", "admin")  # whose labels count for training (Phase 4 plan)
 
 
+DECISION_S = 300  # a decision takes seconds (no LLM; one statement waits 30 s at most): after this it was cut off
+
+# The database is away or cannot answer now (the pool's PoolTimeout is one too): worth trying again, unlike a bug.
+DB_ERRORS = (psycopg.OperationalError, sqlite3.OperationalError)
+
+
 def pg_pool(url: str):
     """Postgres connections that survive the server dropping them (restarts, Neon's idle suspend)."""
     from psycopg.rows import dict_row
@@ -54,6 +62,22 @@ def pg_pool(url: str):
 
     return ConnectionPool(url, min_size=1, max_size=4, open=True, check=ConnectionPool.check_connection,
                           kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None})
+
+
+class Activity:
+    """This process's use of the database, over all its stores: `uses` = statements run, `writes` = those that changed
+    a row. An idle worker and the metrics watch these instead of asking the database, so that it can sleep."""
+
+    def __init__(self) -> None:
+        self.lock, self.uses, self.writes = threading.Lock(), 0, 0
+
+    def count(self, wrote: bool = False) -> None:
+        with self.lock:
+            self.uses += 1
+            self.writes += wrote
+
+
+ACTIVITY = Activity()
 
 
 class CaseStore:
@@ -95,10 +119,14 @@ class CaseStore:
 
     def _x(self, sql: str, args: tuple = ()) -> int:
         """Runs one statement; returns the number of rows it changed."""
-        return self._run(sql, args, fetch=False)
+        n = self._run(sql, args, fetch=False)
+        ACTIVITY.count(wrote=n > 0)  # after the commit: whoever sees the new count finds the row
+        return n
 
     def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
-        return self._run(sql, args, fetch=True)
+        rows = self._run(sql, args, fetch=True)
+        ACTIVITY.count()
+        return rows
 
     # ---------- cases ----------
     def create(self, case_id: str, org_id: str, incident_id: str) -> None:
@@ -115,6 +143,13 @@ class CaseStore:
         """Atomic compare-and-set: True only for the one caller that moved the status."""
         return self._x("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
                        (to_status, time.time(), case_id, from_status)) == 1
+
+    def release_decisions(self) -> int:
+        """Cases still 'deciding' after DECISION_S wait for a decision again: a process died or lost the database in
+        the middle of one."""
+        now = time.time()
+        return self._x("UPDATE cases SET status = 'awaiting_approval', updated_at = ? "
+                       "WHERE status = 'deciding' AND updated_at <= ?", (now, now - DECISION_S))
 
     def get(self, case_id: str) -> dict | None:
         rows = self._rows("SELECT * FROM cases WHERE case_id = ?", (case_id,))
@@ -141,9 +176,12 @@ class CaseStore:
     def approvals(self, case_id: str) -> list[dict]:
         return self._rows("SELECT * FROM approvals WHERE case_id = ? ORDER BY ts", (case_id,))
 
-    def add_action(self, case_id: str, action: str, target_col: str, target_value: str, approved_by: str) -> None:
-        self._x("INSERT OR IGNORE INTO actions VALUES (?, ?, ?, ?, ?, ?)",
-                (case_id, action, target_col, target_value, approved_by, time.time()))
+    def add_action(self, case_id: str, action: str, target_col: str, target_value: str, approved_by: str) -> bool:
+        """False when nothing was recorded: the case has its action already, or somebody rejected it. One statement,
+        so that no rejection can land between the check and the action."""
+        return self._x("INSERT OR IGNORE INTO actions SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS "
+                       "(SELECT 1 FROM approvals WHERE case_id = ? AND decision = 'reject')",
+                       (case_id, action, target_col, target_value, approved_by, time.time(), case_id)) == 1
 
     def actions(self, case_id: str) -> list[dict]:
         return self._rows("SELECT * FROM actions WHERE case_id = ?", (case_id,))
@@ -167,13 +205,19 @@ class CaseStore:
         if self.pg:  # one statement; row locks keep two workers apart
             rows = self._rows(update, (worker, now, now, now - lease_s))
         else:
-            with self.lock:
+            with self.lock, self.db:  # commits, or rolls back on any error (a failed commit too)
                 self.db.execute("BEGIN IMMEDIATE")  # SQLite: one writer at a time across processes
-                try:
-                    rows = self._rows(update, (worker, now, now, now - lease_s))
-                finally:
-                    self.db.execute("COMMIT")
+                rows = self._rows(update, (worker, now, now, now - lease_s))
         return rows[0] if rows else None
+
+    def next_due(self, lease_s: float = 1800) -> float | None:
+        """The earliest time there is something for a worker to do: claim_job (with the same lease) can hand out an
+        unfinished job, or release_decisions can free a case. None without either. One read, as it runs at every look."""
+        return self._rows("SELECT MIN(due) AS due FROM ("
+                          "SELECT CASE WHEN status = 'running' THEN updated_at + ? ELSE not_before END AS due "
+                          "FROM jobs WHERE status IN ('queued', 'deferred', 'running') "
+                          "UNION ALL SELECT updated_at + ? FROM cases WHERE status = 'deciding') AS work",
+                          (lease_s, DECISION_S))[0]["due"]
 
     def requeue_stuck(self) -> int:
         """Jobs marked done while their case is still 'investigating' (a crew run died and the job was later
@@ -181,6 +225,19 @@ class CaseStore:
         return self._x("UPDATE jobs SET status = 'queued', reason = 'case left investigating', not_before = 0, "
                        "updated_at = ? WHERE status = 'done' AND case_key IN "
                        "(SELECT case_id FROM cases WHERE status = 'investigating')", (time.time(),))
+
+    def requeue_own(self, worker: str) -> int:
+        """After a database error: jobs this worker was running, or claimed without hearing back, are free again at
+        once instead of after their lease. Only for the worker itself, which runs one job at a time."""
+        return self._x("UPDATE jobs SET status = 'queued', updated_at = ? WHERE status = 'running' AND worker = ?",
+                       (time.time(), worker))
+
+    def run_again(self, case_id: str) -> bool:
+        """Queues the case's job whatever became of it. False while a worker holds it: that worker finishes it, or it
+        is handed out again (requeue_own, or the end of its lease)."""
+        self.enqueue(tuple(case_id.split(":")), source="run_again")
+        return self._x("UPDATE jobs SET status = 'queued', reason = 'crew state not saved', not_before = 0, "
+                       "updated_at = ? WHERE case_key = ? AND status <> 'running'", (time.time(), case_id)) == 1
 
     def finish_job(self, job_id: str, status: str, reason: str | None = None) -> None:
         self._x("UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE job_id = ?",
@@ -195,6 +252,19 @@ class CaseStore:
         if status:
             return self._rows("SELECT * FROM jobs WHERE status = ? ORDER BY created_at", (status,))
         return self._rows("SELECT * FROM jobs ORDER BY created_at")
+
+    COUNTABLE = {("jobs", "status"), ("cases", "status"), ("scored", "version"), ("shadow", "candidate")}
+
+    def counts(self, table: str, column: str) -> dict:
+        """{value: rows} by GROUP BY, for the few table/column pairs the metrics and /status use."""
+        if (table, column) not in self.COUNTABLE:
+            raise ValueError(f"not countable: {table}.{column}")
+        return {r[column]: r["n"] for r in self._rows(f"SELECT {column}, COUNT(*) AS n FROM {table} GROUP BY {column}")}
+
+    def escalations(self) -> dict:
+        """{reason: escalated cases} by GROUP BY, for the metrics."""
+        return {r["reason"]: r["n"] for r in self._rows(
+            "SELECT reason, COUNT(*) AS n FROM cases WHERE status = 'escalated' GROUP BY reason")}
 
     # ---------- spot-checks (a sample of auto-closed cases for a human) ----------
     def add_spot_check(self, case_id: str) -> None:
