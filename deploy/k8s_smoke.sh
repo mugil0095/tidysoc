@@ -35,6 +35,14 @@ tf_apply() {
     -var image_tag=ci -var service_type=NodePort -var node_port=30080 "$@"
 }
 healthy() { [[ $(curl -fsS --max-time 2 "$URL/api/healthz") == *'"ok":true'* ]]; }
+import_image() {  # k3d 5.9.0 exits 0 even when the import into the node failed (seen 2026-12-18), so look inside the node
+  k3d image import triagecrew:ci -c ci || return 1
+  for _ in $(seq 10); do
+    docker exec k3d-ci-server-0 crictl inspecti docker.io/library/triagecrew:ci && return 0
+    sleep 1
+  done
+  return 1
+}
 app_pods() { kubectl get pods -n "$NS" -l "$APP" -o jsonpath='{.items[*].metadata.name}'; }
 one_app_pod() {
   local pods
@@ -101,10 +109,7 @@ k3d cluster create ci --image "$K3S_IMAGE" -p "8080:30080@server:0" --wait --tim
 put cluster_create_s "$(since "$t")"
 puts kubernetes "$(kubectl version -o json | jq -r .serverVersion.gitVersion)"
 t=$(now)
-k3d image import triagecrew:ci -c ci
-# k3d 5.9.0 exits 0 even when the import into the node failed, so look inside the node
-until_ok 10 1 "k3d did not import triagecrew:ci into the cluster node (its error is in the log above)" \
-  docker exec k3d-ci-server-0 crictl inspecti docker.io/library/triagecrew:ci
+until_ok 3 5 "k3d did not import triagecrew:ci into the cluster node" import_image
 put image_import_s "$(since "$t")"
 
 echo "== terraform apply (install)"
