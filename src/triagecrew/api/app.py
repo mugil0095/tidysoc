@@ -184,6 +184,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
     @app.post("/incidents")
     def submit(body: Incident, user: User = Depends(require("admin"))):
         job = cases.enqueue((body.org_id, body.incident_id), source=f"api:{user.sub}")
+        ACTIVITY.count(wrote=True)  # wake the worker even if another process had queued it: someone is waiting
         return {"job_id": job}
 
     @app.get("/cases")

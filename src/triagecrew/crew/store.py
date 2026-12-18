@@ -11,6 +11,8 @@ import time
 import uuid
 from pathlib import Path
 
+import psycopg
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cases (
   case_id TEXT PRIMARY KEY, org_id TEXT, incident_id TEXT, status TEXT, reason TEXT,
@@ -45,6 +47,10 @@ CREATE TABLE IF NOT EXISTS shadow (
 
 FIRST_UPLOAD_ORG = 1_000_000  # uploaders' own organisations start here, above GUIDE's (tenant_org)
 LABEL_ROLES = ("analyst", "approver", "admin")  # whose labels count for training (Phase 4 plan)
+
+
+# The database is away or cannot answer now (the pool's PoolTimeout is one too): worth trying again, unlike a bug.
+DB_ERRORS = (psycopg.OperationalError, sqlite3.OperationalError)
 
 
 def pg_pool(url: str):
@@ -187,12 +193,9 @@ class CaseStore:
         if self.pg:  # one statement; row locks keep two workers apart
             rows = self._rows(update, (worker, now, now, now - lease_s))
         else:
-            with self.lock:
+            with self.lock, self.db:  # commits, or rolls back on any error (a failed commit too)
                 self.db.execute("BEGIN IMMEDIATE")  # SQLite: one writer at a time across processes
-                try:
-                    rows = self._rows(update, (worker, now, now, now - lease_s))
-                finally:
-                    self.db.execute("COMMIT")
+                rows = self._rows(update, (worker, now, now, now - lease_s))
         return rows[0] if rows else None
 
     def next_due(self, lease_s: float = 1800) -> float | None:
@@ -206,6 +209,12 @@ class CaseStore:
         return self._x("UPDATE jobs SET status = 'queued', reason = 'case left investigating', not_before = 0, "
                        "updated_at = ? WHERE status = 'done' AND case_key IN "
                        "(SELECT case_id FROM cases WHERE status = 'investigating')", (time.time(),))
+
+    def requeue_own(self, worker: str) -> int:
+        """After a database error: jobs this worker was running, or claimed without hearing back, are free again at
+        once instead of after their lease. Only for the worker itself, which runs one job at a time."""
+        return self._x("UPDATE jobs SET status = 'queued', updated_at = ? WHERE status = 'running' AND worker = ?",
+                       (time.time(), worker))
 
     def finish_job(self, job_id: str, status: str, reason: str | None = None) -> None:
         self._x("UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE job_id = ?",

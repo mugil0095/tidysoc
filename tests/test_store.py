@@ -211,16 +211,44 @@ def test_next_due_is_when_the_next_unfinished_job_can_be_claimed(url):
     s.enqueue(("1", "1"), source="api")
     assert s.next_due() == 0  # ready now
     running = s.claim_job("w")
-    assert s.next_due() == pytest.approx(running["updated_at"] + 1800)  # a dead worker's job: after its lease
-    assert s.next_due(lease_s=60) == pytest.approx(running["updated_at"] + 60)
+    assert s.next_due() == pytest.approx(running["updated_at"] + 1800, abs=1)  # a dead worker's job: after its lease
+    assert s.next_due(lease_s=60) == pytest.approx(running["updated_at"] + 60, abs=1)
     s.enqueue(("1", "2"), source="api")
     deferred = s.claim_job("w")
     s.defer_job(deferred["job_id"], "llm_unavailable", delay_s=600)
     [row] = s.jobs("deferred")
-    assert s.next_due() == pytest.approx(row["not_before"])  # the earliest of the two
+    assert s.next_due() == pytest.approx(row["not_before"], abs=1)  # the earliest of the two
     uses = ACTIVITY.uses
     s.next_due()
     assert ACTIVITY.uses == uses + 1  # one statement
     for job in (running, deferred):
         s.finish_job(job["job_id"], "done")
     assert s.next_due() is None
+
+
+def test_a_worker_puts_back_only_its_own_running_jobs(url):
+    s = CaseStore(url)
+    for i in range(3):
+        s.enqueue(("1", str(i)), source="t")
+    mine, theirs, done = s.claim_job("w1"), s.claim_job("w2"), s.claim_job("w1")
+    s.finish_job(done["job_id"], "done")
+    assert s.requeue_own("w1") == 1
+    assert {j["job_id"]: j["status"] for j in s.jobs()} == {
+        mine["job_id"]: "queued", theirs["job_id"]: "running", done["job_id"]: "done"}
+    assert s.claim_job("w2")["job_id"] == mine["job_id"]
+
+
+def test_a_claim_that_could_not_commit_leaves_the_connection_usable(tmp_path):
+    import sqlite3
+
+    s = CaseStore(tmp_path / "c.db")
+    s.enqueue(("1", "2"), source="t")
+    s.db.execute("PRAGMA busy_timeout = 50")
+    reader = sqlite3.connect(tmp_path / "c.db", isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT * FROM jobs").fetchall()  # a read transaction: the claim can write but not commit
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        s.claim_job("w")
+    reader.execute("COMMIT")
+    assert s.claim_job("w")["attempts"] == 1
+    assert reader.execute("SELECT status FROM jobs").fetchone()[0] == "running"  # committed, not left open

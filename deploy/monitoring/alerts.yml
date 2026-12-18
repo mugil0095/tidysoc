@@ -58,10 +58,10 @@ groups:
           runbook: docs/runbooks/llm-quota.md
 
       # Level 2 = drift. The app computes drift over the last 24 h at most once an hour, and only while the database is
-      # in use; 1 h = it is still there when the next computation is due.
+      # in use, so one value lasts an hour or more; 2 h = a single value does not alert while the app is in use.
       - alert: Drift
         expr: triagecrew_drift_level == 2
-        for: 1h
+        for: 2h
         labels:
           severity: ticket
         annotations:

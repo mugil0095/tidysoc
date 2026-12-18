@@ -7,9 +7,10 @@ from collections import Counter
 
 BUCKETS = (0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
 DRIFT_LEVELS = {"too_few": -1, "ok": 0, "watch": 1, "drift": 2}
-# Label values are fixed sets, so no free text reaches a label: the stages serve.py sets, and the escalation reasons
-# crew/graph.py and worker.py write. Anything else is "other" (a test keeps both lists in step with the code).
-STAGES = ("starting", "downloading data", "no data", "loading models", "running", "stopped", "failed")
+# Label values are fixed sets, so no free text reaches a label: the stages serve.py and worker.py set, and the
+# escalation reasons crew/graph.py and worker.py write. Anything else is "other" (a test keeps both lists in step with the code).
+STAGES = ("starting", "downloading data", "no data", "loading models", "running", "database error", "stopped",
+          "failed")
 ESCALATIONS = ("budget", "llm_unavailable", "llm_error", "schema", "policy", "citations", "disagrees_with_model",
                "input_guard:injection", "input_guard:guard_unavailable", "worker_error")
 

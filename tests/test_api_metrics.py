@@ -94,9 +94,10 @@ def test_every_stage_and_reason_the_code_writes_has_its_own_label():
     from triagecrew.api.metrics import ESCALATIONS, STAGES
 
     src = Path(__file__).resolve().parent.parent / "src" / "triagecrew"
+    stage = r'\bstage(?:"\]|"|) ?[=:] ?"([^"]+)"'
     serve, graph, worker, guard = ((src / p).read_text(encoding="utf-8") for p in (
         "serve.py", "crew/graph.py", "worker.py", "guardrails/input.py"))
-    assert set(re.findall(r'\bstage(?:"\]|"|) ?[=:] ?"([^"]+)"', serve)) == set(STAGES)
+    assert set(re.findall(stage, serve + worker)) == set(STAGES) and "database error" in STAGES
     reasons = set(re.findall(r'escalate\(s, "(\w+)"', graph)) | set(re.findall(r'"escalated", reason="(\w+)"', worker))
     reasons |= {f"input_guard:{r}" for r in re.findall(r'reason="(\w+)"', guard)}
     assert reasons == set(ESCALATIONS)

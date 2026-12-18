@@ -218,10 +218,20 @@ def no_proposal_yet(case: dict | None) -> bool:
                            or (case["status"] == "escalated" and case["reason"] == "llm_unavailable"))
 
 
+def cut_off(graph, cases: CaseStore, case: dict | None) -> bool:
+    """The case says awaiting_approval, but a database error or a dying worker kept the crew's state from being saved
+    at the approval step, so no approval could be acted on. With nobody's decision on it yet, it is taken back to be
+    investigated again (atomically: a decision being made now wins)."""
+    return (bool(case) and case["status"] == "awaiting_approval"
+            and graph.get_state(_config(case["case_id"])).next != ("approval",)
+            and not cases.approvals(case["case_id"])
+            and cases.claim(case["case_id"], "awaiting_approval", "investigating"))
+
+
 def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
     case_id = f"{key[0]}:{key[1]}"
     existing = cases.get(case_id)
-    retry = no_proposal_yet(existing)
+    retry = no_proposal_yet(existing) or cut_off(graph, cases, existing)
     if existing and not retry:  # never re-investigate: approvals belong to the proposal they were given for
         cases.audit(case_id, "rerun_refused", status=existing["status"])
         return existing["status"]

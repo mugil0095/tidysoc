@@ -220,3 +220,25 @@ def test_two_approver_case_returns_to_waiting_between_decisions(env):
     run_case(graph, cases, KEY)
     assert decide(graph, cases, CASE, "alice", approve=True) == "awaiting_approval"
     assert cases.get(CASE)["status"] == "awaiting_approval"
+
+
+@pytest.mark.parametrize("saved,decided,investigated_again", [
+    (False, False, True),   # an approval could not be acted on: take the case back
+    (True, False, False),   # waiting properly: the proposal a person is looking at stays
+    (False, True, False),   # a person decided already: their decision belongs to that proposal
+])
+def test_an_awaiting_case_is_taken_back_only_if_its_state_was_lost_and_nobody_decided(env, saved, decided,
+                                                                                     investigated_again):
+    graph, cases, llm = env([FINISH, TP, CONTAIN] * 2)
+    if saved:
+        run_case(graph, cases, KEY)
+    else:  # what a database error leaves between the status change and the crew's checkpoint
+        cases.create(CASE, *KEY)
+        cases.update(CASE, status="awaiting_approval", approvers_needed=2)
+    if decided:
+        cases.add_approval(CASE, "alice", "approve")
+    before = llm.calls
+    assert run_case(graph, cases, KEY) == "awaiting_approval"
+    assert (llm.calls > before) == investigated_again
+    assert (cases.audit_log(CASE)[-1]["event"] == "rerun_refused") != investigated_again
+    assert len(cases.approvals(CASE)) == decided

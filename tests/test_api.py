@@ -9,7 +9,7 @@ from tests.test_crew_graph import CASE, CONTAIN, FINISH, KEY, TP
 from triagecrew.api.app import create_app
 from triagecrew.api.auth import issue_token
 from triagecrew.crew.graph import run_case
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.store import ACTIVITY, CaseStore
 
 JWT = "j" * 40
 
@@ -78,6 +78,18 @@ def test_admin_enqueues_once_and_analyst_cannot(api):
     j1 = client.post("/incidents", json=body, headers=tok("root", "admin")).json()["job_id"]
     assert client.post("/incidents", json=body, headers=tok("root", "admin")).json()["job_id"] == j1
     assert len(cases.jobs()) == 1
+
+
+def test_submitting_or_uploading_again_still_wakes_the_worker(api, tmp_path, monkeypatch):
+    """The job may have been queued by another process, which an idle worker has not seen."""
+    monkeypatch.setattr("triagecrew.ingest.UPLOADS", tmp_path)
+    client, cases = api()
+    for path, send in (("/incidents", {"json": {"org_id": "5", "incident_id": "6"}}), ("/alerts", {"content": CSV})):
+        for _ in range(2):
+            writes = ACTIVITY.writes
+            assert client.post(path, headers=tok("root", "admin"), **send).status_code == 200
+            assert ACTIVITY.writes > writes, path
+    assert len(cases.jobs()) == 2
 
 
 def test_spot_check_by_analyst(api):

@@ -59,3 +59,9 @@ def test_job_label_substitution_patterns_still_occur():
     # main.tf swaps these exact texts for var.job_label; if the quoting changes, replace() would silently do nothing
     assert 'job="triagecrew"' in (MON / "alerts.yml").read_text()
     assert 'job=\\"triagecrew\\"' in (MON / "dashboard.json").read_text()
+
+
+def test_one_drift_value_alone_never_alerts():
+    # /metrics computes drift at most once an hour, so a single value lasts that long
+    [rule] = [r for g in ALERTS for r in g["rules"] if r["alert"] == "Drift"]
+    assert rule["for"] == "2h"

@@ -54,4 +54,4 @@ cannot load production at start and stops.
 
 **Alert `ModelLoadFailed`:** the production model failed to load for 5 minutes, so cases cannot be scored. First: read the error on the status line; if a promotion caused it, roll back (section 4), else check that the model's folder is in the release.
 
-**Alert `Drift`:** the incident data has differed from the production model's training data for 1 hour (drift level 2). First: open the Model health tab to see which features moved, then consider a retrain (section 1); nothing breaks by itself.
+**Alert `Drift`:** the incident data has differed from the production model's training data for 2 hours (drift level 2). First: open the Model health tab to see which features moved, then consider a retrain (section 1); nothing breaks by itself.

@@ -141,34 +141,40 @@ tests:
         alertname: LlmQuotaOut
         exp_alerts: []
 
-  - name: Drift fires after 1 h at level 2
+  - name: Drift fires after 2 h at level 2, not before
     interval: 1m
     input_series:
       - series: 'triagecrew_drift_level'
-        values: '2x90'
+        values: '2x150'
     alert_rule_test:
-      - eval_time: 80m
+      - eval_time: 100m
+        alertname: Drift
+        exp_alerts: []
+      - eval_time: 140m
         alertname: Drift
         exp_alerts:
           - exp_labels: {severity: ticket}
             exp_annotations:
               summary: "Incident data has drifted from the production model's training data; consider retraining."
               runbook: docs/runbooks/model-promotion.md
-  - name: Drift quiet at level 1 (watch) and at level 2 for under an hour
+  - name: Drift quiet at level 1 (watch)
     interval: 1m
     input_series:
       - series: 'triagecrew_drift_level'
-        values: '1x90'
+        values: '1x150'
     alert_rule_test:
-      - eval_time: 80m
+      - eval_time: 140m
         alertname: Drift
         exp_alerts: []
-  - name: Drift quiet when level 2 clears after 30 m
+  - name: Drift quiet when level 2 is one hourly value that the next one clears
     interval: 1m
     input_series:
       - series: 'triagecrew_drift_level'
-        values: '2x30 0x90'
+        values: '2x70 0x90'
     alert_rule_test:
-      - eval_time: 80m
+      - eval_time: 65m
+        alertname: Drift
+        exp_alerts: []
+      - eval_time: 140m
         alertname: Drift
         exp_alerts: []
