@@ -47,3 +47,9 @@ def test_every_runbook_exists():
     assert rules
     for r in rules:
         assert (ROOT / r["annotations"]["runbook"]).is_file(), r["alert"]
+
+
+def test_job_label_substitution_patterns_still_occur():
+    # main.tf swaps these exact texts for var.job_label; if the quoting changes, replace() would silently do nothing
+    assert 'job="triagecrew"' in (MON / "alerts.yml").read_text()
+    assert 'job=\\"triagecrew\\"' in (MON / "dashboard.json").read_text()
