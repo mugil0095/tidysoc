@@ -1,4 +1,4 @@
-"""Fills the results blocks of README.md and docs/results.md from results/phase*/*.json, so no number is typed by hand."""
+"""Fills the results blocks of the PAGES below from results/phase*/*.json, so no number is typed by hand."""
 
 import json
 import re
@@ -273,6 +273,7 @@ def render_headline() -> str:
     k, w = load(R5 / "k8s_ci.json"), load(R4 / "replay.json")["windows"][0]
     lgbm, a, aa = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["action_agreement"]
     same = e["crew"]["macro_f1"] == e["model"]["macro_f1"]
+    orgs = load(R / "new_orgs.json")
     return "\n".join([
         "| Question | Measured answer |",
         "|---|---|",
@@ -293,6 +294,10 @@ def render_headline() -> str:
         "",
         "**Where it falls short**",
         "",
+        f"- **It is weak on organisations it has never seen:** macro-F1 {orgs['new']['macro_f1']:.3f} instead of "
+        f"{orgs['known']['macro_f1']:.3f}, and {_pct(orgs['new']['tp_missed_rate'])} of their real attacks graded as harmless "
+        f"({orgs['new']['incidents']:,} test incidents). It closes only {_pct(orgs['new']['autoclosed_share'])} of their "
+        "incidents by itself, so nearly all still reach the agents. A new customer needs a model trained on their own history.",
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents "
         "and are not closed automatically, but the agents keep the model's grade.",
         f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not on every stretch of it: in the first "
@@ -304,14 +309,48 @@ def render_headline() -> str:
     ])
 
 
+def render_card() -> str:
+    """The model card's numbers: production v1 next to the newest candidate."""
+    def load(f: Path) -> dict:
+        return json.loads(f.read_text())
+    cand = load(max(R4.glob("*/candidate_metrics.json"), key=lambda f: int(f.parent.name[1:])))
+    cols = [("v1 (production)", load(R / "metrics.json"), load(R / "router.json")["test"]),
+            (f"{cand['version']} (candidate)", load(R4 / cand["version"] / "metrics.json"), cand["metrics"]["router"])]
+    rows = [("Trained on (incidents)", lambda m, r: f"{m['train_incidents']:,}"),
+            ("Validation incidents", lambda m, r: f"{m['valid_incidents']:,}"),
+            ("Test incidents", lambda m, r: f"{m['test_incidents']:,}"),
+            ("Macro-F1", lambda m, r: f"**{m['test']['lgbm']['macro_f1']:.3f}**")]
+    for g, name in (("TruePositive", "Real attacks"), ("BenignPositive", "Benign positives"),
+                    ("FalsePositive", "False positives")):
+        rows.append((f"{name}: precision / recall", lambda m, r, g=g: " / ".join(
+            f"{m['test']['lgbm']['per_class'][g][k]:.3f}" for k in ("precision", "recall"))))
+    rows += [("Real attacks graded as harmless", lambda m, r: _pct(m["test"]["lgbm"]["tp_missed_rate"])),
+             ("Incidents closed automatically", lambda m, r: _pct(r["autoclosed_share"])),
+             ("Real attacks closed automatically", lambda m, r: f"{100 * r['tp_autoclosed_rate']:.2f}%")]
+    orgs = load(R / "new_orgs.json")
+    pair = [orgs["known"], orgs["new"]]
+    new = ["", "**Organisations it knows, and organisations it has never seen** (v1, the same test split; "
+               "`python -m scripts.new_orgs`):", "", "| | In its training data | New |", "|---|---|---|",
+           *(f"| {name} | {' | '.join(f(o) for o in pair)} |" for name, f in (
+               ("Organisations", lambda o: f"{o['organisations']:,}"), ("Incidents", lambda o: f"{o['incidents']:,}"),
+               ("Macro-F1", lambda o: f"**{o['macro_f1']:.3f}**"),
+               ("Real attacks graded as harmless", lambda o: _pct(o["tp_missed_rate"])),
+               ("Incidents closed automatically", lambda o: _pct(o["autoclosed_share"])),
+               ("Real attacks closed automatically",
+                lambda o: f"{100 * o['tp_autoclosed_rate']:.2f}% of {o['real_attacks']:,}")))]
+    return "\n".join([f"| On the GUIDE test split | {' | '.join(n for n, _, _ in cols)} |", "|---|" + "---|" * len(cols),
+                      *(f"| {name} | {' | '.join(f(m, r) for _, m, r in cols)} |" for name, f in rows), *new])
+
+
 START0, END0 = "<!-- headline:start -->", "<!-- headline:end -->"
-PAGES = (Path("README.md"), Path("docs/results.md"))
+START_CARD, END_CARD = "<!-- card:start -->", "<!-- card:end -->"
+PAGES = (Path("README.md"), Path("docs/results.md"), Path("docs/model-card.md"))
 
 
 def fill(text: str) -> str:
     """The page with every results block it holds rendered again from results/."""
     for start, end, render_block in (
-            (START0, END0, render_headline), (START, END, lambda: render(R, R.parent / "phase1_5pct")),
+            (START0, END0, render_headline), (START_CARD, END_CARD, render_card), (START, END, lambda: render(R, R.parent / "phase1_5pct")),
             (START2, END2, render_phase2), (START3, END3, render_phase3), (START4, END4, render_phase4),
             (START5, END5, render_phase5)):
         if start in text:

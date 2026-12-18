@@ -186,6 +186,21 @@ def test_phase5_refuses_a_failed_check(tmp_path, key, bad):
         render_phase5(tmp_path)
 
 
+
+def test_new_organisations_are_the_ones_outside_the_models_own_table():
+    import polars as pl
+
+    from scripts.new_orgs import split_report
+    rows = [("1", "TruePositive", 0.9, 0.05, 0.05), ("1", "BenignPositive", 0.0, 0.9, 0.1),
+            ("2", "TruePositive", 0.0, 0.8, 0.2), ("2", "FalsePositive", 0.1, 0.1, 0.8)]
+    proba = pl.DataFrame([dict(OrgId=o, label=y, p_TP=a, p_BP=b, p_FP=c, pred=max(
+        zip((a, b, c), LABELS))[1]) for o, y, a, b, c in rows])
+    r = split_report(proba, known={"1"}, threshold=0.01)
+    assert (r["known"]["incidents"], r["new"]["incidents"], r["new"]["organisations"]) == (2, 2, 1)
+    assert r["known"]["tp_missed_rate"] == 0 and r["known"]["tp_autoclosed_rate"] == 0
+    assert r["new"]["tp_missed_rate"] == 1 and r["new"]["tp_autoclosed_rate"] == 1  # missed, and closed
+
+
 def test_the_numbers_on_the_pages_are_the_ones_in_results():
     from scripts.write_results import PAGES, START0, fill
     pages = [p.read_text(encoding="utf-8") for p in PAGES]

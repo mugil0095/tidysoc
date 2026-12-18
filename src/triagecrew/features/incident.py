@@ -4,7 +4,7 @@ import polars as pl
 
 from triagecrew.data.columns import INCIDENT_KEY, TS_FORMAT
 
-MITRE_SEP = ";"  # shortcut: from the paper's examples; confirm on real data (docs/data-notes.md)
+MITRE_SEP = ";"  # confirmed on the real files, e.g. "T1078;T1078.004"
 COUNTED = {"Category": "cat", "EntityType": "ent", "SuspicionLevel": "sus", "LastVerdict": "ver"}
 
 

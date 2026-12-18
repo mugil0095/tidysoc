@@ -23,6 +23,7 @@ action**.
 
 **Where it falls short**
 
+- **It is weak on organisations it has never seen:** macro-F1 0.573 instead of 0.910, and 58.5% of their real attacks graded as harmless (2,007 test incidents). It closes only 4.4% of their incidents by itself, so nearly all still reach the agents. A new customer needs a model trained on their own history.
 - The model still grades 15.6% of real attacks as harmless. Most of those go to the agents and are not closed automatically, but the agents keep the model's grade.
 - The 1.0% limit holds on the whole test set, not on every stretch of it: in the first 2,000 replayed incidents, 18 of 399 real attacks (4.5%) were closed by mistake. That is why people spot-check closed cases.
 - The agents add explanations and a proposed action, not accuracy: macro-F1 0.808 with them, 0.808 without (the same, by design: they may flag the model's grade, not change it).
@@ -71,7 +72,14 @@ $env:TRIAGECREW_JWT_KEY = "any secret of 32 or more characters"
 |---|---|
 | Agents, approvals, guardrails | `src/triagecrew/crew/`, `src/triagecrew/agents/`, `src/triagecrew/guardrails/` |
 | Model, features, router | `src/triagecrew/model/`, `src/triagecrew/features/`, `src/triagecrew/router/` |
-| Facts about the data | [docs/data-notes.md](docs/data-notes.md) |
+| The model and its limits | [docs/model-card.md](docs/model-card.md) |
+| The data and its traps | [docs/data-card.md](docs/data-card.md) |
+| Security: threats, defences, open gaps | [docs/security.md](docs/security.md) |
+| Why it is built this way | [docs/decisions.md](docs/decisions.md) |
 | Deploying it (free hosting or your own server) | [deploy/README.md](deploy/README.md) |
 | Kubernetes and Terraform, run in CI on a throwaway cluster | `deploy/helm/`, `deploy/terraform/` |
 | Monitoring and alerts | [deploy/monitoring/README.md](deploy/monitoring/README.md), one runbook per alert in `docs/runbooks/` |
+
+## Licence
+The code is under the [MIT licence](LICENSE). The data and the models it uses keep their own licences: see the
+[data card](docs/data-card.md).

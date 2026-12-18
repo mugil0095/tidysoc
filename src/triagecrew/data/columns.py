@@ -25,7 +25,7 @@ TS_FORMAT = "%Y-%m-%dT%H:%M:%S%.fZ"  # e.g. 2024-06-04T06:05:15.000Z
 
 # GUIDE has no nulls in entity columns: one placeholder ID per column means "missing".
 # Each is the column's most frequent value, 63-100% of rows in both train and test (checked
-# 2026-12-09, docs/data-notes.md). Compare as strings: synthetic test data uses strings.
+# 2026-12-09, docs/data-card.md). Compare as strings: synthetic test data uses strings.
 MISSING_IDS: dict[str, str] = {
     "DeviceId": "98799", "AccountUpn": "673934", "AccountSid": "441377",
     "AccountObjectId": "425863", "AccountName": "453297", "DeviceName": "153085",

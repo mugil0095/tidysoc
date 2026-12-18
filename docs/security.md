@@ -1,0 +1,46 @@
+# Security: threats, defences and open gaps
+
+triagecrew reads text that attackers can influence and proposes actions on accounts and devices, so it is built as if any alert
+could be hostile. Actions are simulated: it has no access to any real system.
+
+## What is protected
+1. No action without the approval of the right number of people.
+2. No way for an alert to steer the agents.
+3. People's uploaded alerts, and the secrets the app runs with.
+
+## Threats and defences
+| Threat | Defence | Checked by |
+|---|---|---|
+| **Prompt injection:** an alert contains instructions for the agents | Hidden characters are stripped and evidence is passed as marked data. A classifier scores every text an attacker could write; a hit, or a classifier that is down, sends the case to a person. | `tests/test_input_guard.py`, `tests/test_redteam_offline.py`, live red-team in [results.md](results.md#agent-crew-and-guardrails) |
+| **The agents invent evidence or pick a wrong target** | Cited evidence must exist in the case. The target must appear in it and fit the action. Otherwise a person takes over. | `tests/test_output_guard.py` |
+| **The agents act on their own** | Their tools only read. Actions run in a separate step that counts approvals in the database. | `tests/test_crew_graph.py` |
+| **One person approves something far-reaching** | Two different people are needed when five or more devices or accounts would be affected. Names come from the login, not from a form. | `tests/test_output_guard.py`, `tests/test_crew_graph.py` |
+| **Approving something other than what was on screen** | Each decision carries the id of the proposal shown; a changed proposal is refused. | `tests/test_api.py` |
+| **Using rights one does not have** | Four roles, checked by the API on every request. The console only hides buttons. | `tests/test_api.py`, `tests/test_auth.py` |
+| **Reading someone else's uploads** | Uploaded cases are visible to their owner and admins. Others get the same answer as for a case that does not exist. | `tests/test_api.py` |
+| **Overloading the app** | Size limits on requests and files, at most 5,000 rows per upload, a limit on decisions per minute, and a budget of calls, tokens and time per case. | `tests/test_api.py`, `tests/test_serve.py`, `tests/test_llm_client.py` |
+| **Promoting a bad model** | Only an admin can promote, only when four checks pass on the server, with rollback. | `tests/test_api.py` |
+| **Leaked secrets** | Secrets live in the host's settings. gitleaks scans the whole history on every push. The metrics page needs its own token and shows totals only. | `.github/workflows/ci.yml`, `tests/test_api_metrics.py` |
+| **Tampered dependencies** | The image is scanned with Trivy. Tools downloaded by the Kubernetes workflow are checked by SHA-256. | `.github/workflows/` |
+
+Every step of a case is written to an audit trail with the person's name.
+
+## Uploaded data
+Names, addresses and titles are replaced by numbers before anything is stored. Code columns such as `Category` or `ThreatFamily`
+are kept as typed; the upload page lists them. Cases that go to the agents are sent to Google's Gemini API in this form. Do not
+upload real company data to the public demo.
+
+## Open gaps
+- **Anyone who signs in with Hugging Face may correct grades,** and corrections can become training labels. Someone could feed
+  in wrong ones. Today an admin exports labels by hand and the four checks guard promotion. To close it, set
+  `TRIAGECREW_DEFAULT_ROLE=viewer` and name the analysts.
+- **The replacement numbers are not secret.** They come from an unkeyed hash, so someone who already suspects a value, such as a
+  known email address, could confirm it.
+- **The injection classifier misses some attacks** ([results.md](results.md#agent-crew-and-guardrails)), and the attacks it was
+  tested on are synthetic. The output guard and the approval step are there for what gets through.
+- **The audit trail is protected by the code, not by the database.** Someone with the database password could change it.
+- **Login tokens cannot be revoked one by one.** They expire; changing `TRIAGECREW_JWT_KEY` ends them all.
+- **Rate limits are kept in memory,** so they reset on a restart and count per process.
+
+## Reporting a problem
+Use "Report a vulnerability" in this repository's Security tab. Please do not open a public issue for it.

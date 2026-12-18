@@ -1,0 +1,68 @@
+# Model card: incident grading model
+
+**What it does.** It reads one security incident and returns the probability of three grades: real attack (TruePositive),
+real but harmless activity (BenignPositive), and false alarm (FalsePositive). A router then closes the incident or passes it
+to the agents.
+
+**Type.** LightGBM with calibrated (isotonic) probabilities. Inputs are 120 numbers per incident: counts of alert categories,
+entity types, verdicts and MITRE ATT&CK techniques, the duration, and how the organisation's and the main detector's past
+incidents were graded.
+
+**Versions.** `models/phase1` is v1, in production. A candidate runs in shadow next to it: it scores the same incidents and
+decides nothing.
+
+## Use
+- **Meant for:** a first sorting of incidents in GUIDE's format, from organisations it was trained on,
+  in a demo, with people checking.
+- **Not meant for:** closing alerts in a real security team without new training and a new threshold on that team's data;
+  judging people; any use where nobody checks the closed cases.
+
+## Results
+<!-- card:start -->
+| On the GUIDE test split | v1 (production) | v3 (candidate) |
+|---|---|---|
+| Trained on (incidents) | 150,014 | 601,041 |
+| Validation incidents | 26,474 | 106,067 |
+| Test incidents | 303,220 | 303,220 |
+| Macro-F1 | **0.909** | **0.921** |
+| Real attacks: precision / recall | 0.904 / 0.844 | 0.910 / 0.869 |
+| Benign positives: precision / recall | 0.929 / 0.955 | 0.943 / 0.958 |
+| False positives: precision / recall | 0.911 / 0.910 | 0.921 / 0.925 |
+| Real attacks graded as harmless | 15.6% | 13.1% |
+| Incidents closed automatically | 51.0% | 61.8% |
+| Real attacks closed automatically | 0.78% | 0.90% |
+
+**Organisations it knows, and organisations it has never seen** (v1, the same test split; `python -m scripts.new_orgs`):
+
+| | In its training data | New |
+|---|---|---|
+| Organisations | 3,215 | 1,185 |
+| Incidents | 301,213 | 2,007 |
+| Macro-F1 | **0.910** | **0.573** |
+| Real attacks graded as harmless | 15.4% | 58.5% |
+| Incidents closed automatically | 51.3% | 4.4% |
+| Real attacks closed automatically | 0.77% of 62,227 | 1.60% of 313 |
+<!-- card:end -->
+
+Baselines, the confidence bound on the router and the run on early traffic are in [results.md](results.md). Training data and
+its limits are in the [data card](data-card.md).
+
+## How it was chosen
+- 15% of the training incidents are held out for validation. The settings, the calibration and the router's threshold were all
+  chosen on that same 15%, so validation numbers are slightly optimistic. The test split was used only to report.
+- The threshold is set so that at most 1% of real attacks are closed, with 95% confidence (Clopper-Pearson bound).
+- After-the-fact labels (what analysts did about an alert) are never inputs.
+
+## Known weaknesses
+- **It leans on the organisation's history, and a new organisation has none.** The second table above shows the effect: for new
+  organisations it misses most real attacks, though it closes few incidents by itself. Alerts uploaded to the demo always come
+  from a new organisation, so do not trust their grades.
+- **It does worse on some stretches of traffic** than on the test split as a whole, and then closes more real attacks than the
+  1% limit: see the replay table in [results.md](results.md#next-model-and-drift).
+- **The explanations (SHAP) describe the model before calibration,** so they show direction and rank, not exact probabilities.
+- **The data covers a few weeks of 2024.** Attacks change; the console shows how far recent incidents have drifted from the
+  training data.
+
+## Changing it
+People's corrections become labels, and a retrained model ships as a candidate. An admin can promote it only when four
+checks pass, and can roll back: [runbook](runbooks/model-promotion.md).

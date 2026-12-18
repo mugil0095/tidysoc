@@ -1,0 +1,20 @@
+{
+  "known": {
+    "organisations": 3215,
+    "incidents": 301213,
+    "real_attacks": 62227,
+    "macro_f1": 0.9097086743512331,
+    "tp_missed_rate": 0.15367927105597248,
+    "autoclosed_share": 0.5134672142304615,
+    "tp_autoclosed_rate": 0.007745833802047343
+  },
+  "new": {
+    "organisations": 1185,
+    "incidents": 2007,
+    "real_attacks": 313,
+    "macro_f1": 0.5734023099684472,
+    "tp_missed_rate": 0.5846645367412141,
+    "autoclosed_share": 0.04434479322371699,
+    "tp_autoclosed_rate": 0.01597444089456869
+  }
+}
