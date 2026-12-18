@@ -65,7 +65,7 @@ jobs:
           python3 -m py_compile deploy/space_app.py scripts/push_space.py
       - name: Compose smoke test (Postgres + app + backup; login enforced; restart keeps data)
         run: |
-          printf 'POSTGRES_PASSWORD=%s\nTRIAGECREW_JWT_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+          printf 'POSTGRES_PASSWORD=%s\nTRIAGECREW_JWT_KEY=%s\nMETRICS_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
           docker compose up -d --no-build postgres app backup
           for i in $(seq 90); do curl -fs localhost:7860/api/healthz && break; sleep 2; done
           TOKEN=$(docker compose exec -T app python -m triagecrew.api.token_cli --sub ci --role admin)
@@ -79,6 +79,15 @@ jobs:
           AGAIN=$(curl -fs -H "$H" -H 'Content-Type: application/json' -d '{"org_id":"1","incident_id":"2"}' localhost:7860/api/incidents)
           test "$JOB" = "$AGAIN"   # same job id after a restart: the queue lives in Postgres
           ls backups/triagecrew-*.sql.gz
+      - name: Monitoring profile (Prometheus scrapes the app, rules load, Grafana shows the dashboard)
+        run: |
+          docker compose --profile monitoring up -d --no-build prometheus grafana
+          retry() { for i in $(seq 45); do "$@" >/tmp/out 2>&1 && return 0; sleep 2; done; echo "FAIL: $*"; cat /tmp/out; return 1; }
+          up() { curl -fsG localhost:9090/api/v1/query --data-urlencode 'query=up{job="triagecrew"}' | jq -e '.data.result[0].value[1] == "1"'; }
+          rules() { curl -fs localhost:9090/api/v1/rules | jq -e '[.data.groups[].rules[] | select(.health != "err")] | length == 6'; }
+          dashboard() { curl -fs -u admin:admin localhost:3000/api/dashboards/uid/triagecrew | jq -e '.dashboard.title == "triagecrew"'; }
+          panel() { curl -fsG -u admin:admin localhost:3000/api/datasources/proxy/uid/prometheus/api/v1/query --data-urlencode 'query=triagecrew_jobs' | jq -e '.data.result | length > 0'; }
+          retry up; retry rules; retry dashboard; retry panel
       - name: Logs on failure
         if: failure()
-        run: docker compose logs --tail 100
+        run: docker compose --profile monitoring logs --tail 100

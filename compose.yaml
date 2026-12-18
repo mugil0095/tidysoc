@@ -1,4 +1,5 @@
 # docker compose up -d        (copy .env.example to .env first)
+# docker compose --profile monitoring up -d   also starts Prometheus and Grafana (deploy/monitoring/README.md)
 # app = API at /api + console at / + worker thread (when ./data/processed holds the GUIDE evidence), one port.
 services:
   postgres:
@@ -23,6 +24,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}           # empty: the built-in chain of free models
       REPLAY_LIMIT: ${REPLAY_LIMIT:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}         # empty: /api/metrics stays off
       WORKER_IDLE_MAX_S: ${WORKER_IDLE_MAX_S:-2}   # own Postgres: no need to let it sleep (deploy/README.md)
     volumes:
       - ./data/processed:/app/data/processed:ro   # GUIDE evidence (not in the image or the repo); optional
@@ -45,6 +47,32 @@ services:
     restart: unless-stopped
     profiles: [public]                         # only on a server with a public IP
 
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    configs: [{source: prometheus, target: /etc/prometheus/prometheus.yml}]
+    volumes:
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    depends_on: [app]
+    ports: ["127.0.0.1:9090:9090"]
+    restart: unless-stopped
+    profiles: [monitoring]
+
+  grafana:
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
+    environment:
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    configs:
+      - {source: grafana-datasource, target: /etc/grafana/provisioning/datasources/prometheus.yml}
+      - {source: grafana-dashboards, target: /etc/grafana/provisioning/dashboards/triagecrew.yml}
+    volumes:
+      - ./deploy/monitoring/dashboard.json:/var/lib/grafana/dashboards/triagecrew.json:ro
+      - grafanadata:/var/lib/grafana
+    depends_on: [prometheus]
+    ports: ["127.0.0.1:3000:3000"]             # first login admin / admin, then it asks for a password of your own
+    restart: unless-stopped
+    profiles: [monitoring]
+
   backup:
     image: postgres:17
     environment:
@@ -57,7 +85,30 @@ services:
       postgres: {condition: service_healthy}
     restart: unless-stopped
 
+configs:                                       # inline, so the token from .env never lands in a file of the repo
+  prometheus:
+    content: |
+      global: {scrape_interval: 30s, evaluation_interval: 30s}
+      rule_files: [/etc/prometheus/alerts.yml]
+      scrape_configs:
+        - job_name: triagecrew
+          metrics_path: /api/metrics
+          authorization: {credentials: "${METRICS_TOKEN:-unset}"}
+          static_configs: [{targets: ["app:7860"]}]
+  grafana-datasource:
+    content: |
+      apiVersion: 1
+      datasources:
+        - {name: Prometheus, uid: prometheus, type: prometheus, access: proxy, url: "http://prometheus:9090", isDefault: true}
+  grafana-dashboards:
+    content: |
+      apiVersion: 1
+      providers:
+        - {name: triagecrew, type: file, options: {path: /var/lib/grafana/dashboards}}
+
 volumes:
   pgdata:
+  promdata:
+  grafanadata:
   hfcache:
   caddydata:

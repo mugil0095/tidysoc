@@ -1,4 +1,20 @@
-# Monitoring the live Space with Grafana Cloud (free tier)
+# Monitoring
+
+Everything here is in open formats: `/api/metrics` (Prometheus text), `alerts.yml` (Prometheus rules) and
+`dashboard.json` (Grafana). Use whichever fits; the app runs without any of it.
+
+## Your own copy: open source Prometheus and Grafana
+No account, no trial. In `.env` (see `.env.example`) set `METRICS_TOKEN` to any random string, then:
+```
+docker compose --profile monitoring up -d
+```
+- Grafana: http://localhost:3000, Dashboards -> triagecrew. First login `admin` / `admin`, then it asks for your own
+  password.
+- Prometheus: http://localhost:9090, the six alert rules are under Alerts.
+- Both answer only on this machine. Alerts show on those pages; to be emailed, add your own contact point in Grafana or an
+  Alertmanager.
+
+# The live Space: Grafana Cloud (free plan)
 
 `deploy/terraform/grafana/` creates, in your Grafana Cloud stack: a scrape job for `<Space>/api/metrics` (every 60 s,
 bearer token), the dashboard `dashboard.json`, the six alert rules of `alerts.yml` (one source, also tested by
@@ -11,8 +27,7 @@ one, and drift at most once an hour, so the jobs, cases and drift panels can be 
 the app; the worker, model and request panels are always live. If compute hours still climb by about 6 a day (0.25 CU
 around the clock), the database is not sleeping: turn the scrape job off and find out what keeps it awake.
 
-Optional: the app runs without it, and its metrics, alert rules and dashboard are in open formats that a Prometheus and
-Grafana of your own read too. A new Grafana Cloud account starts with a 14-day trial; no card is needed, and it can go on
+Only the owner of a hosted Space without a server of their own needs this part. A new Grafana Cloud account starts with a 14-day trial; no card is needed, and it can go on
 with the free plan afterwards.
 
 ## One-time steps (you)

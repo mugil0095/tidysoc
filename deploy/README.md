@@ -53,6 +53,7 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 - Roll back: Actions, deploy, Run workflow with an older commit.
 
 ## Alternative: your own Linux VM
-`compose.yaml` runs the same app with its own Postgres and nightly backups; `--profile public` adds Caddy (HTTPS on
+`compose.yaml` runs the same app with its own Postgres and nightly backups; `--profile monitoring` adds open source
+Prometheus and Grafana (`deploy/monitoring/README.md`); `--profile public` adds Caddy (HTTPS on
 80/443). `deploy/setup_vm.sh <hostname>` prepares a fresh Ubuntu VM (Docker, firewall, `.env` with random secrets);
 then copy the repo to `/opt/triagecrew` and run `docker compose --profile public up -d --build`.
