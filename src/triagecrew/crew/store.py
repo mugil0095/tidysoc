@@ -142,6 +142,13 @@ class CaseStore:
         return self._x("UPDATE cases SET status = ?, updated_at = ? WHERE case_id = ? AND status = ?",
                        (to_status, time.time(), case_id, from_status)) == 1
 
+    def release_decisions(self, older_than_s: float = 300) -> int:
+        """Cases still 'deciding' after `older_than_s` wait for a decision again: a process died or lost the database
+        in the middle of one. A decision in progress takes seconds (no LLM; one statement waits 30 s at most)."""
+        now = time.time()
+        return self._x("UPDATE cases SET status = 'awaiting_approval', updated_at = ? "
+                       "WHERE status = 'deciding' AND updated_at < ?", (now, now - older_than_s))
+
     def get(self, case_id: str) -> dict | None:
         rows = self._rows("SELECT * FROM cases WHERE case_id = ?", (case_id,))
         return rows[0] if rows else None
@@ -215,6 +222,13 @@ class CaseStore:
         once instead of after their lease. Only for the worker itself, which runs one job at a time."""
         return self._x("UPDATE jobs SET status = 'queued', updated_at = ? WHERE status = 'running' AND worker = ?",
                        (time.time(), worker))
+
+    def run_again(self, case_id: str) -> bool:
+        """Queues the case's job whatever became of it. False while a worker holds it: that worker finishes it, or it
+        is handed out again (requeue_own, or the end of its lease)."""
+        self.enqueue(tuple(case_id.split(":")), source="run_again")
+        return self._x("UPDATE jobs SET status = 'queued', reason = 'crew state not saved', not_before = 0, "
+                       "updated_at = ? WHERE case_key = ? AND status <> 'running'", (time.time(), case_id)) == 1
 
     def finish_job(self, job_id: str, status: str, reason: str | None = None) -> None:
         self._x("UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE job_id = ?",

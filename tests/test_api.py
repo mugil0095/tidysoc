@@ -61,6 +61,18 @@ def test_decision_on_a_closed_case_is_refused_and_audited(api):
     assert cases.audit_log(CASE)[-1]["event"] == "decision_ignored"
 
 
+def test_a_decision_that_did_not_count_never_looks_like_success(api, monkeypatch):
+    client, cases = api()
+    cases.create("5:6", "5", "6")
+    cases.update("5:6", status="awaiting_approval")  # a database error kept the crew's state from being saved
+    r = client.post("/cases/5:6/decision", json={"approve": False}, headers=tok("alice", "approver"))
+    assert r.status_code == 409 and "not recorded" in r.json()["detail"]
+    real = cases.claim
+    monkeypatch.setattr(cases, "claim", lambda c, old, new: cases.update(c, status="deciding") or real(c, old, new))
+    r = client.post(f"/cases/{CASE}/decision", json={"approve": False}, headers=tok("bob", "approver"))
+    assert r.status_code == 409  # someone else was faster, after this request had seen the case waiting
+
+
 def test_unknown_case_bad_ids_and_big_bodies(api):
     client, _ = api()
     h = tok("root", "admin")

@@ -14,12 +14,13 @@ import traceback
 import uuid
 from pathlib import Path
 
-from triagecrew.crew.graph import no_proposal_yet, run_case
+from triagecrew.crew.graph import kept_status, run_case
 from triagecrew.crew.store import ACTIVITY, DB_ERRORS, CaseStore
 
 SPOT_CHECK_RATE = 0.02
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
 IDLE_MAX_S = 1800  # longest wait between looks for a job: Neon's free database sleeps after 5 idle minutes
+DECIDING_S = 30  # a person is deciding on the case: look again then
 RETRY_S, RETRY_MAX_S = 5, 600  # waits after a database error: the longest still lets a free database sleep
 
 
@@ -120,12 +121,16 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
                 shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
         if info["route"] == "fast_path":
             existing = cases.get(case_id)
-            # a case left by an LLM outage or by a worker that died mid-investigation has no proposal yet,
-            # so the model's routing can still close it
-            if not existing or no_proposal_yet(existing):
+            # a case left by an LLM outage or by a worker that died mid-investigation has no proposal a person
+            # could have decided on, so the model's routing can still close it
+            kept = kept_status(crew, cases, existing)
+            if kept == "deciding":
+                cases.defer_job(job["job_id"], "deciding", DECIDING_S)
+                return "deferred"
+            if not kept:
                 if not existing:
                     cases.create(case_id, *key)
-                cases.update(case_id, status="auto_closed", reason=f"model:{info['pred']}",
+                cases.update(case_id, status="auto_closed", reason=f"model:{info['pred']}", proposal_json=None,
                              verdict_json=json.dumps({"grade": info["pred"], "source": "phase1_model"} | info,
                                                      default=str))
                 cases.audit(case_id, "auto_closed", **info)
@@ -135,6 +140,9 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             return "auto_closed"
         cases.audit(case_id, "routed_to_crew", **info)
         status = run_case(crew, cases, key)
+        if status == "deciding":
+            cases.defer_job(job["job_id"], "deciding", DECIDING_S)
+            return "deferred"
         if status == "escalated" and cases.get(case_id)["reason"] == "llm_unavailable":
             cases.defer_job(job["job_id"], "llm_unavailable", defer_s)  # quota/outage: try again later
             return "deferred"
@@ -200,6 +208,7 @@ def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, p
             return result
 
     def repair() -> None:
+        cases.release_decisions()
         if requeued := cases.requeue_stuck():
             print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
         if pruned := cases.prune():

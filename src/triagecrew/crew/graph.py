@@ -32,6 +32,10 @@ TP = "TruePositive"
 OVERRIDE_CONFIDENCE = 0.9
 
 
+class NotCounted(RuntimeError):
+    """A person's decision was not recorded and has no effect; the text tells them so."""
+
+
 class CaseState(TypedDict, total=False):
     case_id: str
     key: list[str]
@@ -150,7 +154,8 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
         return {"status": "awaiting_approval", "approvers_needed": needed}
 
     def approval(s: CaseState) -> dict:
-        # Re-runs from the top on every resume; add_approval is idempotent per (case, person).
+        # Re-runs from the top on every resume. Only the approvals table counts: decide() writes a decision there
+        # before it resumes, so an answer the graph kept from a failed resume is never used.
         cid, needed = s["case_id"], s["approvers_needed"]
         while True:
             decisions = cases.approvals(cid)
@@ -160,12 +165,14 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
             approvers = [d["approver"] for d in decisions if d["decision"] == "approve"]
             if len(approvers) >= needed:
                 return {"status": "approved", "approved_by": approvers}
-            answer = interrupt({"case_id": cid, "proposal": s["proposal"], "approvers_needed": needed,
-                                "approved_by": approvers})
-            cases.add_approval(cid, str(answer["approver"]), "approve" if answer["approve"] else "reject")
+            interrupt({"case_id": cid, "proposal": s["proposal"], "approvers_needed": needed,
+                       "approved_by": approvers})
 
     def act(s: CaseState) -> dict:
-        p = ActionProposal.model_validate(s["proposal"])
+        p, cid = ActionProposal.model_validate(s["proposal"]), s["case_id"]
+        if any(d["decision"] == "reject" for d in cases.approvals(cid)) and not cases.actions(cid):
+            cases.update(cid, status="rejected")  # rejected after an approval whose action had failed
+            return {"status": "rejected"}
         cases.add_action(s["case_id"], p.action, p.target_col, p.target_value, ",".join(s["approved_by"]))
         cases.update(s["case_id"], status="actioned")
         cases.audit(s["case_id"], "action_simulated", action=p.action, approved_by=s["approved_by"])
@@ -218,28 +225,35 @@ def no_proposal_yet(case: dict | None) -> bool:
                            or (case["status"] == "escalated" and case["reason"] == "llm_unavailable"))
 
 
-def cut_off(graph, cases: CaseStore, case: dict | None) -> bool:
-    """The case says awaiting_approval, but a database error or a dying worker kept the crew's state from being saved
-    at the approval step, so no approval could be acted on. With nobody's decision on it yet, it is taken back to be
-    investigated again (atomically: a decision being made now wins)."""
-    return (bool(case) and case["status"] == "awaiting_approval"
-            and graph.get_state(_config(case["case_id"])).next != ("approval",)
-            and not cases.approvals(case["case_id"])
-            and cases.claim(case["case_id"], "awaiting_approval", "investigating"))
+def approval_lost(graph, cases: CaseStore, case_id: str) -> bool:
+    """The case says it awaits approval, but a database error or a dying worker kept the crew's state from being saved
+    at the approval step, so a decision could not be acted on. Never true once somebody's decision is recorded."""
+    return graph.get_state(_config(case_id)).next != ("approval",) and not cases.approvals(case_id)
+
+
+def kept_status(graph, cases: CaseStore, case: dict | None) -> str | None:
+    """None if the case may be investigated, or closed by the routing: it is new, has no proposal yet, or its approval
+    was lost (then it is taken back here). Else the status it keeps; 'deciding' means look again soon."""
+    if not case or no_proposal_yet(case):
+        return None
+    if case["status"] == "awaiting_approval" and approval_lost(graph, cases, case["case_id"]):
+        # atomic: a person may have started deciding since `case` was read
+        return None if cases.claim(case["case_id"], "awaiting_approval", "investigating") else "deciding"
+    return case["status"]
 
 
 def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
     case_id = f"{key[0]}:{key[1]}"
     existing = cases.get(case_id)
-    retry = no_proposal_yet(existing) or cut_off(graph, cases, existing)
-    if existing and not retry:  # never re-investigate: approvals belong to the proposal they were given for
-        cases.audit(case_id, "rerun_refused", status=existing["status"])
-        return existing["status"]
-    if retry:
-        cases.update(case_id, status="investigating", reason=None)
+    if kept := kept_status(graph, cases, existing):  # approvals belong to the proposal they were given for
+        if kept != "deciding":
+            cases.audit(case_id, "rerun_refused", status=kept)
+        return kept
+    if existing:
+        cases.update(case_id, status="investigating", reason=None, proposal_json=None)
     else:
         cases.create(case_id, *key)
-    cases.audit(case_id, "retried" if retry else "started")
+    cases.audit(case_id, "retried" if existing else "started")
     graph.invoke({"case_id": case_id, "key": list(key), "started": time.time(), "status": "investigating",
                   "reason": "", "verdict": None, "proposal": None, "budget_calls": 0, "budget_tokens": 0},
                  _config(case_id))
@@ -247,19 +261,37 @@ def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
 
 
 def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool) -> str:
+    """Records one person's decision and lets the crew act on it. Returns the case's new status, or raises NotCounted
+    if the decision was not recorded; after any other error the same person may simply decide again."""
     approver = approver.strip().casefold()  # "Alice " and "alice" are one person
     if not approver:
         raise ValueError("approver name is required")
+    answer = "approve" if approve else "reject"
+    cases.release_decisions()
     if not cases.claim(case_id, "awaiting_approval", "deciding"):  # one decision at a time
-        case = cases.get(case_id)
-        cases.audit(case_id, "decision_ignored", approver=approver, approve=approve,
-                    status=case["status"] if case else None)
-        return case["status"] if case else "unknown"
-    cases.audit(case_id, "decision", approver=approver, approve=approve)
+        status = (cases.get(case_id) or {"status": "unknown"})["status"]
+        cases.audit(case_id, "decision_ignored", approver=approver, approve=approve, status=status)
+        raise NotCounted(f"Your decision was not recorded: the case is {status}, not awaiting approval.")
     try:
-        graph.invoke(Command(resume={"approver": approver, "approve": approve}), _config(case_id))
+        if approval_lost(graph, cases, case_id):
+            cases.audit(case_id, "decision_not_counted", approver=approver, approve=approve,
+                        reason="crew state not saved")
+            if cases.run_again(case_id):  # else its worker is not done with it and will take it back itself
+                cases.update(case_id, proposal_json=None)
+                cases.claim(case_id, "deciding", "investigating")
+            raise NotCounted("Your decision was not recorded: the investigation of this case was cut off and has to be "
+                             "finished or run again. Please read the new proposal when it is ready, and decide then.")
+        earlier = {d["approver"]: d["decision"] for d in cases.approvals(case_id)}.get(approver, answer)
+        if earlier != answer:
+            cases.audit(case_id, "decision_ignored", approver=approver, approve=approve,
+                        status=f"already chose {earlier}")
+            raise NotCounted(f"Your decision was not recorded: you already chose '{earlier}' on this case, and one "
+                             "person's first decision stands.")
+        cases.audit(case_id, "decision", approver=approver, approve=approve)
+        cases.add_approval(case_id, approver, answer)  # before the crew resumes: it only reads this table
+        graph.invoke(Command(resume=answer), _config(case_id))
     finally:
-        cases.claim(case_id, "deciding", "awaiting_approval")  # still waiting (or the resume failed)
+        cases.claim(case_id, "deciding", "awaiting_approval")  # still waiting, or something above failed
     return cases.get(case_id)["status"]
 
 

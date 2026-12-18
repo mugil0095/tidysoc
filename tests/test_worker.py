@@ -12,7 +12,7 @@ import psycopg_pool
 import pytest
 
 from tests.test_crew_graph import CONTAIN, FINISH, TP
-from triagecrew.crew.graph import decide
+from triagecrew.crew.graph import NotCounted, decide
 from triagecrew.crew.store import ACTIVITY, CaseStore
 from triagecrew.llm.client import LLMUnavailable
 from triagecrew.worker import ProductionModel, ShadowModel, process, run
@@ -591,3 +591,29 @@ def test_the_status_shows_a_switch_whose_audit_failed(idle, monkeypatch):
     idle.go(5100, {5000: lambda: idle.other.set_production("v2", "root"),
                    5003: lambda: shown.append(idle.go.seen.status["model"])})
     assert shown == ["v2"]
+
+
+def test_the_worker_start_releases_a_case_left_deciding_by_a_dead_process(idle, monkeypatch):
+    for case, age in (("1:2", 301), ("3:4", 10)):  # 3:4 may be a decision in another process right now
+        idle.cases.create(case, *case.split(":"))
+        idle.cases.update(case, status="deciding")
+        idle.cases._x("UPDATE cases SET updated_at = ? WHERE case_id = ?", (1.8e9 - age, case))
+    idle.go(1)
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval" and idle.cases.get("3:4")["status"] == "deciding"
+
+
+def test_a_rejection_during_an_outage_wakes_the_worker_and_is_on_record(idle, monkeypatch):
+    fails(monkeypatch, idle.cases, "audit", lambda case, event: event == "awaiting_approval")
+    told = []
+
+    def reject():
+        try:
+            decide(idle.graph, idle.cases, "1:2", "alice", approve=False)
+        except NotCounted as e:
+            told.append(str(e))
+    seen = idle.go(5100, {5000: lambda: idle.other.enqueue(("1", "2"), "api"), 5003: reject},
+                   script=[FINISH, TP, CONTAIN] * 2)
+    assert "not recorded" in told[0] and seen.scored[-1][2] <= 5004  # at once, not at the next try (5005)
+    assert "decision_not_counted" in [e["event"] for e in idle.cases.audit_log("1:2")]
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval" and idle.cases.actions("1:2") == []
+    assert decide(idle.graph, idle.cases, "1:2", "bob", approve=True) == "actioned"

@@ -1,13 +1,16 @@
 import json
+import random
+import sqlite3
 
 import pytest
 
 from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
 from triagecrew.agents.schemas import ActionProposal, InvestigatorStep, Verdict
-from triagecrew.crew.graph import build_crew, decide, run_case
+from triagecrew.crew.graph import NotCounted, build_crew, decide, run_case
 from triagecrew.crew.store import CaseStore
 from triagecrew.guardrails.input import PromptGuard
 from triagecrew.llm.client import LLMUnavailable, SchemaError
+from triagecrew.worker import process
 
 KEY = ("1", "2")
 CASE = "1:2"
@@ -37,8 +40,9 @@ def test_reject_never_acts_even_if_approved_later(env):
     graph, cases, _ = env([FINISH, TP, CONTAIN])
     run_case(graph, cases, KEY)
     assert decide(graph, cases, CASE, "alice", approve=False) == "rejected"
-    assert decide(graph, cases, CASE, "bob", approve=True) == "rejected"
-    assert _actions(cases) == []
+    with pytest.raises(NotCounted, match="rejected, not awaiting approval"):
+        decide(graph, cases, CASE, "bob", approve=True)
+    assert cases.get(CASE)["status"] == "rejected" and _actions(cases) == []
 
 
 def test_two_approver_case_needs_two_different_people(env):
@@ -210,7 +214,9 @@ def test_concurrent_decision_is_ignored_while_another_is_in_progress(env):
     graph, cases, _ = env([FINISH, TP, CONTAIN])
     run_case(graph, cases, KEY)
     cases.update(CASE, status="deciding")  # another approver's decision is being applied right now
-    assert decide(graph, cases, CASE, "bob", approve=False) == "deciding"
+    with pytest.raises(NotCounted, match="deciding"):
+        decide(graph, cases, CASE, "bob", approve=False)
+    assert cases.get(CASE)["status"] == "deciding"  # the decision in progress keeps the case
     cases.update(CASE, status="awaiting_approval")
     assert decide(graph, cases, CASE, "alice", approve=True) == "actioned"
 
@@ -242,3 +248,214 @@ def test_an_awaiting_case_is_taken_back_only_if_its_state_was_lost_and_nobody_de
     assert (llm.calls > before) == investigated_again
     assert (cases.audit_log(CASE)[-1]["event"] == "rerun_refused") != investigated_again
     assert len(cases.approvals(CASE)) == decided
+
+
+# ---------- decisions and database errors: through the real graph, checkpointer and worker step ----------
+DOWN = sqlite3.OperationalError("disk I/O error")
+
+
+def fails_once(monkeypatch, obj, name, when=lambda *a: True, nth=1):
+    """The nth call of obj.name for which `when(*args)` holds raises a database error; all others are real."""
+    real, seen = getattr(obj, name), []
+
+    def call(*a, **kw):
+        if when(*a):
+            seen.append(a)
+            if len(seen) == nth:
+                raise DOWN
+        return real(*a, **kw)
+    monkeypatch.setattr(obj, name, call)
+    return seen
+
+
+def by_schema(llm):
+    """The crew's answers whatever is asked when: a cut-off run stops at any step."""
+    def structured(system, user, schema, budget):
+        llm.calls += 1
+        return {InvestigatorStep: FINISH, Verdict: TP, ActionProposal: CONTAIN}[schema]
+    llm.structured = structured
+
+
+def work(graph, cases, route="crew"):
+    """The worker's next job, as run() hands it to process()."""
+    job = cases.claim_job("w")
+    return process(job, cases, lambda key, features=False: {"pred": "TruePositive", "p_TP": 0.9, "route": route}
+                   | ({"features": [1.0]} if features else {}), graph, rng=random.Random(1)) if job else None
+
+
+def events(cases):
+    return [(e["event"], json.loads(e["detail_json"])) for e in cases.audit_log(CASE)]
+
+
+@pytest.mark.parametrize("approve", [False, True])
+@pytest.mark.parametrize("failing", [1, 2, 3, 4, 5, 6, "audit"])
+def test_a_decision_on_a_case_whose_state_was_lost_is_refused_and_never_used(env, monkeypatch, failing, approve):
+    graph, cases, llm = env([])
+    by_schema(llm)
+    if failing == "audit":
+        fails_once(monkeypatch, cases, "audit", lambda case, event: event == "awaiting_approval")
+    else:
+        fails_once(monkeypatch, graph.checkpointer, "put", nth=failing)
+    cases.enqueue(KEY, "t")
+    with pytest.raises(sqlite3.OperationalError):
+        work(graph, cases)
+    cases.update(CASE, status="awaiting_approval")  # what a person sees until the worker tries again
+    calls = llm.calls
+    with pytest.raises(NotCounted, match="not recorded"):
+        decide(graph, cases, CASE, "alice", approve=approve)
+    assert llm.calls == calls and cases.approvals(CASE) == [] and _actions(cases) == []
+    assert ("decision_not_counted", {"approver": "alice", "approve": approve,
+                                     "reason": "crew state not saved"}) in events(cases)
+    cases.requeue_own("w")  # the worker is back
+    assert work(graph, cases) == "awaiting_approval" and _actions(cases) == []
+    assert decide(graph, cases, CASE, "bob", approve=True) == "actioned"
+    assert [a["approved_by"] for a in _actions(cases)] == ["bob"]
+
+
+def lost_state(graph, cases, job="done"):
+    """A case that says awaiting_approval while the crew's state was never saved there."""
+    cases.enqueue(KEY, "t")
+    if job != "queued":
+        claimed = cases.claim_job("w-dead")
+        if job != "running":
+            cases.finish_job(claimed["job_id"], job)
+    cases.create(CASE, *KEY)
+    cases.update(CASE, status="awaiting_approval", approvers_needed=1, proposal_json=CONTAIN.model_dump_json())
+
+
+@pytest.mark.parametrize("job", ["done", "failed", "queued"])
+def test_a_refused_decision_gets_the_case_investigated_again_whatever_its_job(env, job):
+    from triagecrew.crew.store import ACTIVITY
+
+    graph, cases, llm = env([])
+    by_schema(llm)
+    lost_state(graph, cases, job)
+    writes = ACTIVITY.writes
+    with pytest.raises(NotCounted):
+        decide(graph, cases, CASE, "alice", approve=False)
+    assert ACTIVITY.writes > writes  # wakes an idle worker
+    case = cases.get(CASE)
+    assert case["status"] == "investigating" and case["proposal_json"] is None  # no old proposal on show
+    assert work(graph, cases) == "awaiting_approval"
+    assert decide(graph, cases, CASE, "bob", approve=True) == "actioned"
+
+
+def test_a_decision_while_the_worker_still_holds_the_job_leaves_the_case_to_the_worker(env):
+    graph, cases, llm = env([])
+    by_schema(llm)
+    lost_state(graph, cases, "running")  # perhaps just about to save its state: not ours to restart
+    with pytest.raises(NotCounted):
+        decide(graph, cases, CASE, "alice", approve=True)
+    assert cases.get(CASE)["status"] == "awaiting_approval" and cases.jobs()[0]["status"] == "running"
+    assert cases.get(CASE)["proposal_json"]
+
+
+def test_a_rerun_during_a_decision_waits_and_leaves_no_dead_end(env, monkeypatch):
+    graph, cases, llm = env([])
+    by_schema(llm)
+    lost_state(graph, cases, "queued")
+    real, reruns = cases.audit, []
+
+    def audit(case_id, event, **detail):
+        if event == "decision_not_counted":  # the case is `deciding` right now
+            reruns.append(work(graph, cases))
+        real(case_id, event, **detail)
+    monkeypatch.setattr(cases, "audit", audit)
+    with pytest.raises(NotCounted):
+        decide(graph, cases, CASE, "alice", approve=True)
+    assert reruns == ["deferred"]
+    assert work(graph, cases) == "awaiting_approval"
+    assert decide(graph, cases, CASE, "bob", approve=True) == "actioned"
+
+
+def test_the_fast_path_waits_for_a_decision_and_closes_a_cut_off_case(env):
+    graph, cases, _ = env([])
+    lost_state(graph, cases, "queued")  # a promotion changed the routing since the first run
+    cases.update(CASE, status="deciding")
+    assert work(graph, cases, "fast_path") == "deferred"
+    cases.update(CASE, status="awaiting_approval")
+    cases._x("UPDATE jobs SET not_before = 0")
+    assert work(graph, cases, "fast_path") == "auto_closed"
+    case = cases.get(CASE)
+    assert case["status"] == "auto_closed" and case["proposal_json"] is None
+
+
+def test_the_fast_path_leaves_a_case_that_waits_properly(env):
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    cases.enqueue(KEY, "t")
+    work(graph, cases, "fast_path")
+    assert cases.get(CASE)["status"] == "awaiting_approval" and cases.get(CASE)["proposal_json"]
+    assert decide(graph, cases, CASE, "alice", approve=True) == "actioned"
+
+
+@pytest.mark.parametrize("event", ["decision", "recording"])
+def test_a_database_error_before_a_decision_is_recorded_leaves_the_case_decidable(env, monkeypatch, event):
+    graph, cases, _ = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    if event == "decision":
+        fails_once(monkeypatch, cases, "audit", lambda case, e: e == "decision")
+    else:
+        fails_once(monkeypatch, cases, "add_approval")
+    with pytest.raises(sqlite3.OperationalError):
+        decide(graph, cases, CASE, "alice", approve=True)
+    assert cases.get(CASE)["status"] == "awaiting_approval" and cases.approvals(CASE) == []
+    # alice's failed approval must not come back through the crew's saved state
+    assert decide(graph, cases, CASE, "bob", approve=False) == "rejected"
+    assert _actions(cases) == []
+
+
+def test_a_case_left_deciding_is_released_after_five_minutes_and_nobody_counts_twice(env, monkeypatch):
+    graph, cases, _ = env([FINISH, TP, CONTAIN], store=FakeStore(devices=5))
+    run_case(graph, cases, KEY)
+    fails_once(monkeypatch, cases, "claim", lambda case, old, new: old == "deciding")
+    with pytest.raises(sqlite3.OperationalError):
+        decide(graph, cases, CASE, "alice", approve=True)
+    assert cases.get(CASE)["status"] == "deciding"
+    with pytest.raises(NotCounted, match="deciding"):  # could still be in progress somewhere
+        decide(graph, cases, CASE, "bob", approve=True)
+    cases._x("UPDATE cases SET updated_at = updated_at - 301")
+    assert decide(graph, cases, CASE, "alice", approve=True) == "awaiting_approval"  # still one person
+    assert decide(graph, cases, CASE, "bob", approve=True) == "actioned"
+    assert [a["approved_by"] for a in _actions(cases)] == ["alice,bob"]
+
+
+@pytest.mark.parametrize("step,who,approve,status,acted", [
+    ("add_action", "alice", True, "actioned", 1),   # the approved action is done on the next try
+    ("add_action", "bob", True, "actioned", 1),
+    ("add_action", "bob", False, "rejected", 0),    # nothing was done yet: a rejection still stops it
+    ("update", "bob", False, "actioned", 1),        # it was done; only the status was missing
+])
+def test_a_failed_action_resumes_on_the_next_decision(env, monkeypatch, step, who, approve, status, acted):
+    graph, cases, llm = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    if step == "update":
+        real, failed = cases.update, []
+
+        def update(case_id, **fields):
+            if fields.get("status") == "actioned" and not failed:
+                failed.append(1)
+                raise DOWN
+            real(case_id, **fields)
+        monkeypatch.setattr(cases, "update", update)
+    else:
+        fails_once(monkeypatch, cases, step)
+    with pytest.raises(sqlite3.OperationalError):
+        decide(graph, cases, CASE, "alice", approve=True)
+    assert cases.get(CASE)["status"] == "awaiting_approval"
+    assert run_case(graph, cases, KEY) == "awaiting_approval" and llm.calls == 3  # not investigated again
+    assert decide(graph, cases, CASE, who, approve=approve) == status
+    assert len(_actions(cases)) == acted
+
+
+def test_changing_ones_mind_is_refused_plainly_instead_of_ignored(env):
+    graph, cases, _ = env([FINISH, TP, CONTAIN], store=FakeStore(devices=5))
+    run_case(graph, cases, KEY)
+    decide(graph, cases, CASE, "alice", approve=True)
+    with pytest.raises(NotCounted, match="already"):
+        decide(graph, cases, CASE, "alice", approve=False)
+    assert [(a["approver"], a["decision"]) for a in cases.approvals(CASE)] == [("alice", "approve")]
+    # the trail must not show a rejection as if it had counted
+    assert [d["approve"] for e, d in events(cases) if e == "decision"] == [True]
+    assert ("decision_ignored", {"approver": "alice", "approve": False, "status": "already chose approve"}) in events(cases)
+    assert cases.get(CASE)["status"] == "awaiting_approval"

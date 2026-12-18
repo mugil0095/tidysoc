@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 
-from triagecrew.crew.graph import build_crew, case_summary, decide, run_case
+from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide, run_case
 from triagecrew.crew.store import CaseStore
 
 PROCESSED = Path("data/processed")
@@ -91,7 +91,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     # approve / reject resume at the approval step, which needs no LLM, guard or model
     graph = build_crew(None, cases, None, None, None, db or a.home / "checkpoints.db")
-    print(decide(graph, cases, a.case_id, a.approver, approve=a.cmd == "approve"))
+    try:
+        print(decide(graph, cases, a.case_id, a.approver, approve=a.cmd == "approve"))
+    except NotCounted as e:
+        print(e)
+        return 1
     return 0
 
 

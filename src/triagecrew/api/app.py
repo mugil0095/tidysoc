@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
-from triagecrew.crew.graph import build_crew, case_summary, decide
+from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide
 from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
@@ -204,11 +204,11 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
         rate_limited(user)
-        before = existing(case_id, user)["status"]
-        status = decide(graph, cases, case_id, user.sub, body.approve)  # audits an ignored decision itself
-        if before != "awaiting_approval":
-            raise HTTPException(409, f"case is {status}, not awaiting approval")
-        return {"status": status}
+        existing(case_id, user)
+        try:
+            return {"status": decide(graph, cases, case_id, user.sub, body.approve)}
+        except NotCounted as e:
+            raise HTTPException(409, str(e)) from None
 
     @app.get("/spot-checks")
     def spot_checks(user: User = Depends(require("analyst"))):
