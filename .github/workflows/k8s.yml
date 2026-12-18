@@ -66,6 +66,8 @@ jobs:
           terraform fmt -check -recursive deploy/terraform
           terraform -chdir=deploy/terraform/cluster init -input=false
           terraform -chdir=deploy/terraform/cluster validate
+          terraform -chdir=deploy/terraform/grafana init -input=false
+          terraform -chdir=deploy/terraform/grafana validate
       - name: Alert rules (promtool check and unit tests)
         run: |
           PROMTOOL="docker run --rm -v $PWD:/w -w /w --entrypoint promtool prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c"
