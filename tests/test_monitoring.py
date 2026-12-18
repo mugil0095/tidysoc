@@ -38,7 +38,7 @@ def test_dashboard_and_alerts_use_only_exposed_series(env, monkeypatch):
     json.loads((MON / "dashboard.json").read_text())  # parses
     known = histogram_series(exposed_names(env, monkeypatch))
     used = used_names((MON / "dashboard.json").read_text()) | used_names((MON / "alerts.yml").read_text())
-    assert len(used) >= 8
+    assert len(used) >= 8 and {"triagecrew_worker_stage", "triagecrew_cases_escalated"} <= used
     assert used <= known, sorted(used - known)
 
 

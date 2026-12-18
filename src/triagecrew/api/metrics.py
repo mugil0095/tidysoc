@@ -3,9 +3,15 @@ Written by hand: the format is a few lines and prometheus_client is not a runtim
 
 import threading
 from bisect import bisect_left
+from collections import Counter
 
 BUCKETS = (0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
 DRIFT_LEVELS = {"too_few": -1, "ok": 0, "watch": 1, "drift": 2}
+# Label values are fixed sets, so no free text reaches a label: the stages serve.py sets, and the escalation reasons
+# crew/graph.py and worker.py write. Anything else is "other" (a test keeps both lists in step with the code).
+STAGES = ("starting", "downloading data", "no data", "loading models", "running", "stopped", "failed")
+ESCALATIONS = ("budget", "llm_unavailable", "llm_error", "schema", "policy", "citations", "disagrees_with_model",
+               "input_guard:injection", "input_guard:guard_unavailable", "worker_error")
 
 
 class Latency:
@@ -50,6 +56,13 @@ def render(cases, worker: dict | None, latency: Latency, drift: dict | None) -> 
                                     ("shadow_incidents", "shadow", "candidate", "candidate")):
         _gauge(out, f"triagecrew_{name}", f"Rows in {table} by {col}.",
                [({label: k}, v) for k, v in sorted(cases.counts(table, col).items(), key=lambda kv: str(kv[0]))])
+    escalated = Counter()
+    for reason, n in cases.escalations().items():
+        escalated[reason if reason in ESCALATIONS else "other"] += n
+    _gauge(out, "triagecrew_cases_escalated", "Escalated cases by reason.",
+           [({"reason": k}, v) for k, v in sorted(escalated.items())])
+    _gauge(out, "triagecrew_worker_stage", "1 for the worker's current stage (no series without a worker).",
+           [({"stage": w["stage"] if w["stage"] in STAGES else "other"}, 1)] if w else [])
     _gauge(out, "triagecrew_worker_running", "1 while the worker runs.", [({}, int(w.get("stage") == "running"))])
     _gauge(out, "triagecrew_model_info", "Production and shadow model versions.",
            [({"production": w.get("model") or "", "shadow": w.get("shadow") or ""}, 1)])

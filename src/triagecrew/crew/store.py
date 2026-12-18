@@ -204,6 +204,11 @@ class CaseStore:
             raise ValueError(f"not countable: {table}.{column}")
         return {r[column]: r["n"] for r in self._rows(f"SELECT {column}, COUNT(*) AS n FROM {table} GROUP BY {column}")}
 
+    def escalations(self) -> dict:
+        """{reason: escalated cases} by GROUP BY, for the metrics."""
+        return {r["reason"]: r["n"] for r in self._rows(
+            "SELECT reason, COUNT(*) AS n FROM cases WHERE status = 'escalated' GROUP BY reason")}
+
     # ---------- spot-checks (a sample of auto-closed cases for a human) ----------
     def add_spot_check(self, case_id: str) -> None:
         self._x("INSERT OR IGNORE INTO spot_checks (case_id, created_at) VALUES (?, ?)", (case_id, time.time()))

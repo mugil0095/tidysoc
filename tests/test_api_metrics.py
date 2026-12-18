@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -57,6 +60,46 @@ def test_values_match_the_store_and_the_worker(env):
     assert samples(fam, "triagecrew_model_load_error") == {(): 0.0}
     assert samples(fam, "triagecrew_shadow_error") == {(): 1.0}
     assert "triagecrew_drift_level" not in fam  # no production model: the drift series are left out
+
+
+@pytest.mark.parametrize("stage,label", [("starting", "starting"), ("no data", "no data"), ("running", "running"),
+                                         ("failed", "failed"), ("boom at 1:2", "other")])
+def test_worker_stage_is_one_series_with_a_fixed_label(env, stage, label):
+    graph, cases, _ = env([])
+    fam = scrape(TestClient(create_app(cases, graph, worker={"stage": stage, "error": "x"})))
+    assert samples(fam, "triagecrew_worker_stage") == {(("stage", label),): 1.0}
+
+
+def test_no_worker_in_this_process_gives_no_stage(env):
+    graph, cases, _ = env([])
+    assert samples(scrape(TestClient(create_app(cases, graph))), "triagecrew_worker_stage") == {}
+
+
+def test_escalated_cases_are_counted_by_a_fixed_set_of_reasons(env):
+    graph, cases, _ = env([])
+    rows = [("escalated", "llm_error"), ("escalated", "llm_error"), ("escalated", "input_guard:injection"),
+            ("escalated", "case 1:2 of alice"), ("escalated", "another text"), ("escalated", None),
+            ("auto_closed", "model:FalsePositive"), ("investigating", None)]
+    for i, (status, reason) in enumerate(rows):
+        cases.create(f"1:{i}", "1", str(i))
+        cases.update(f"1:{i}", status=status, reason=reason)
+    r = TestClient(create_app(cases, graph)).get("/metrics", headers=TOKEN)
+    fam = {f.name: f for f in text_string_to_metric_families(r.text)}
+    assert samples(fam, "triagecrew_cases_escalated") == {
+        (("reason", "llm_error"),): 2.0, (("reason", "input_guard:injection"),): 1.0, (("reason", "other"),): 3.0}
+    assert "alice" not in r.text
+
+
+def test_every_stage_and_reason_the_code_writes_has_its_own_label():
+    from triagecrew.api.metrics import ESCALATIONS, STAGES
+
+    src = Path(__file__).resolve().parent.parent / "src" / "triagecrew"
+    serve, graph, worker, guard = ((src / p).read_text(encoding="utf-8") for p in (
+        "serve.py", "crew/graph.py", "worker.py", "guardrails/input.py"))
+    assert set(re.findall(r'\bstage(?:"\]|"|) ?[=:] ?"([^"]+)"', serve)) == set(STAGES)
+    reasons = set(re.findall(r'escalate\(s, "(\w+)"', graph)) | set(re.findall(r'"escalated", reason="(\w+)"', worker))
+    reasons |= {f"input_guard:{r}" for r in re.findall(r'reason="(\w+)"', guard)}
+    assert reasons == set(ESCALATIONS)
 
 
 def test_series_count_does_not_grow_with_the_number_of_cases(env):
