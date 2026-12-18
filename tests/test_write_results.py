@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from triagecrew.data.columns import LABELS
 
 
@@ -163,4 +165,16 @@ def test_phase5_refuses_an_incomplete_run(tmp_path):
 
     (tmp_path / "k8s_ci.json").write_text(json.dumps({k: P5[k] for k in list(P5)[:10]}))
     with pytest.raises(ValueError, match="upgrade_s"):
+        render_phase5(tmp_path)
+
+
+@pytest.mark.parametrize("key,bad", [("healthz_ok", False), ("rollback_ok", False), ("restart_same_job", False),
+                                     ("rollback_same_job", False), ("upgrade_replaced_pod", False),
+                                     ("upgrade_health_failures", 2), ("status_without_token", 200),
+                                     ("prometheus_up", 0)])
+def test_phase5_refuses_a_failed_check(tmp_path, key, bad):
+    from scripts.write_results import render_phase5
+
+    (tmp_path / "k8s_ci.json").write_text(json.dumps(P5 | {key: bad}))
+    with pytest.raises(ValueError, match=key):
         render_phase5(tmp_path)

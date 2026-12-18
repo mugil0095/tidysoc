@@ -229,6 +229,11 @@ def render_phase5(results: Path = R5) -> str:
     k = json.loads((results / "k8s_ci.json").read_text())
     if missing := [x for x in KEYS5 if x not in k]:  # a failed run stops early and writes only what it reached
         raise ValueError(f"{results / 'k8s_ci.json'} is from an incomplete run, missing: {', '.join(missing)}")
+    expected = {"healthz_ok": True, "rollback_ok": True, "restart_same_job": True, "rollback_same_job": True,
+                "upgrade_replaced_pod": True, "upgrade_health_failures": 0, "status_without_token": 401,
+                "prometheus_up": 1}  # the smoke script writes bools and numbers (jq --argjson)
+    if failed := [f"{x}={k[x]!r}" for x, v in expected.items() if k[x] != v or type(k[x]) is not type(v)]:
+        raise ValueError(f"the k8s run did not pass these checks, so no results are written: {', '.join(failed)}")
     return "\n".join([
         f"One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes {k['kubernetes']}, commit "
         f"`{k['commit'][:7]}`; `results/phase5/k8s_ci.json`). Times are wall-clock seconds on a GitHub runner.",
@@ -237,7 +242,7 @@ def render_phase5(results: Path = R5) -> str:
         "|---|---|---|",
         f"| Cluster | create, import the image, `terraform apply` of the chart | {k['cluster_create_s']} s + "
         f"{k['image_import_s']} s + {k['terraform_apply_s']} s |",
-        f"| Health and login | `/api/healthz` answers; `/api/status` without a token | ok; HTTP "
+        f"| Health and login | `/api/healthz` answers; `/api/status` without a token | {_yes(k['healthz_ok'])}; HTTP "
         f"{k['status_without_token']} |",
         f"| Postgres pod deleted, app restarted | a queued job is still there | {k['postgres_recreate_s']} s + "
         f"{k['app_restart_s']} s; same job id: {_yes(k['restart_same_job'])} |",
