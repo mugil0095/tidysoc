@@ -57,7 +57,8 @@ groups:
           summary: "Jobs have been deferred for 30 minutes: the LLM quota is out or the LLM is down."
           runbook: docs/runbooks/llm-quota.md
 
-      # Level 2 = drift. The app computes drift at most every 15 min; 1 h = several consecutive confirmations.
+      # Level 2 = drift. The app computes drift over the last 24 h at most once an hour, and only while the database is
+      # in use; 1 h = it is still there when the next computation is due.
       - alert: Drift
         expr: triagecrew_drift_level == 2
         for: 1h

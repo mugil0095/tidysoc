@@ -9,6 +9,9 @@
    limited by the Gemini free quota.
 3. `deferred` jobs (`llm_unavailable`) are an LLM problem: see `llm-quota.md`.
 4. `running` jobs left by a worker that died (restart, redeploy) are handed out again 30 minutes after they started.
+5. Were the jobs queued by another process, such as `python -m triagecrew.replay` against the same database? An idle
+   worker lets the free database sleep and does not see them: they can wait up to 30 minutes (`WORKER_IDLE_MAX_S`,
+   see `deploy/README.md`). Any upload or submitted incident in the app wakes the worker within a second.
 
 **Act**
 - Worker failed: fix the cause shown in the status line, then restart the Space (Space settings, Restart) or redeploy.
@@ -16,6 +19,7 @@
 - Replay flood: remove or lower the Space variable `REPLAY_LIMIT`; queued jobs stay and are processed in order.
 - More crew throughput: one worker thread per Space. On your own server, run more app containers against the
   same Postgres (`docker compose up -d --scale app=2`, without the fixed host port); each claims different jobs.
+  Keep `WORKER_IDLE_MAX_S=2` there (the Compose default): a worker is not woken by jobs queued in another container.
 
 **Alert `WorkerDown`:** the worker thread has not been running for 10 minutes, so queued cases are not processed. First: check `/api/healthz` and the status line for the error (step 1 above), then restart the Space.
 

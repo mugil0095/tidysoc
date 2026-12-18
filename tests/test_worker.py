@@ -1,11 +1,15 @@
 import json
 import random
+import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 
 from tests.test_crew_graph import CONTAIN, FINISH, TP
+from triagecrew.crew.store import ACTIVITY, CaseStore
 from triagecrew.llm.client import LLMUnavailable
-from triagecrew.worker import process
+from triagecrew.worker import ProductionModel, ShadowModel, process, run
 
 
 def info_for(fast_keys):
@@ -246,3 +250,161 @@ def test_worker_start_drops_old_scored_rows(env):
     stop.set()
     run(cases, None, graph, stop)
     assert cases.scored(since=0) == []
+
+
+class Clock(threading.Event):
+    """A `stop` for the real run() whose wait() moves the clock of the worker and the store instead of sleeping, so
+    days pass in a moment. `events`: {second: function}, called when the clock gets there. `looks`: the seconds at
+    which the worker used the database since its last wait."""
+
+    def __init__(self, monkeypatch, until, events=None):
+        super().__init__()
+        self.s, self.until, self.events, self.looks, self.longest = 0.0, until, sorted((events or {}).items()), [], 0
+        self.uses = ACTIVITY.uses
+        fake = SimpleNamespace(time=lambda: 1.8e9 + self.s, monotonic=lambda: 1000 + self.s, strftime=time.strftime)
+        monkeypatch.setattr("triagecrew.worker.time", fake)
+        monkeypatch.setattr("triagecrew.crew.store.time", fake)
+
+    def wait(self, timeout=None):
+        if ACTIVITY.uses != self.uses:
+            self.looks.append(round(self.s))
+        self.s, self.longest = self.s + timeout, max(self.longest, timeout)
+        while self.events and self.events[0][0] <= self.s:
+            self.events.pop(0)[1]()
+        self.uses = ACTIVITY.uses
+        if self.s >= self.until:
+            self.set()
+        return self.is_set()
+
+
+@pytest.fixture
+def idle(env, db, monkeypatch):
+    """idle(until, events, script) runs the real run() from second 0 with production v1 and candidate v2, every
+    incident on the fast path unless a crew `script` is given. `other` is a second store of the same process."""
+    monkeypatch.delenv("WORKER_IDLE_MAX_S", raising=False)
+    graph, cases, llm = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    cases.register_model("v2", "models/v2", {})
+    other = CaseStore(db[0])
+
+    def go(until, events=None, script=None, during=None):
+        clock = Clock(monkeypatch, until, events)
+        llm.script = list(script or [])
+        seen = SimpleNamespace(clock=clock, scored=[], loaded=[])
+
+        def load(path):
+            seen.loaded.append((path.name, clock.s))
+
+            def info(key, features=False):
+                if features and during:
+                    during(clock)
+                if features:
+                    seen.scored.append((":".join(key), path.name, clock.s))
+                return info_for(set() if script else {":".join(key)})(key, features)
+            return info
+        model, shadow = ProductionModel(cases, load), ShadowModel(cases, load)
+        uses = ACTIVITY.uses
+        run(cases, model, graph, clock, seed=1, shadow=shadow)
+        seen.uses = ACTIVITY.uses - uses
+        return seen
+    return SimpleNamespace(go=go, cases=cases, other=other, db=db[0])
+
+
+def elsewhere(fn, *args):
+    """A write by another process: the same database, but none of this process's counters."""
+    def event():
+        before = ACTIVITY.uses, ACTIVITY.writes
+        fn(*args)
+        ACTIVITY.uses, ACTIVITY.writes = before
+    return event
+
+
+def test_an_idle_worker_backs_off_to_half_an_hour(idle):
+    seen = idle.go(86_400)
+    assert seen.clock.looks[:8] == [0, 2, 10, 42, 170, 682, 2482, 4282]  # waits 2, 8, 32, 128, 512, then 1800
+    assert {b - a for a, b in zip(seen.clock.looks[5:], seen.clock.looks[6:])} == {1800}
+    assert seen.uses < 60  # statements in a day, the start-up repair included (was 43,200 looks)
+
+
+def test_a_write_by_this_process_ends_the_wait_and_the_delay_starts_again(idle):
+    seen = idle.go(5200, {5000: lambda: idle.other.enqueue(("1", "2"), "api")})
+    [(case, _, at)] = seen.scored
+    assert case == "1:2" and 5000 <= at <= 5001
+    assert idle.cases.jobs()[0]["status"] == "done"
+    after = [t - at for t in seen.clock.looks if t >= at]
+    assert after == [0, 2, 10, 42, 170]
+
+
+def test_a_job_queued_while_the_worker_looks_is_not_missed(idle, monkeypatch):
+    real, late = idle.cases.next_due, []
+
+    def next_due(*a):  # at the look at second 682 the job lands just after the database answered "nothing"
+        due = real(*a)
+        if not late and seen_at() == 682:
+            late.append(idle.other.enqueue(("1", "2"), "api"))
+        return due
+    monkeypatch.setattr(idle.cases, "next_due", next_due)
+
+    def seen_at():
+        import triagecrew.worker as w
+        return round(w.time.monotonic() - 1000)
+    seen = idle.go(3000)
+    assert late and [case for case, _, _ in seen.scored] == ["1:2"]
+    assert 682 <= seen.scored[0][2] <= 683
+
+
+def test_a_deferred_job_is_picked_up_when_it_is_due(idle):
+    seen = idle.go(5000, {3000: lambda: idle.other.enqueue(("1", "2"), "api")},
+                   script=[LLMUnavailable("quota"), FINISH, TP, CONTAIN])
+    first, second = [at for _, _, at in seen.scored]
+    assert 600 <= second - first <= 601  # process() defers by 600 s; the waits alone would give 682
+    assert idle.cases.get("1:2")["status"] == "awaiting_approval"
+
+
+def test_a_dead_workers_job_is_picked_up_when_its_lease_ends(idle):
+    def claimed_elsewhere():
+        idle.other.enqueue(("1", "2"), "api")
+        assert idle.other.claim_job("w-dead")
+    seen = idle.go(9000, {3000: elsewhere(claimed_elsewhere)})
+    [(_, _, at)] = seen.scored
+    assert 4800 <= at <= 4802
+
+
+def test_a_promotion_and_a_rollback_are_loaded_within_30_s_from_deep_idle(idle):
+    seen = idle.go(9000, {4990: lambda: idle.other.enqueue(("1", "1"), "api"),  # the registry was read just before
+                          5000: lambda: idle.other.set_production("v2", "root"),
+                          8000: lambda: idle.other.set_production("v1", "root", replaced="rolled_back")})
+    at = {name: s for name, s in seen.loaded}  # the last load of each (v2 was also loaded at 0, as the candidate)
+    assert 5000 <= at["v2"] <= 5030 and 8000 <= at["v1"] <= 8030
+
+
+def test_a_promotion_while_a_job_is_scored_is_loaded_within_30_s(idle):
+    def promote(clock):
+        if clock.s >= 5000 and idle.other.production()["version"] == "v1":
+            idle.other.set_production("v2", "root")
+    seen = idle.go(9000, {4990: lambda: idle.other.enqueue(("1", "1"), "api"),
+                          5000: lambda: idle.other.enqueue(("1", "2"), "api")}, during=promote)
+    assert [c for c, _, _ in seen.scored] == ["1:1", "1:2"]
+    assert idle.cases.production()["version"] == "v2"
+    assert [s for name, s in seen.loaded if name == "v2" and 5000 <= s <= 5030]
+
+
+def test_stop_ends_a_long_wait(idle):
+    seen = idle.go(5000)  # stops in the middle of the wait from 4282 to 6082
+    assert seen.clock.s == 5000 and seen.clock.longest <= 1  # it looks at `stop` once a second
+
+
+def test_idle_max_2_polls_every_2_s_and_reads_the_registry_every_30_s(idle, monkeypatch):
+    monkeypatch.setenv("WORKER_IDLE_MAX_S", "2")
+    seen = idle.go(400, {201: elsewhere(idle.other.enqueue, ("1", "2"), "replay"),
+                         301: elsewhere(idle.other.set_production, "v2", "root")})
+    assert seen.clock.looks == list(range(0, 400, 2))
+    assert 201 <= seen.scored[0][2] <= 203
+    assert [s for name, s in seen.loaded if name == "v2" and 301 <= s <= 333]
+
+
+def test_another_process_s_job_waits_at_most_half_an_hour_and_gets_the_promoted_model(idle):
+    seen = idle.go(9000, {3000: elsewhere(idle.other.set_production, "v2", "root"),
+                          3001: elsewhere(idle.other.enqueue, ("1", "2"), "replay")})
+    [(case, model, at)] = seen.scored
+    assert (case, model) == ("1:2", "v2") and 3001 < at <= 3001 + 1800

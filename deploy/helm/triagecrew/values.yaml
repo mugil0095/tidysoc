@@ -10,7 +10,7 @@ image:
 existingSecret: triagecrew-secrets
 
 # Plain (non-secret) settings, e.g. PUBLIC_DEMO, REPLAY_LIMIT, REPLAY_SPEED, HF_DATA_REPO,
-# TRIAGECREW_ROLES, TRIAGECREW_DEFAULT_ROLE.
+# TRIAGECREW_ROLES, TRIAGECREW_DEFAULT_ROLE, WORKER_IDLE_MAX_S (deploy/README.md).
 env: {}
 
 # Merged into the pod template; change a value (e.g. revision) to force a rolling upgrade.

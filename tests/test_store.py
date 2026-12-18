@@ -2,7 +2,7 @@
 
 import pytest
 
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.store import ACTIVITY, CaseStore
 
 
 @pytest.fixture
@@ -188,3 +188,39 @@ def test_prune_drops_only_old_scored_and_shadow_rows(url):
     s.add_scored("3:4", "BenignPositive", 0.1, [2.0], "v1")
     assert s.prune(older_than_s=86400) == 2
     assert [r["case_id"] for r in s.scored(since=0)] == ["3:4"] and s.shadow_rows("v2") == []
+
+
+def test_activity_counts_every_statement_and_only_the_writes_that_changed_something(url):
+    a, b = CaseStore(url), CaseStore(url)
+
+    def counted(fn, *args):
+        uses, writes = ACTIVITY.uses, ACTIVITY.writes
+        fn(*args)
+        return ACTIVITY.uses - uses, ACTIVITY.writes - writes
+    assert counted(a.enqueue, ("1", "2"), "api") == (2, 1)  # the insert and the read of its job id
+    assert counted(b.enqueue, ("1", "2"), "replay") == (2, 0)  # already queued: nothing changed, no work for a worker
+    assert counted(b.jobs) == (1, 0)
+    assert counted(a.claim_job, "w") == (1, 0)  # a worker's own claim must not wake it
+    assert counted(a.claim_job, "w") == (1, 0)
+    assert counted(b.set_production, "v9", "root") == (1, 0)  # no such version
+
+
+def test_next_due_is_when_the_next_unfinished_job_can_be_claimed(url):
+    s = CaseStore(url)
+    assert s.next_due() is None
+    s.enqueue(("1", "1"), source="api")
+    assert s.next_due() == 0  # ready now
+    running = s.claim_job("w")
+    assert s.next_due() == pytest.approx(running["updated_at"] + 1800)  # a dead worker's job: after its lease
+    assert s.next_due(lease_s=60) == pytest.approx(running["updated_at"] + 60)
+    s.enqueue(("1", "2"), source="api")
+    deferred = s.claim_job("w")
+    s.defer_job(deferred["job_id"], "llm_unavailable", delay_s=600)
+    [row] = s.jobs("deferred")
+    assert s.next_due() == pytest.approx(row["not_before"])  # the earliest of the two
+    uses = ACTIVITY.uses
+    s.next_due()
+    assert ACTIVITY.uses == uses + 1  # one statement
+    for job in (running, deferred):
+        s.finish_job(job["job_id"], "done")
+    assert s.next_due() is None

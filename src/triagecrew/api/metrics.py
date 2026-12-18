@@ -47,9 +47,9 @@ def _gauge(out: list[str], name: str, help_: str, series: list[tuple[dict, float
         out.append(f"{name}{{{tag}}} {value}" if tag else f"{name} {value}")
 
 
-def render(cases, worker: dict | None, latency: Latency, drift: dict | None) -> str:
-    """`drift`: {level: -1..2, worst_psi, retrain} of the production model, or None (series left out)."""
-    w = worker or {}
+def render_database(cases, drift: dict | None) -> str:
+    """The series read from the database. `drift`: {level: -1..2, worst_psi, retrain} of the production model, or
+    None (series left out)."""
     out: list[str] = []
     for name, table, col, label in (("jobs", "jobs", "status", "status"), ("cases", "cases", "status", "status"),
                                     ("scored", "scored", "version", "version"),
@@ -61,6 +61,20 @@ def render(cases, worker: dict | None, latency: Latency, drift: dict | None) -> 
         escalated[reason if reason in ESCALATIONS else "other"] += n
     _gauge(out, "triagecrew_cases_escalated", "Escalated cases by reason.",
            [({"reason": k}, v) for k, v in sorted(escalated.items())])
+    if drift is not None:
+        _gauge(out, "triagecrew_drift_level", "Drift: -1 too few incidents, 0 ok, 1 watch, 2 drift.",
+               [({}, drift["level"])])
+        _gauge(out, "triagecrew_drift_worst_psi", "Largest PSI over the features and the predicted-grade mix.",
+               [({}, drift["worst_psi"])])
+        _gauge(out, "triagecrew_retrain_recommended", "1 if a retrain is recommended.",
+               [({}, int(drift["retrain"]))])
+    return "\n".join(out) + "\n"
+
+
+def render_process(worker: dict | None, latency: Latency) -> str:
+    """The series this process knows by itself."""
+    w = worker or {}
+    out: list[str] = []
     _gauge(out, "triagecrew_worker_stage", "1 for the worker's current stage (no series without a worker).",
            [({"stage": w["stage"] if w["stage"] in STAGES else "other"}, 1)] if w else [])
     _gauge(out, "triagecrew_worker_running", "1 while the worker runs.", [({}, int(w.get("stage") == "running"))])
@@ -70,13 +84,6 @@ def render(cases, worker: dict | None, latency: Latency, drift: dict | None) -> 
            [({}, int(bool(w.get("model_error"))))])
     _gauge(out, "triagecrew_shadow_error", "1 if the shadow model failed to load.",
            [({}, int(bool(w.get("shadow_error"))))])
-    if drift is not None:
-        _gauge(out, "triagecrew_drift_level", "Drift: -1 too few incidents, 0 ok, 1 watch, 2 drift.",
-               [({}, drift["level"])])
-        _gauge(out, "triagecrew_drift_worst_psi", "Largest PSI over the features and the predicted-grade mix.",
-               [({}, drift["worst_psi"])])
-        _gauge(out, "triagecrew_retrain_recommended", "1 if a retrain is recommended.",
-               [({}, int(drift["retrain"]))])
     out += ["# HELP triagecrew_http_request_duration_seconds Request duration.",
             *latency.lines("triagecrew_http_request_duration_seconds")]
     return "\n".join(out) + "\n"

@@ -23,6 +23,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}           # empty: the built-in chain of free models
       REPLAY_LIMIT: ${REPLAY_LIMIT:-}
+      WORKER_IDLE_MAX_S: ${WORKER_IDLE_MAX_S:-2}   # own Postgres: no need to let it sleep (deploy/README.md)
     volumes:
       - ./data/processed:/app/data/processed:ro   # GUIDE evidence (not in the image or the repo); optional
       - ./data/attack:/app/data/attack:ro

@@ -8,7 +8,7 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from triagecrew.api.app import create_app
 from triagecrew.api.metrics import Latency
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.store import ACTIVITY, CaseStore
 from triagecrew.drift import profile
 
 TOKEN = {"Authorization": "Bearer scrape-secret"}
@@ -137,7 +137,41 @@ def test_latency_puts_each_observation_in_the_right_bucket():
     assert got['x_bucket{le="0.01"}'] == 2 and got['x_bucket{le="0.5"}'] == 3 and got['x_bucket{le="+Inf"}'] == 4
 
 
-def test_drift_is_computed_once_per_15_minutes(env):
+def test_a_scrape_reads_the_database_only_after_something_else_used_it(env, db):
+    graph, cases, _ = env([])
+    other = CaseStore(db[0])  # the worker's or the replay's store in the same process
+    worker = {"stage": "running", "model": "v1"}
+    client = TestClient(create_app(cases, graph, worker=worker))
+    other.enqueue(("1", "1"), source="t")
+    assert samples(scrape(client), "triagecrew_jobs") == {(("status", "queued"),): 1.0}
+    uses = ACTIVITY.uses
+    worker.update(stage="failed", model="v2")
+    again = scrape(client)
+    assert ACTIVITY.uses == uses  # not one statement: the database can sleep
+    assert samples(again, "triagecrew_jobs") == {(("status", "queued"),): 1.0}
+    assert samples(again, "triagecrew_worker_running") == {(): 0.0}  # what the process knows is live
+    assert samples(again, "triagecrew_model_info") == {(("production", "v2"), ("shadow", "")): 1.0}
+    count = "triagecrew_http_request_duration_seconds"
+    assert [s.value for s in again[count].samples if s.name == f"{count}_count"] == [1.0]  # the first scrape
+    other.enqueue(("1", "2"), source="t")
+    assert samples(scrape(client), "triagecrew_jobs") == {(("status", "queued"),): 2.0}
+
+
+def test_a_write_during_a_scrape_shows_in_the_next_one(env, db, monkeypatch):
+    graph, cases, _ = env([])
+    other, real, late = CaseStore(db[0]), cases.escalations, []
+
+    def escalations():  # runs after the jobs were counted
+        if not late:
+            late.append(other.enqueue(("1", "1"), source="t"))
+        return real()
+    monkeypatch.setattr(cases, "escalations", escalations)
+    client = TestClient(create_app(cases, graph))
+    assert samples(scrape(client), "triagecrew_jobs") == {}
+    assert samples(scrape(client), "triagecrew_jobs") == {(("status", "queued"),): 1.0}
+
+
+def test_drift_is_computed_at_most_once_an_hour_and_only_when_the_database_is_in_use(env):
     graph, cases, _ = env([])
     rng = np.random.default_rng(0)
     ref = profile(rng.poisson(3, (5000, 1)).astype(float), rng.choice(["TruePositive", "FalsePositive"], 5000),
@@ -156,10 +190,13 @@ def test_drift_is_computed_once_per_15_minutes(env):
     scored = []
     real = cases.scored
     cases.scored = lambda *a, **k: scored.append(1) or real(*a, **k)
-    now[0] += 14 * 60
-    assert scrape(client) and scored == []  # inside 15 min: no recompute
+    now[0] += 59 * 60
+    assert scrape(client) and scored == []  # inside the hour: no recompute, though the store was used
     now[0] += 61
-    assert scrape(client) and len(scored) == 1  # past 15 min: recomputed once
+    assert scrape(client) and scored == []  # past the hour, but nothing used the database: it is left alone
+    cases.get("1:1")
+    assert scrape(client) and len(scored) == 1  # in use again: recomputed once
+    cases.get("1:1")
     assert scrape(client) and len(scored) == 1
 
 

@@ -5,6 +5,12 @@ bearer token), the dashboard `dashboard.json`, the six alert rules of `alerts.ym
 promtool in CI) and an email contact point. CI only runs `fmt`, `init` and `validate`; nothing is applied for you.
 All commands run from the repo root.
 
+**Before turning the scrape on, and again a day later, check Neon's usage page** (compute and network transfer; the free
+plan gives 100 CU-hours and 5 GB a month). A scrape reads the database only if something else has used it since the last
+one, and drift at most once an hour, so the jobs, cases and drift panels can be up to 30 minutes old while nobody uses
+the app; the worker, model and request panels are always live. If compute hours still climb by about 6 a day (0.25 CU
+around the clock), the database is not sleeping: turn the scrape job off and find out what keeps it awake.
+
 ## One-time steps (you)
 1. Install Terraform 1.6 or newer (not on this PC yet). PowerShell: `winget install Hashicorp.Terraform`, then open a
    new window and check `terraform version`.

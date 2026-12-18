@@ -56,6 +56,22 @@ def pg_pool(url: str):
                           kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None})
 
 
+class Activity:
+    """This process's use of the database, over all its stores: `uses` = statements run, `writes` = those that changed
+    a row. An idle worker and the metrics watch these instead of asking the database, so that it can sleep."""
+
+    def __init__(self) -> None:
+        self.lock, self.uses, self.writes = threading.Lock(), 0, 0
+
+    def count(self, wrote: bool = False) -> None:
+        with self.lock:
+            self.uses += 1
+            self.writes += wrote
+
+
+ACTIVITY = Activity()
+
+
 class CaseStore:
     def __init__(self, url: str | Path):
         self.url = str(url)
@@ -95,10 +111,14 @@ class CaseStore:
 
     def _x(self, sql: str, args: tuple = ()) -> int:
         """Runs one statement; returns the number of rows it changed."""
-        return self._run(sql, args, fetch=False)
+        n = self._run(sql, args, fetch=False)
+        ACTIVITY.count(wrote=n > 0)  # after the commit: whoever sees the new count finds the row
+        return n
 
     def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
-        return self._run(sql, args, fetch=True)
+        rows = self._run(sql, args, fetch=True)
+        ACTIVITY.count()
+        return rows
 
     # ---------- cases ----------
     def create(self, case_id: str, org_id: str, incident_id: str) -> None:
@@ -174,6 +194,11 @@ class CaseStore:
                 finally:
                     self.db.execute("COMMIT")
         return rows[0] if rows else None
+
+    def next_due(self, lease_s: float = 1800) -> float | None:
+        """The earliest time claim_job (with the same lease) can hand out an unfinished job; None without one."""
+        return self._rows("SELECT MIN(CASE WHEN status = 'running' THEN updated_at + ? ELSE not_before END) AS due "
+                          "FROM jobs WHERE status IN ('queued', 'deferred', 'running')", (lease_s,))[0]["due"]
 
     def requeue_stuck(self) -> int:
         """Jobs marked done while their case is still 'investigating' (a crew run died and the job was later

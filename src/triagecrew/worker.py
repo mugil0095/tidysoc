@@ -14,10 +14,11 @@ import uuid
 from pathlib import Path
 
 from triagecrew.crew.graph import no_proposal_yet, run_case
-from triagecrew.crew.store import CaseStore
+from triagecrew.crew.store import ACTIVITY, CaseStore
 
 SPOT_CHECK_RATE = 0.02
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
+IDLE_MAX_S = 1800  # longest wait between looks for a job: Neon's free database sleeps after 5 idle minutes
 
 
 def load_model(bundle: Path):
@@ -142,10 +143,20 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         return "failed"
 
 
+def idle(stop: threading.Event, seconds: float, writes: int) -> None:
+    """Waits without touching the database, until `stop` or a write by this process since it had made `writes`."""
+    end = time.monotonic() + seconds
+    while ACTIVITY.writes == writes and (left := end - time.monotonic()) > 0 and not stop.wait(min(1, left)):
+        pass
+
+
 def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, poll_s: float = 2.0,
         seed: int | None = None, status: dict | None = None, shadow: ShadowModel | None = None):
-    """`status`: a dict to keep the model versions (and any load error) in, shown by /api/status."""
+    """`status`: a dict to keep the model versions (and any load error) in, shown by /api/status.
+    With no job ready the waits grow from `poll_s` to WORKER_IDLE_MAX_S (environment), never past the next due job;
+    a write by this process ends them, one by another process does not (docs/runbooks/backlog.md)."""
     worker, rng, checked = f"w-{uuid.uuid4().hex[:8]}", random.Random(seed), time.monotonic()
+    idle_max = float(os.environ.get("WORKER_IDLE_MAX_S") or IDLE_MAX_S)
     if requeued := cases.requeue_stuck():
         print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
     if pruned := cases.prune():
@@ -157,19 +168,29 @@ def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, p
                           shadow=shadow.version if shadow and shadow.info else None,
                           shadow_error=shadow.error if shadow else None)
     report()
+    delay, seen = poll_s, None
     while not stop.is_set():
-        if time.monotonic() - checked > REGISTRY_CHECK_S:
+        writes = ACTIVITY.writes  # before looking for a job: one queued from here on ends the wait below
+        due = cases.next_due()
+        job = cases.claim_job(worker) if due is not None and due <= time.time() else None
+        changed, seen = writes != seen, writes
+        stale = time.monotonic() - checked > REGISTRY_CHECK_S
+        # idle, the registry is read only if this process wrote something (a promotion), unless it polls often anyway
+        if stale if job or idle_max <= REGISTRY_CHECK_S else changed:
             model.refresh()
             if shadow is not None:
                 shadow.refresh()
             checked = time.monotonic()
             report()
-        job = cases.claim_job(worker)
-        if job is None:
-            stop.wait(poll_s)
+        if job is not None:
+            print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng, shadow=shadow),
+                  flush=True)
             continue
-        print(time.strftime("%H:%M:%S"), job["case_key"], process(job, cases, model, crew, rng, shadow=shadow),
-              flush=True)
+        if changed:
+            delay = poll_s
+        wait = min(delay, idle_max) if due is None else min(delay, idle_max, due - time.time())
+        idle(stop, max(1, wait), writes)  # at least 1 s: a job that is due but not ours is being taken by another worker
+        delay = min(delay * 4, idle_max)
 
 
 def build_worker() -> tuple:

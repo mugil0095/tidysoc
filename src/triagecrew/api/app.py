@@ -18,9 +18,9 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
-from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render
+from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
 from triagecrew.crew.graph import build_crew, case_summary, decide
-from triagecrew.crew.store import FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
+from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.ingest import parse_upload, save
@@ -96,9 +96,9 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
                drift_reference=None, clock=time.time) -> FastAPI:
     """`worker`: a live dict {stage, error, model} kept by whoever runs the worker (serve.py), if any.
     `drift_reference(model)`: a registry row's training profile (triagecrew.drift.profile), or None.
-    `clock`: seconds, injectable so a test can move the metrics' 15-minute drift cache."""
+    `clock`: seconds, injectable so a test can move the metrics' one-hour drift cache."""
     app = FastAPI(title="triagecrew", docs_url=None, redoc_url=None)
-    latency, drift_cache = Latency(), {}
+    latency, drift_cache, snapshot = Latency(), {}, {"at": None, "text": ""}
     recent: dict[str, deque] = defaultdict(deque)  # shortcut: per-process limiter; move to Postgres/Redis if >1 API replica
 
     @app.middleware("http")
@@ -149,25 +149,31 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.get("/metrics")
     def metrics(request: Request):
-        """Prometheus scrape: totals for the operator, behind METRICS_TOKEN (off, 404, while it is unset)."""
+        """Prometheus scrape: totals for the operator, behind METRICS_TOKEN (off, 404, while it is unset).
+        The database part is read again only if something other than a scrape has used the database since (it is awake
+        then anyway): a scrape every minute must not keep a free database from sleeping."""
         token = os.environ.get("METRICS_TOKEN")
         if not token:
             raise HTTPException(404, "not found")
         sent = request.headers.get("authorization", "")
         if not hmac.compare_digest(sent.encode(), f"Bearer {token}".encode()):
             raise HTTPException(401, "bad token")
-        return PlainTextResponse(render(cases, worker, latency, drift_totals()),
+        if snapshot["at"] != (ACTIVITY.uses, ACTIVITY.writes):
+            writes = ACTIVITY.writes  # before the reads: a write during them makes the next scrape read again
+            text = render_database(cases, drift_totals())
+            snapshot.update(at=(ACTIVITY.uses, writes), text=text)
+        return PlainTextResponse(snapshot["text"] + render_process(worker, latency),
                                  media_type="text/plain; version=0.0.4")
 
     def drift_totals() -> dict | None:
-        """Drift of the last 24 h for the production model, at most once per 15 min (a scrape every minute must not
-        load the database); None without a production model or a reference."""
+        """Drift of the last 24 h for the production model, computed at most once an hour (it reads every row scored
+        in those 24 h); None without a production model or a reference."""
         model = cases.production()
         ref = drift_reference(model) if model and drift_reference else None
         if ref is None:
             return None
         now = clock()
-        if drift_cache.get("version") != model["version"] or now - drift_cache["at"] >= 15 * 60:
+        if drift_cache.get("version") != model["version"] or now - drift_cache["at"] >= 3600:
             health = window_report(model, ref, 24, lambda case_id: True)
             worst = max([f["psi"] for f in health["features"]] + [health["pred_psi"] or 0.0])  # None when empty
             drift_cache.update(version=model["version"], at=now, value={
