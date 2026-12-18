@@ -16,3 +16,7 @@
 - Replay flood: remove or lower the Space variable `REPLAY_LIMIT`; queued jobs stay and are processed in order.
 - More crew throughput: one worker thread per Space. On your own server, run more app containers against the
   same Postgres (`docker compose up -d --scale app=2`, without the fixed host port); each claims different jobs.
+
+**Alert `WorkerDown`:** the worker thread has not been running for 10 minutes, so queued cases are not processed. First: check `/api/healthz` and the status line for the error (step 1 above), then restart the Space.
+
+**Alert `QueueBacklog`:** more than 50 jobs have been `queued` for 30 minutes, so the queue is not draining. First: check whether the worker runs and whether the jobs are crew cases waiting on the LLM (steps 1-3 above).

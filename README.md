@@ -11,7 +11,12 @@ Multi-agent security alert triage. An ML model grades each incident (true positi
 - Phase 2 (agent crew): done: built, live-evaluated, red-teamed and security-reviewed.
 - Phase 3 (product): live at https://mugil3007-triagecrew.hf.space: a read-only demo for visitors, Hugging Face sign-in with roles, upload of your own alerts (pseudonymised, visible only to you); API under /api. CI on every push: tests on SQLite and Postgres, secret scan, image scan, Compose test; deploys after CI passes.
 - Phase 4 (MLOps loop): done: people's corrections become labels; drift (PSI) of the model's inputs every day; a model registry with the production model and candidates; a candidate shadow-scores live incidents without routing anything; retraining (weighted people's labels, held out of the test split); promotion only by an admin and only when four checks pass on the server, rollback in one click; the console says when a retrain is worth it. Runbook: [docs/runbooks/model-promotion.md](docs/runbooks/model-promotion.md). Live: v3 shadows v1 and waits for its 200-incident shadow run before it can be promoted.
-- Phases 5-6 (enterprise ops, making it visible): not started.
+- Phase 5 (enterprise ops): built; its CI proof (the `k8s` workflow) has not had a green run yet. A Helm chart (`deploy/helm/triagecrew`) deployed by Terraform (`deploy/terraform`) onto a throwaway k3s cluster that the `k8s` workflow creates, upgrades, rolls back, scrapes with Prometheus and deletes on every push (the workflow's design; results appear below after its first green run); `/api/metrics` (bearer token, off unless `METRICS_TOKEN` is set); alert rules unit-tested with `promtool`; a runbook per alert. There is no always-on cluster: the live app is still the Hugging Face Space. The Grafana Cloud dashboard, alerts and email (`deploy/monitoring/README.md`) are written and validated but **not applied**: they wait for the owner's free Grafana account. Measured numbers: [Phase 5 results](#phase-5-results-enterprise-ops-measured-in-ci).
+- Phase 6 (making it visible): not started.
+
+[![k8s](https://github.com/mugil0095/triagecrew/actions/workflows/k8s.yml/badge.svg?branch=main)](https://github.com/mugil0095/triagecrew/actions/workflows/k8s.yml) Cluster, upgrade, rollback and scrape checks run in CI; the badge shows the latest run on `main`.
+
+Where Phase 5 lives: chart `deploy/helm`, Terraform `deploy/terraform`, alerts and Grafana `deploy/monitoring/README.md`, runbooks `docs/runbooks/`.
 
 ## Phase 1 results
 <!-- results:start -->
@@ -92,6 +97,11 @@ Shadow run measured here on the replay stream (the incidents the Space replays, 
 
 The router's 1% cap is measured on the whole test split. On parts of the replay stream the share of real attacks auto-closed is **above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%; first 10,000: v1 1.43%, v3 1.39%; first 50,000: v3 1.07%): early stretches are harder (accuracy is lower there too), so auto-closed cases stay spot-checked by analysts.
 <!-- phase4:end -->
+
+## Phase 5 results (enterprise ops, measured in CI)
+<!-- phase5:start -->
+Not measured yet: the numbers come from the first green `k8s` workflow run (`results/phase5/k8s_ci.json`), then `scripts\write_results.py` fills this block.
+<!-- phase5:end -->
 
 ## Run it
 ```powershell

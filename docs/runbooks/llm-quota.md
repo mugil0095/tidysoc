@@ -18,3 +18,5 @@ proposal existed, so nothing was approved). Fast-path incidents keep flowing, be
 - Overload (503): nothing; deferred jobs retry by themselves.
 - Long outage: make sure the local Ollama daemon is running with `qwen3:4b`; the crew falls back to it by
   itself when Gemini fails (slower and weaker; `calls_by_provider` shows which one answered).
+
+**Alert `LlmQuotaOut`:** jobs have been `deferred` for 30 minutes, so the LLM quota is out or the LLM is down. First: check the reason on a deferred case (`GET /cases?status=escalated`) and whether the daily quota is spent (Check, step 1 above).

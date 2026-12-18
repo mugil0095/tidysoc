@@ -51,3 +51,7 @@ Everything else here is read-only and anyone can look (console, Model health tab
 **Code rollback and models:** before rolling back a release (`rollback.md`), check that the older commit still has
 the production model's folder under `models/`. If not, roll the model back first (section 4), otherwise the worker
 cannot load production at start and stops.
+
+**Alert `ModelLoadFailed`:** the production model failed to load for 5 minutes, so cases cannot be scored. First: read the error on the status line; if a promotion caused it, roll back (section 4), else check that the model's folder is in the release.
+
+**Alert `Drift`:** the incident data has differed from the production model's training data for 1 hour (drift level 2). First: open the Model health tab to see which features moved, then consider a retrain (section 1); nothing breaks by itself.

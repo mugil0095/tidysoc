@@ -136,3 +136,31 @@ def test_phase4_block_from_candidates_and_the_replay(tmp_path):
     assert "601,041" in text and "0.9207 (v1: 0.9085)" in text and "0.96%" in text and "0 people's labels" in text
     assert "| 2,000 | drift (cat_Impact 1.54) | 87.6% / 89.0% | 18 of 399 (4.51%) | 20 (5.01%) |" in text
     assert "above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%)" in text  # where the cap does not hold, and whose
+
+
+P5 = {"commit": "abc1234def", "date": "2026-12-18T10:00:00Z", "cluster_create_s": 21, "kubernetes": "v1.31.4+k3s1",
+      "image_import_s": 6, "terraform_apply_s": 48, "healthz_ok": True, "status_without_token": 401,
+      "postgres_recreate_s": 17, "app_restart_s": 12, "restart_same_job": True, "upgrade_s": 33,
+      "upgrade_health_checks": 61, "upgrade_health_failures": 0, "upgrade_replaced_pod": True, "rollback_s": 25,
+      "rollback_ok": True, "rollback_same_job": True, "prometheus_install_s": 70, "prometheus_first_scrape_s": 45,
+      "prometheus_up": 1, "prometheus_jobs_series": 4, "cluster_delete_s": 5}
+
+
+def test_phase5_block_from_the_k8s_run(tmp_path):
+    from scripts.write_results import render_phase5
+
+    (tmp_path / "k8s_ci.json").write_text(json.dumps(P5))
+    text = render_phase5(tmp_path)
+    assert "v1.31.4+k3s1" in text and "abc1234" in text and "`results/phase5/k8s_ci.json`" in text
+    assert "0 of 61 health checks failed" in text and "33 s" in text and "same job id" in text
+    assert "4 `triagecrew_jobs` series" in text
+
+
+def test_phase5_refuses_an_incomplete_run(tmp_path):
+    import pytest
+
+    from scripts.write_results import render_phase5
+
+    (tmp_path / "k8s_ci.json").write_text(json.dumps({k: P5[k] for k in list(P5)[:10]}))
+    with pytest.raises(ValueError, match="upgrade_s"):
+        render_phase5(tmp_path)

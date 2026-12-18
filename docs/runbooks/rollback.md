@@ -10,3 +10,5 @@
    If data was damaged: on Neon, restore the database to a point in time before the release (Neon keeps history);
    on a VM, restore the newest nightly dump from `backups/` (7 are kept).
 5. Revert the bad commit on `main`; CI and deploy then ship the fix.
+
+**Alert `TriagecrewDown`:** the metrics scrape has failed for 5 minutes, so the app is down or unreachable. First: open the Space URL and `/api/healthz`; if it fails and the last release is recent, roll back with the steps above.
