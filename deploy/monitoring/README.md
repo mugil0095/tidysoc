@@ -53,6 +53,7 @@ with the free plan afterwards.
    minutes, wait for the `TriagecrewDown` email, and **enable it again**.
 
 After changing `alerts.yml` or `dashboard.json`: the same command with `-AlertsOnly` asks for token 1 alone.
+After a new app address (`-SpaceUrl`) or a new `METRICS_TOKEN`: `-ScrapeOnly` asks for tokens 2 and 3.
 To remove everything: the same command with `-Destroy`, then delete the tokens and the Space secret. Deleting the stack in
 the portal does it too. The app is not touched.
 

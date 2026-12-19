@@ -7,8 +7,10 @@ param(
     [Parameter(Mandatory)][string]$StackId,
     [Parameter(Mandatory)][string]$Region,      # portal -> your stack -> Grafana -> Details -> "cluster / region"
     [Parameter(Mandatory)][string]$Email,
+    [string]$SpaceUrl = "https://mugil3007-tidysoc.hf.space",
     [switch]$PlanOnly,
     [switch]$AlertsOnly,  # update only the dashboard and the alert rules: asks for token 1 alone
+    [switch]$ScrapeOnly,  # update only the scrape job, e.g. after a new address or METRICS_TOKEN: asks for tokens 2 and 3
     [switch]$Destroy      # removes everything this script made in Grafana; the app itself is not touched
 )
 $ErrorActionPreference = "Stop"
@@ -31,6 +33,8 @@ try {
     $env:TF_VAR_stack_id = $StackId
     $env:TF_VAR_connections_api_url = "https://connections-api-$Region.grafana.net"
     $env:TF_VAR_alert_email = $Email
+    $env:TF_VAR_space_url = $SpaceUrl.TrimEnd("/")
+    if ($ScrapeOnly) { $env:TF_VAR_grafana_auth = "unused" }  # the dashboard and the alerts are left alone
     if (-not $env:TF_VAR_grafana_auth) { $env:TF_VAR_grafana_auth = Read-Secret "1/3 Service account token (starts with glsa_)" }
     if ($AlertsOnly) { $env:TF_VAR_connections_api_token = "unused"; $env:TF_VAR_metrics_token = "unused" }  # the scrape job is left alone
     if (-not $env:TF_VAR_connections_api_token) { $env:TF_VAR_connections_api_token = Read-Secret "2/3 Access policy token (starts with glc_)" }
@@ -48,13 +52,30 @@ try {
             Set-Clipboard " "
         }
     }
+    if (-not ($AlertsOnly -or $Destroy)) {
+        # Grafana tries the token while it saves the scrape job, and a Space restarts to pick up a new secret
+        Write-Host "Waiting until the app accepts the token (a Space needs 1-3 minutes after a new secret)..."
+        $end = (Get-Date).AddMinutes(10)
+        while ($true) {
+            try {
+                Invoke-WebRequest "$env:TF_VAR_space_url/api/metrics" -UseBasicParsing -TimeoutSec 20 -Headers @{ Authorization = "Bearer $env:TF_VAR_metrics_token" } | Out-Null
+                break
+            } catch { $why = $_.Exception.Message }
+            if ((Get-Date) -gt $end) { throw "the app still refuses the token ($why): is it saved as the Space secret METRICS_TOKEN?" }
+            Start-Sleep 5
+        }
+        Write-Host "The app accepts it."
+    }
     Invoke-Terraform init -input=false
     Invoke-Terraform validate
     $what = if ($PlanOnly) { "plan" } elseif ($Destroy) { "destroy" } else { "apply" }  # apply and destroy ask yes/no
-    $only = if ($AlertsOnly) { "-target=grafana_dashboard.triagecrew", "-target=grafana_rule_group.triagecrew" } else { @() }
+    $only = @(  # @(): a single target must stay a list, or PowerShell passes it letter by letter
+        if ($AlertsOnly) { "-target=grafana_dashboard.triagecrew"; "-target=grafana_rule_group.triagecrew" }
+        if ($ScrapeOnly) { "-target=grafana_connections_metrics_endpoint_scrape_job.triagecrew" }
+    )
     Invoke-Terraform $what -input=false @only
 }
 finally {
-    $secrets + "TF_VAR_alert_email", "TF_VAR_grafana_url", "TF_VAR_stack_id", "TF_VAR_connections_api_url" |
+    $secrets + "TF_VAR_alert_email", "TF_VAR_grafana_url", "TF_VAR_space_url", "TF_VAR_stack_id", "TF_VAR_connections_api_url" |
         ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
 }
