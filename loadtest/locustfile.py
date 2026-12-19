@@ -1,4 +1,4 @@
-"""API load: console-style reads plus incident submissions. Tokens come from the environment."""
+"""API load: browser-style reads plus incident submissions. Tokens come from the environment."""
 
 import os
 import random

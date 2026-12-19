@@ -1,7 +1,7 @@
 # Runbook: retrain, promote and roll back a model
 
 **Who:** promotion and rollback need role `admin` (on the Space: the Space owner signed in with Hugging Face).
-Everything else here is read-only and anyone can look (console, Model health tab).
+Everything else here is read-only and anyone can look (Model page).
 
 ## 1. Make a candidate
 1. Optional, people's labels: `python scripts/export_labels.py --out data/labels.parquet` with `DATABASE_URL` set
@@ -18,7 +18,7 @@ Everything else here is read-only and anyone can look (console, Model health tab
 
 ## 2. Shadow run
 - The worker scores every new incident with the candidate too; the candidate never routes, closes or audits
-  anything. The Model health tab shows agreement, routes that would change and accuracy on people's labels.
+  anything. The Model page shows agreement, routes that would change and accuracy on people's labels.
 - The promotion check needs 200 shadowed live incidents. On the Space the replay stops at `REPLAY_LIMIT`
   incidents: raise it by at least 200 (Space settings, Variables, for example 200 -> 400). The replay walks the
   incidents it already queued first (20 s each at the default speed), so new ones start after about
@@ -27,19 +27,19 @@ Everything else here is read-only and anyone can look (console, Model health tab
   It is not retried and cannot collect shadow incidents; fix it and ship it as a new version.
 
 ## 3. Promote
-1. Model health tab, Refresh. The Promotion section lists four checks, all read on the server from the candidate's
+1. Model page: "Changing the model" lists four checks, all read on the server from the candidate's
    own folder and the shadow table:
    - test macro-F1 not below production's, measured on the same test incidents against the current production;
    - the router auto-closes at most 1% of real attacks at 95% confidence (Clopper-Pearson upper bound);
    - golden scores and version lock present;
    - at least 200 live incidents shadow-scored.
-2. "Promote candidate (admin)". It is refused unless every check passes, and only for the candidate that was on
+2. "Promote v3", then confirm. It is refused unless every check passes, and only for the candidate that was on
    screen. The audit trail records `model_promoted` under `model:<version>` with who and the checks. Older
    candidates are marked `superseded` (they were compared with the old production); delete their folders.
 3. Within 30 s the status line shows `Model: v3`. Restarted workers load it too (the registry is in Postgres).
 
 ## 4. Roll back
-1. Model health tab: "A rollback restores v2" names the model production replaced last. "Roll back (admin)".
+1. Model page: "Go back to v2" names the model production replaced last. Click it, then confirm.
 2. The model rolled back from is marked `rolled_back`: it is never restored, shadowed or promoted again. A fixed
    model ships as a new version (step 1).
 3. Within 30 s the status line shows the restored version; `model_rolled_back` is in the audit trail.
@@ -54,4 +54,4 @@ cannot load production at start and stops.
 
 **Alert `ModelLoadFailed`:** the production model failed to load for 5 minutes, so cases cannot be scored. First: read the error on the status line; if a promotion caused it, roll back (section 4), else check that the model's folder is in the release.
 
-**Alert `Drift`:** the incident data has differed from the production model's training data for 2 hours (drift level 2). First: open the Model health tab to see which features moved, then consider a retrain (section 1); nothing breaks by itself.
+**Alert `Drift`:** the incident data has differed from the production model's training data for 2 hours (drift level 2). First: open the Model page to see which features moved, then consider a retrain (section 1); nothing breaks by itself.

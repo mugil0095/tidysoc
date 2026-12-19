@@ -1,6 +1,6 @@
 # Security: threats, defences and open gaps
 
-triagecrew reads text that attackers can influence and proposes actions on accounts and devices, so it is built as if any alert
+TidySOC reads text that attackers can influence and proposes actions on accounts and devices, so it is built as if any alert
 could be hostile. Actions are simulated: it has no access to any real system.
 
 ## What is protected
@@ -16,14 +16,14 @@ could be hostile. Actions are simulated: it has no access to any real system.
 | **The agents act on their own** | Their tools only read. Actions run in a separate step that counts approvals in the database. | `tests/test_crew_graph.py` |
 | **One person approves something far-reaching** | Two different people are needed when five or more devices or accounts would be affected. Names come from the login, not from a form. | `tests/test_output_guard.py`, `tests/test_crew_graph.py` |
 | **Approving something other than what was on screen** | Each decision carries the id of the proposal shown; a changed proposal is refused. | `tests/test_api.py` |
-| **Using rights one does not have** | Four roles, checked by the API on every request. The console only hides buttons. | `tests/test_api.py`, `tests/test_auth.py` |
-| **Reading someone else's uploads** | Uploaded cases are visible to their owner and admins. Others get the same answer as for a case that does not exist. | `tests/test_api.py` |
-| **Overloading the app** | Size limits on requests and files, at most 5,000 rows per upload, a limit on decisions per minute, and a budget of calls, tokens and time per case. | `tests/test_api.py`, `tests/test_serve.py`, `tests/test_llm_client.py` |
+| **Using rights one does not have** | Four roles, checked by the API on every request. The pages only hide buttons. The browser gets a one-hour token and keeps it in memory. | `tests/test_api.py`, `tests/test_auth.py`, `tests/test_web.py` |
+| **Reading someone else's uploads** | Uploaded cases are visible to their owner and admins. Others get the same answer as for a case that does not exist. Visitors of the public demo see no names and no internal errors. | `tests/test_api.py` |
+| **Overloading the app** | Size limits on requests and files, at most 5,000 rows per upload, a limit on decisions per minute, and a budget of calls, tokens and time per case. | `tests/test_api.py`, `tests/test_llm_client.py` |
 | **Promoting a bad model** | Only an admin can promote, only when four checks pass on the server, with rollback. | `tests/test_api.py` |
 | **Leaked secrets** | Secrets live in the host's settings. gitleaks scans the whole history on every push. The metrics page needs its own token and shows totals only. | `.github/workflows/ci.yml`, `tests/test_api_metrics.py` |
 | **Tampered dependencies** | The image is scanned with Trivy. Tools downloaded by the Kubernetes workflow are checked by SHA-256. | `.github/workflows/` |
 
-Every step of a case is written to an audit trail with the person's name.
+The agents' text is shown as plain text, never as HTML, so it cannot put anything into the page. Every step of a case is written to an audit trail with the person's name.
 
 ## Uploaded data
 Names, addresses and titles are replaced by numbers before anything is stored. Code columns such as `Category` or `ThreatFamily`

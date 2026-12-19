@@ -1,4 +1,4 @@
-"""Hugging Face Space entry point (Gradio SDK on ZeroGPU), published as app.py: API at /api, console at /."""
+"""Hugging Face Space entry point (Gradio SDK on ZeroGPU), published as app.py: API at /api, web app at /."""
 
 import os
 import sys

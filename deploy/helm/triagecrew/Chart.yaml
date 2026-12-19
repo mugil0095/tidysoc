@@ -1,6 +1,6 @@
 apiVersion: v2
 name: triagecrew
-description: Security-alert triage app (API, console and worker in one process) with an optional Postgres 17
+description: Security-alert triage app (API, web app and worker in one process) with an optional Postgres 17
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

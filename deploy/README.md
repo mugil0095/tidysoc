@@ -1,8 +1,8 @@
 # Deploy (free, no credit card): Hugging Face Gradio Space on ZeroGPU + Neon Postgres
 
-One process on a Hugging Face Space serves the console at `/` and the API at `/api`, and runs the worker as a
+One process on a Hugging Face Space serves the web app at `/` and the API at `/api`, and runs the worker as a
 background thread (`src/triagecrew/serve.py`, started by `deploy/space_app.py`, published as `app.py`).
-Hugging Face's free tier runs only Gradio apps on ZeroGPU hardware (Docker and CPU-basic Spaces are paid);
+Hugging Face's free tier runs only Gradio apps on ZeroGPU hardware, so the Space uses that SDK (and its sign-in) though the pages are our own (Docker and CPU-basic Spaces are paid);
 the crew itself runs on the CPU. Cases, approvals and paused investigations live in Neon Postgres, so they
 survive Space restarts. GitHub Actions publishes `main` to the Space after CI passes.
 
@@ -40,10 +40,10 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 
 ## 4. Use it
 - **Visitors** (not signed in) see a read-only demo: cases, verdicts, evidence and audit trails.
-- **Sign in with Hugging Face** (button at the top of the console). The Space owner is admin; the Space variable
+- **Sign in with Hugging Face** (button at the top). The Space owner is admin; the Space variable
   `TRIAGECREW_ROLES` gives others a role, e.g. `alice:approver,bob:viewer`; everyone else signed in is an analyst
   (can grade spot-checks and upload alerts).
-- **Upload alerts** (tab): a CSV in GUIDE's columns, up to 5,000 rows / 2 MB (an example is shown in the tab).
+- **Upload** page: a CSV in GUIDE's columns, up to 5,000 rows / 2 MB (an example is on the page).
   Names, addresses and titles are replaced by pseudonymous numbers before storage (code columns such as `Category` are kept as typed); each uploader gets their own organisation
   number, and their cases are visible only to them and admins. Uploads are kept in Postgres, so they survive restarts.
 - Tokens are still possible for scripts or people without a Hugging Face account

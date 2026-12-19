@@ -1,4 +1,4 @@
-"""Fills the results blocks of the PAGES below from results/phase*/*.json, so no number is typed by hand."""
+"""Fills the results blocks of the PAGES below, and the web app's numbers (WEB), from results/phase*/*.json, so no number is typed by hand."""
 
 import json
 import re
@@ -359,7 +359,24 @@ def fill(text: str) -> str:
     return text
 
 
+
+WEB = Path("web/src/results.json")
+
+
+def web_facts() -> str:
+    """The numbers on the web app's "How it works" page."""
+    def load(f: Path) -> dict:
+        return json.loads(f.read_text())
+    router, orgs, red = load(R / "router.json"), load(R / "new_orgs.json"), load(R2 / "redteam.json")
+    return json.dumps({
+        "test_incidents": router["test"]["cases"], "autoclosed_share": router["test"]["autoclosed_share"],
+        "tp_autoclosed_rate": router["test"]["tp_autoclosed_rate"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
+        "redteam_passed": red["passed"], "redteam_cases": red["cases"], "macro_f1_known": orgs["known"]["macro_f1"],
+        "macro_f1_new": orgs["new"]["macro_f1"], "tp_missed_new": orgs["new"]["tp_missed_rate"]}, indent=2) + "\n"
+
+
 def main() -> None:
+    WEB.write_text(web_facts(), encoding="utf-8")
     for page in PAGES:
         page.write_text(fill(page.read_text(encoding="utf-8")), encoding="utf-8")
 

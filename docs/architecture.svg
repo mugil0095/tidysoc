@@ -5,7 +5,7 @@
 .ar{stroke:#334155;stroke-width:2;fill:none;marker-end:url(#a)} .fb{stroke:#16a34a;stroke-width:2;fill:none;stroke-dasharray:7 5;marker-end:url(#g)} .fp{stroke:#d97706;stroke-width:2.5;fill:none;marker-end:url(#o)}
 </style></defs>
 <rect width="1600" height="1010" fill="#f8fafc"/>
-<text x="40" y="52" class="h">triagecrew</text>
+<text x="40" y="52" class="h">TidySOC</text>
 <text x="215" y="52" class="sub">a model sorts security incidents, agents investigate the unclear ones, a person approves every action</text>
 <text x="40" y="100" class="lane">1 · TRAINING (OFFLINE)</text>
 <rect x="40" y="114" width="280" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>

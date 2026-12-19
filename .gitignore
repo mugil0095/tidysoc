@@ -20,3 +20,5 @@ backups/
 *.tfstate
 *.tfstate.*
 *.tfvars
+web/node_modules/
+src/triagecrew/web_dist/

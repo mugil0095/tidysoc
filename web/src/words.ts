@@ -1,0 +1,142 @@
+// Turns what the server stores into words a person can read. No React here, so `npm test` can check it.
+import type { AuditEvent, Proposal } from "./api.ts";
+
+export const GRADES = { TruePositive: "Real attack", BenignPositive: "Harmless", FalsePositive: "False alarm" } as const;
+
+export const gradeName = (g: string | null | undefined) => (g && g in GRADES ? GRADES[g as keyof typeof GRADES] : "No grade");
+
+export function chance(p: number | null | undefined): string {
+  if (p == null) return "n/a";
+  return p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`;
+}
+
+export const percent = (p: number | null | undefined, digits = 0) => (p == null ? "n/a" : `${(100 * p).toFixed(digits)}%`);
+
+/** "InitialAccess" -> "initial access"; codes such as "OAuthApplication" keep their capitals. */
+const spaced = (s: string) => s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\b([A-Z])([a-z]+)\b/g, (_, a, b) => a.toLowerCase() + b);
+
+const TARGETS: Record<string, string> = { IpAddress: "IP address", Url: "link", Sha256: "file hash", FileName: "file" };
+
+export function actionName(p: Proposal | null): string {
+  if (!p || p.action === "none") return "No action";
+  if (p.action === "contain_account") return `Contain account ${p.target_value}`;
+  if (p.action === "isolate_device") return `Isolate device ${p.target_value}`;
+  if (p.action === "block_indicator") return `Block ${TARGETS[p.target_col ?? ""] ?? p.target_col} ${p.target_value}`;
+  return `${spaced(p.action.replaceAll("_", " "))} ${p.target_value ?? ""}`.trim();
+}
+
+const REASONS: Record<string, string> = {
+  budget: "The agents used up their budget for this case before they finished.",
+  llm_unavailable: "The agents' language model was not available.",
+  llm_error: "The agents' language model returned an error.",
+  schema: "The agents' answer was not usable, twice.",
+  citations: "The agents cited evidence that is not in this case.",
+  policy: "The agents proposed an action that is not allowed for this target.",
+  disagrees_with_model: "The agents are confident that the model's grade is wrong.",
+  worker_error: "Something went wrong while this case was processed.",
+  "input_guard:injection": "The alert contains text that looks like hidden instructions for the agents.",
+  "input_guard:guard_unavailable": "The safety check was not available.",
+};
+export const escalation = (reason: string | null | undefined) => REASONS[reason ?? ""] ?? "The agents handed this case over.";
+
+/** The agents use the grades' technical names in their text. */
+export const plain = (text: string) =>
+  text.replace(/\b(?:a )?True ?Positive\b/g, "a real attack").replace(/\b(?:a )?Benign ?Positive\b/g, "harmless").replace(/\b(?:a )?False ?Positive\b/g, "a false alarm");
+
+/** Which of the four groups on the wall a case belongs to. */
+export type Kind = "auto" | "agents" | "done" | "need" | "busy";
+const KINDS: Record<string, Kind> = {
+  auto_closed: "auto", closed_no_action: "agents", actioned: "done", rejected: "done",
+  awaiting_approval: "need", escalated: "need", deciding: "need", investigating: "busy",
+};
+export const kindOf = (status: string): Kind => KINDS[status] ?? "busy";
+
+export const outcome = (status: string, p: Proposal | null): string => ({
+  auto_closed: "Closed automatically", closed_no_action: "Agents checked, no action", rejected: "A person rejected the action",
+  actioned: `${actionName(p)}, approved`, awaiting_approval: "Waiting for a decision", escalated: "Waiting for a person",
+  deciding: "A decision is being recorded", investigating: "Agents are working on it",
+}[status] ?? status);
+
+export function evidenceName(id: string): string {
+  const parts = id.split("|")[0].trim().split(":");
+  if (parts[0] === "model") return "The model's grade";
+  if (parts[0] === "ev") return parts[3] === "summary" ? "Summary of the incident" : `Alert evidence ${parts[3] ?? ""}`.trim();
+  if (parts[0] === "hist") return `History of ${/Account/.test(parts[1]) ? "account" : /Device/.test(parts[1]) ? "device" : TARGETS[parts[1]] ?? parts[1]} ${parts.slice(2).join(":")}`;
+  if (parts[0] === "sim") return "Similar past incidents";
+  if (parts[0] === "attck") return `ATT&CK technique ${parts.slice(1).join(":")}`;
+  return "Other evidence";
+}
+
+const COUNTS: Record<string, string> = {
+  n_evidence: "Amount of evidence", n_alerts: "Number of alerts", n_entity_types: "Kinds of evidence",
+  n_detectors: "Number of detectors", duration_min: "How long it lasted",
+};
+const HISTORY: Record<string, string> = { TP: "real attacks", BP: "harmless alerts", FP: "false alarms" };
+
+export function featureName(f: string): string {
+  if (f in COUNTS) return COUNTS[f];
+  const te = /^te_(OrgId|top_detector)_(TP|BP|FP)$/.exec(f);
+  if (te) return `Past ${HISTORY[te[2]]} ${te[1] === "OrgId" ? "at this organisation" : "from this detector"}`;
+  const [, kind, rest] = /^([a-z]+)_(.+)$/.exec(f) ?? [null, "", f];
+  if (rest === "other") return "Uncommon values";
+  if (kind === "cat") return `Alerts about ${spaced(rest)}`;
+  if (kind === "ent") return `Evidence about ${spaced(rest)}`;
+  if (kind === "mitre") return `ATT&CK technique ${rest}`;
+  if (kind === "sus" || kind === "ver") return `Marked ${spaced(rest)} by a security tool`;
+  return f;
+}
+
+export function topReasons(raw: unknown): { name: string; value: number }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r) => {
+    const m = /^(\S+) \(([+-]?[\d.]+)\)$/.exec(String(r));
+    return m ? [{ name: featureName(m[1]), value: Number(m[2]) }] : [];
+  });
+}
+
+type Detail = Record<string, unknown>;
+export const detailOf = (e: AuditEvent): Detail => {
+  try {
+    return JSON.parse(e.detail_json ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+};
+
+/** The model's latest grading: a case can be graded again after an outage. */
+export function grading(audit: AuditEvent[]): { pred?: string; p_TP?: number; top_features?: unknown } {
+  const last = audit.filter((e) => e.event === "routed_to_crew" || e.event === "auto_closed").at(-1);
+  return last ? detailOf(last) : {};
+}
+
+export type Step = { title: string; text: string; ts: number | null; now?: boolean };
+
+export function steps(audit: AuditEvent[], status: string, approvals: number, needed: number): Step[] {
+  const out: Step[] = audit.flatMap((e) => {
+    const d = detailOf(e);
+    const who = (name: unknown) => (typeof name === "string" ? name : "A person");
+    const step = (title: string, text = ""): Step[] => [{ title, text, ts: e.ts }];
+    switch (e.event) {
+      case "routed_to_crew": return step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, so it went to the agents`);
+      case "auto_closed": return step("Closed automatically", `${chance(d.p_TP as number)} chance of a real attack`);
+      case "retried": return step("Investigated again", "The first try was cut off");
+      case "input_guard": return d.flagged ? step("Safety check stopped it", "Possible hidden instructions in the alert") : step("Safety check passed", "No hidden instructions found");
+      case "investigated": return step("Agents gathered evidence", d.evidence_items ? `${d.evidence_items} pieces` : "");
+      case "verdict": return step(`Agents' verdict: ${gradeName(d.grade as string).toLowerCase()}`, d.confidence != null ? `${percent(d.confidence as number)} confident` : "");
+      case "proposal": return step("Agents proposed an action");
+      case "escalated": return step("Handed to a person", escalation(d.reason as string));
+      case "decision": return step(`${who(d.approver)} ${d.approve ? "approved" : "rejected"} it`);
+      case "decision_ignored":
+      case "decision_not_counted": return step("A decision did not count");
+      case "action_simulated": return step("Action done", "Simulated: no real system was touched");
+      case "graded": return step(`${who(d.analyst)} corrected the grade`, gradeName(d.grade as string));
+      case "spot_check": return step(`${who(d.analyst)} spot-checked it`, gradeName(d.grade as string));
+      default: return []; // bookkeeping: started, awaiting_approval, finished, rerun_refused
+    }
+  });
+  if (status === "awaiting_approval") out.push({ title: "Waiting for a decision", text: `${approvals} of ${needed} approval${needed > 1 ? "s" : ""}`, ts: null, now: true });
+  if (status === "escalated") out.push({ title: "Waiting for a person", text: "", ts: null, now: true });
+  return out;
+}
+
+export const when = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

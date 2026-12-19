@@ -1,6 +1,6 @@
 # docker compose up -d        (copy .env.example to .env first)
 # docker compose --profile monitoring up -d   also starts Prometheus and Grafana (deploy/monitoring/README.md)
-# app = API at /api + console at / + worker thread (when ./data/processed holds the GUIDE evidence), one port.
+# app = API at /api + web app at / + worker thread (when ./data/processed holds the GUIDE evidence), one port.
 services:
   postgres:
     image: postgres:17

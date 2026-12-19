@@ -27,7 +27,7 @@ dependencies = [
   "uvicorn>=0.32",
   "pyjwt>=2.9",
   "psycopg[binary,pool]>=3.2",
-  "gradio>=6.33,<7",
+  "gradio>=6.33,<7",  # the Space's SDK and its Hugging Face sign-in (triagecrew.web)
 ]
 
 [project.optional-dependencies]
@@ -37,6 +37,9 @@ dev = ["locust>=2.32", "pytest>=8", "ruff>=0.7", "pre-commit>=4", "dvc>=3.55", "
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+triagecrew = ["web_dist/*", "web_dist/assets/*"]  # the built web app (web/)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

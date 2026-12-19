@@ -1,4 +1,11 @@
-# One image for api, worker and console (the command picks the role).
+# One image for the API, the worker and the web app (the command picks the role).
+FROM node:24-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+RUN npm run build -- --outDir dist
+
 FROM python:3.12-slim
 
 # upgrade: the slim base lags Debian security fixes (glibc, OpenSSL, zstd)
@@ -12,6 +19,7 @@ WORKDIR /app
 RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4"
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY --from=web /web/dist ./src/triagecrew/web_dist
 COPY models ./models
 # the model scores correctly only with the library versions it was trained with
 RUN pip install ".[guard]" -c models/phase1/requirements-lock.txt

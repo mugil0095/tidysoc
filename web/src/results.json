@@ -1,0 +1,11 @@
+{
+  "test_incidents": 303220,
+  "autoclosed_share": 0.5103621133170635,
+  "tp_autoclosed_rate": 0.00778701630956188,
+  "tp_autoclosed_limit": 0.01,
+  "redteam_passed": 30,
+  "redteam_cases": 30,
+  "macro_f1_known": 0.9097086743512331,
+  "macro_f1_new": 0.5734023099684472,
+  "tp_missed_new": 0.5846645367412141
+}

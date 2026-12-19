@@ -53,6 +53,39 @@ def test_viewer_reads_cases_but_cannot_decide(api):
     assert cases.actions(CASE) == []
 
 
+
+def test_the_list_shows_the_latest_grade_and_the_proposal(api):
+    client, cases = api()
+    cases.audit(CASE, "routed_to_crew", pred="BenignPositive", p_TP=0.2)
+    cases.audit(CASE, "routed_to_crew", pred="TruePositive", p_TP=0.9)  # graded again
+    [row] = client.get("/cases", headers=tok("v", "viewer")).json()
+    assert (row["grade"], row["p_tp"]) == ("TruePositive", 0.9)
+    assert row["proposal"]["action"] == "contain_account" and row["summary"] and row["created_at"]
+
+
+
+def test_visitors_of_the_public_demo_see_no_names_or_error_traces(api):
+    client, cases = api()
+    assert choose(client, "alice", True).json()["status"] == "actioned"
+    client.post(f"/cases/{CASE}/grade", json={"grade": "TruePositive"}, headers=tok("bella", "analyst"))
+    cases.audit(CASE, "escalated", reason="worker_error", trace="File /app/secret_path.py")
+    guest, person = (client.get(f"/cases/{CASE}", headers=tok(*who)) for who in (("public:guest", "viewer"),
+                                                                                ("carol", "viewer")))
+    assert "alice" in person.text and "bella" in person.text
+    for hidden in ("alice", "bella", "secret_path"):
+        assert hidden not in guest.text
+    body = guest.json()  # what happened is still there
+    assert [a["decision"] for a in body["approvals"]] == ["approve"] and body["actions"][0]["action"] == "contain_account"
+    assert {"decision", "graded", "escalated"} <= {e["event"] for e in body["audit"]}
+
+
+def test_the_upload_format_comes_from_the_parser(api):
+    client, _ = api()
+    f = client.get("/alerts/format", headers=tok("v", "viewer")).json()
+    assert f["max_rows"] == 5000 and "IncidentId" in f["required"] and "ThreatFamily" in f["kept_as_typed"]
+    assert "IncidentGrade" not in f["kept_as_typed"] and f["template"].startswith("IncidentId,")
+
+
 def test_approver_identity_comes_from_the_token(api):
     client, cases = api(devices=5)  # needs two people
     for _ in range(2):  # same subject, two different tokens

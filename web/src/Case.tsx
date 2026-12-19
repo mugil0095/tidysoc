@@ -1,0 +1,156 @@
+import { useState } from "react";
+import { ApiError, atLeast, call, type CaseDetail, type Grade, type Session } from "./api.ts";
+import { Loaded, useAction, useData } from "./ui.tsx";
+import { actionName, chance, escalation, evidenceName, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, when } from "./words.ts";
+
+export function GradeForm({ path, button, done }: { path: string; button: string; done: () => void }) {
+  const [grade, setGrade] = useState<Grade | "">("");
+  const { busy, run, message } = useAction();
+  const save = () => run(async () => {
+    if (!grade) throw new Error("Choose a grade first.");
+    await call(path, { grade });
+    done();
+    return `Saved as “${GRADES[grade].toLowerCase()}”. Thank you.`;
+  });
+  return (
+    <>
+      <div className="grade">
+        <label>Correct grade
+          <select value={grade} onChange={(e) => setGrade(e.target.value as Grade)}>
+            <option value="" disabled>Choose…</option>
+            {Object.entries(GRADES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+        <button className="btn" disabled={busy} onClick={save}>{button}</button>
+      </div>
+      {message}
+    </>
+  );
+}
+
+function Decision({ c, session, reload }: { c: CaseDetail; session: Session; reload: () => void }) {
+  const { busy, run, message } = useAction();
+  const needed = c.approvers_needed || 1;
+  const yes = c.approvals.filter((a) => a.decision === "approve").length;
+  const open = c.status === "awaiting_approval";
+  const decided = c.approvals.some((a) => a.approver && a.approver === session.name?.toLowerCase()); // names are stored in lower case
+  const may = atLeast(session.role, "approver") && !decided;
+
+  // sends the id of the proposal on screen: the server refuses it if the case has changed since
+  const decide = (approve: boolean) => run(async () => {
+    try {
+      const r = await call<{ status: string }>(`/cases/${c.case_id}/decision`, { approve, proposal_id: c.proposal_id });
+      if (r.status === "awaiting_approval") return "Your approval is recorded. One more person has to approve.";
+      return r.status === "rejected" ? "Rejected. Nothing was done." : "Approved. The action was simulated.";
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 0) throw e;
+      throw new Error("No answer, so your decision may or may not have been recorded. Decide again: that is safe, nobody is counted twice.");
+    } finally {
+      reload(); // whatever happened, show the case as it is now
+    }
+  });
+
+  if (c.status === "escalated") {
+    return (
+      <section className="panel act">
+        <span className="flag"><i />Needs a person</span>
+        <h2>No verdict yet</h2>
+        <p>{escalation(c.reason)}</p>
+      </section>
+    );
+  }
+  return (
+    <section className={open ? "panel act" : "panel"}>
+      {open && <span className="flag"><i />{may ? "Needs your decision" : "Needs a decision"}</span>}
+      <h2>{open ? actionName(c.proposal) : outcome(c.status, c.proposal)}</h2>
+      {c.proposal && <p>{plain(c.proposal.reason)}</p>}
+      {open && may && (
+        <div className="two">
+          <button className="btn main" disabled={busy} onClick={() => decide(true)}>Approve</button>
+          <button className="btn" disabled={busy} onClick={() => decide(false)}>Reject</button>
+        </div>
+      )}
+      {message}
+      {open && (
+        <p className="fine">
+          {needed > 1 ? `${needed} people have to approve, because this would affect many others. ${yes} of ${needed} so far.` : "One approval is enough."} This is a simulation: no real system is touched.
+        </p>
+      )}
+      {open && !may && <p className="fine">{decided ? "You have approved this. Someone else has to decide too." : session.name ? "Your role cannot decide. An approver can." : "Approvers can decide after signing in."}</p>}
+    </section>
+  );
+}
+
+function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload: () => void }) {
+  const model = grading(c.audit);
+  const reasons = topReasons(model.top_features);
+  const most = Math.max(...reasons.map((r) => Math.abs(r.value)), 0.01);
+  const v = c.verdict;
+  const story = steps(c.audit, c.status, c.approvals.filter((a) => a.decision === "approve").length, c.approvers_needed || 1);
+  const label = c.labels.at(-1);
+  const target = c.proposal && c.proposal.action !== "none" ? ` on ${actionName(c.proposal).replace(/^\S+ /, "")}` : "";
+  const lead = v?.summary ? plain(v.summary)
+    : c.status === "escalated" ? escalation(c.reason)
+    : kindOf(c.status) === "busy" ? "The agents are still working on this case."
+    : `The model gives this a ${chance(model.p_TP)} chance of being a real attack, low enough to close it without a person.`;
+  return (
+    <div className="case">
+      <div>
+        <h1>{gradeName(v?.grade ?? model.pred)}{target}</h1>
+        <p className="soft">Case <span className="mono">{c.case_id}</span> from organisation {c.case_id.split(":")[0]}</p>
+        <p className="lead">{lead}</p>
+        {v?.summary && <p className="soft">Written by the agents{v.confidence != null && `, who are ${percent(v.confidence)} confident`}. The model gives it a {chance(model.p_TP)} chance of being a real attack.</p>}
+        {label && <p className="soft">A person graded it “{gradeName(label.grade).toLowerCase()}”{label.analyst && ` (${label.analyst})`}.</p>}
+
+        {!!v?.cited_evidence?.length && (
+          <section className="sec">
+            <h2>Evidence the agents cite</h2>
+            <dl>{v.cited_evidence.map((id, i) => <div key={i}><dt>{evidenceName(id)}</dt><dd className="mono">{id}</dd></div>)}</dl>
+          </section>
+        )}
+        {reasons.length > 0 && (
+          <section className="sec">
+            <h2>What moved the model’s grade</h2>
+            <ul className="why">{reasons.map((r) => (
+              <li key={r.name}>
+                <span>{r.name}</span>
+                <u><i className={r.value < 0 ? "minus" : ""} style={{ width: `${(100 * Math.abs(r.value)) / most}%` }} /></u>
+                <b>{r.value < 0 ? "−" : "+"}{Math.abs(r.value).toFixed(2)}</b>
+              </li>
+            ))}</ul>
+            <p className="soft">A longer bar did more for the grade “{gradeName(model.pred).toLowerCase()}”. Minus means it spoke against it.</p>
+          </section>
+        )}
+      </div>
+      <div className="side">
+        <Decision c={c} session={session} reload={reload} />
+        <section>
+          <h2>How it got here</h2>
+          <ol className="steps">{story.map((s, i) => (
+            <li key={i} className={s.now ? "now" : ""}>
+              <b>{s.title}</b><span>{s.text}</span>
+              {s.ts && <time dateTime={new Date(s.ts * 1000).toISOString()}>{when(s.ts)}</time>}
+            </li>
+          ))}</ol>
+        </section>
+        {atLeast(session.role, "analyst") && (
+          <section>
+            <h2>Is the grade wrong?</h2>
+            <p className="soft">Your correction helps train the next model.</p>
+            <GradeForm path={`/cases/${c.case_id}/grade`} button="Save" done={reload} />
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Case({ id, session }: { id: string; session: Session }) {
+  const { data: c, error, reload } = useData<CaseDetail>(`/cases/${id}`);
+  return (
+    <>
+      <a className="back" href="#/">All cases</a>
+      <Loaded error={error} ready={!!c} reload={reload}>{c && <Body c={c} session={session} reload={reload} />}</Loaded>
+    </>
+  );
+}

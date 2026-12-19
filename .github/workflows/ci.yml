@@ -33,6 +33,19 @@ jobs:
         env: {TEST_DATABASE_URL: "postgresql://postgres:test@localhost:5432/test"}
         run: pytest -q -p no:warnings tests/test_store.py tests/test_crew_graph.py tests/test_api.py tests/test_api_metrics.py tests/test_worker.py
 
+  web:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: web}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "24", cache: npm, cache-dependency-path: web/package-lock.json}
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm test
+      - name: Type check and build
+        run: npm run build
+
   secrets:
     runs-on: ubuntu-latest
     steps:
@@ -73,7 +86,7 @@ jobs:
           JOB=$(curl -fs -H "$H" -H 'Content-Type: application/json' -d '{"org_id":"1","incident_id":"2"}' localhost:7860/api/incidents)
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:7860/api/cases)" = 401
           curl -fs -H "$H" localhost:7860/api/cases
-          curl -fs localhost:7860/ | grep -qi "<html"
+          curl -fs localhost:7860/ | grep -q "<title>TidySOC</title>"
           docker compose restart app
           for i in $(seq 90); do curl -fs localhost:7860/api/healthz && break; sleep 2; done
           AGAIN=$(curl -fs -H "$H" -H 'Content-Type: application/json' -d '{"org_id":"1","incident_id":"2"}' localhost:7860/api/incidents)

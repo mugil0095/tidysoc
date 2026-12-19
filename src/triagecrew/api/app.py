@@ -23,13 +23,16 @@ from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, rende
 from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide
 from triagecrew.crew.store import ACTIVITY, DB_ERRORS, FIRST_UPLOAD_ORG, LABEL_ROLES, CaseStore
 from triagecrew.drift import MAX_N, report
+from triagecrew.ingest import LABEL_COLS, MAX_ROWS, REQUIRED, STRING_COLS, TEMPLATE, parse_upload, save
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
-from triagecrew.ingest import parse_upload, save
 from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED
 
 MAX_BODY = 8 * 1024
 SHADOW_MIN = 200  # live incidents a candidate must have shadow-scored before it may be promoted
 RETRAIN_LABELS = 200  # new labels from people that make a retrain worth it (Phase 4 plan, Task 7)
+GUEST = "public:guest"  # every visitor of the public demo; ":" is never in a Hugging Face user name
+PUBLIC_DETAIL = {"pred", "p_TP", "top_features", "route", "flagged", "evidence_items", "grade", "llm_grade", "confidence",
+                 "action", "target", "approvers_needed", "approve", "reason", "status"}
 DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 
@@ -60,9 +63,21 @@ class Rollback(BaseModel):
     to: str = Field(max_length=40)  # the version the admin saw as the one to restore
 
 
+
+def without_names(parts: dict) -> dict:
+    """A case's history for visitors of the public demo: what happened, not who did it and no internal errors."""
+    def keep(rows, *names):
+        return [{k: r[k] for k in names} for r in rows]
+    audit = [e | {"detail_json": json.dumps({k: v for k, v in json.loads(e["detail_json"] or "{}").items()
+                                             if k in PUBLIC_DETAIL})} for e in parts["audit"]]
+    return {"audit": audit, "approvals": keep(parts["approvals"], "decision", "ts"),
+            "actions": keep(parts["actions"], "action", "target_col", "target_value", "ts"),
+            "labels": keep(parts["labels"], "grade", "source", "ts")}
+
+
 def promotion_checks(cases: CaseStore, cand: dict, prod: dict) -> list[dict]:
     """The gates a candidate must pass before it can be promoted, from its own folder and the shadow run (Phase 4
-    plan, global constraints). Read on the server at the moment of promotion: nothing the console sends counts."""
+    plan, global constraints). Read on the server at the moment of promotion: nothing the browser sends counts."""
     folder = Path(cand["path"])
     try:
         card = json.loads((folder / "model.json").read_text())
@@ -193,17 +208,19 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.get("/cases")
     def list_cases(status: str | None = None, user: User = Depends(require("viewer"))):
-        owners = cases.org_owners()
-        return [{k: c[k] for k in ("case_id", "status", "reason", "approvers_needed", "updated_at")}
+        owners, graded = cases.org_owners(), cases.gradings()
+        return [{k: c[k] for k in ("case_id", "status", "reason", "approvers_needed", "created_at", "updated_at")}
+                | {"grade": graded.get(c["case_id"], {}).get("pred"), "p_tp": graded.get(c["case_id"], {}).get("p_TP"),
+                   "proposal": json.loads(c["proposal_json"] or "null"),
+                   "summary": (json.loads(c["verdict_json"] or "null") or {}).get("summary")}
                 for c in cases.list_cases(status) if not hidden(c["case_id"], user, owners)]
 
     @app.get("/cases/{case_id}")
     def get_case(case_id: str, user: User = Depends(require("viewer"))):
         existing(case_id, user)
-        return case_summary(cases, case_id) | {"audit": cases.audit_log(case_id),
-                                               "approvals": cases.approvals(case_id),
-                                               "actions": cases.actions(case_id),
-                                               "labels": cases.labels(case_id)}
+        parts = {"audit": cases.audit_log(case_id), "approvals": cases.approvals(case_id),
+                 "actions": cases.actions(case_id), "labels": cases.labels(case_id)}
+        return case_summary(cases, case_id) | (without_names(parts) if user.sub == GUEST else parts)
 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
@@ -360,6 +377,11 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(409, "the registry changed; reload and try again")
         cases.audit(f"model:{prev['version']}", "model_rolled_back", by=user.sub, previous=prod["version"])
         return {"production": prev["version"], "previous": prod["version"]}
+
+    @app.get("/alerts/format")
+    def alerts_format(_: User = Depends(require("viewer"))):
+        return {"max_rows": MAX_ROWS, "max_bytes": MAX_UPLOAD, "required": REQUIRED, "template": TEMPLATE,
+                "kept_as_typed": sorted(STRING_COLS - set(LABEL_COLS))}
 
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("analyst"))):

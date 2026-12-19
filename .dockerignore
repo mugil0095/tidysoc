@@ -3,4 +3,7 @@
 !README.md
 !src/
 !models/
+!web/
+web/node_modules
+src/triagecrew/web_dist
 **/__pycache__

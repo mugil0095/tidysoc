@@ -1,15 +1,15 @@
-# triagecrew
+# <img src="web/src/icon.svg" width="34" alt=""> TidySOC
 
 [![ci](https://github.com/mugil0095/triagecrew/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mugil0095/triagecrew/actions/workflows/ci.yml)
 [![k8s](https://github.com/mugil0095/triagecrew/actions/workflows/k8s.yml/badge.svg?branch=main)](https://github.com/mugil0095/triagecrew/actions/workflows/k8s.yml)
 
-Security teams get far more alerts than they can read, and most are harmless. triagecrew sorts them: a model grades each
+Security teams get far more alerts than they can read, and most are harmless. TidySOC sorts them: a model grades each
 incident, clear noise is closed, AI agents investigate the rest and explain what they found, and **a person approves every
 action**.
 
-**[Open the live demo](https://mugil3007-triagecrew.hf.space)**: no account needed. It starts with a finished case.
+**[Open the live demo](https://mugil3007-triagecrew.hf.space)**: no account needed. Every block on the first page is one real, anonymised alert.
 
-![How an alert moves through triagecrew](docs/architecture.png)
+![How an alert moves through TidySOC](docs/architecture.png)
 
 ## Results
 <!-- headline:start -->
@@ -38,7 +38,7 @@ and how to reproduce them.
 3. **Investigate.** Three agents (LangGraph) gather evidence, reach a verdict and propose an action. The evidence
    they cite must exist in the case; otherwise it goes to a person.
 4. **Approve.** Containing an account or a device needs one approver, or two when it would affect many others. Actions are
-   simulated and logged: triagecrew is not connected to any real system.
+   simulated and logged: TidySOC is not connected to any real system.
 5. **Learn.** People's corrections become training labels. A new model first runs in shadow next to the current one, and only
    an admin can promote it, after four checks.
 
@@ -47,7 +47,7 @@ anonymised incidents graded by security analysts (CDLA-Permissive-2.0). The idea
 [Copilot for Security Guided Response](https://arxiv.org/abs/2407.09017).
 
 ## Run it yourself
-With Docker: the console, the API, Postgres and nightly backups.
+With Docker: the web app, the API, Postgres and nightly backups.
 ```
 cp .env.example .env        # fill in the two secrets it asks for
 docker compose up -d --build
@@ -61,16 +61,18 @@ For development (Python 3.12, Windows PowerShell):
 ```powershell
 py -3.12 -m venv .venv; .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\python -m pytest
+cd web; npm ci; npm run build; cd ..                                         # the web app (Node 24)
 $env:TRIAGECREW_JWT_KEY = "any secret of 32 or more characters"
 .venv\Scripts\python -m triagecrew.serve                                    # http://localhost:7860, API under /api
 .venv\Scripts\python -m triagecrew.replay --limit 200 --speed 2             # feed it test incidents
-.venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver   # a token for the console
+.venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver   # a token to sign in with
 ```
 
 ## Where to look
 | Topic | Place |
 |---|---|
 | Agents, approvals, guardrails | `src/triagecrew/crew/`, `src/triagecrew/agents/`, `src/triagecrew/guardrails/` |
+| Web app (React, TypeScript) | `web/` |
 | Model, features, router | `src/triagecrew/model/`, `src/triagecrew/features/`, `src/triagecrew/router/` |
 | The model and its limits | [docs/model-card.md](docs/model-card.md) |
 | The data and its traps | [docs/data-card.md](docs/data-card.md) |
@@ -81,5 +83,5 @@ $env:TRIAGECREW_JWT_KEY = "any secret of 32 or more characters"
 | Monitoring and alerts | [deploy/monitoring/README.md](deploy/monitoring/README.md), one runbook per alert in `docs/runbooks/` |
 
 ## Licence
-The code is under the [MIT licence](LICENSE). The data and the models it uses keep their own licences: see the
+The code is under the [MIT licence](LICENSE); inside it the project goes by its first name, `triagecrew`. The data and the models it uses keep their own licences: see the
 [data card](docs/data-card.md).

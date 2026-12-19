@@ -3,7 +3,7 @@
 **Who can decide:** tokens with role `approver` or `admin`. The approver is the person named in the token, not a
 name typed into a form. Cases that touch 5 or more devices or accounts need two different people.
 
-**Stuck case (`awaiting_approval` for long):** open it in the console, read the verdict, the cited evidence and
+**Stuck case (`awaiting_approval` for long):** open it in the web app, read the verdict, the cited evidence and
 the proposed action, then approve or reject. Rejecting ends the case with no action. A decision counts only for the
 proposal that was on screen: API clients send the case's `proposal_id` with it, the command line takes `--proposal`.
 

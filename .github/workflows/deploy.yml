@@ -24,6 +24,11 @@ jobs:
         with: {ref: "${{ inputs.ref || github.event.workflow_run.head_sha }}"}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "24"}
+      - name: Build the web app
+        working-directory: web
+        run: npm ci && npm run build
       - run: pip install "huggingface_hub>=0.26"
       - name: Push to the Space and wait until it runs
         env: {HF_TOKEN: "${{ secrets.HF_TOKEN }}", HF_SPACE: "${{ vars.HF_SPACE }}"}

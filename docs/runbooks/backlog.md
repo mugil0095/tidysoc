@@ -1,10 +1,10 @@
 # Runbook: queue backlog
 
-**Signal:** the console's status line (or `/api/status`) shows many jobs `queued`, or `running` jobs that do not finish.
+**Signal:** the status line at the bottom of every page (or `/api/status`) shows many jobs `queued`, or `running` jobs that do not finish.
 
 **Check**
 1. Is the worker running? `https://<space>.hf.space/api/healthz` shows `"worker": "running"`. `failed` means it
-   stopped: the console's status line (logged in) shows the error. `database error` means it is still running and
+   stopped: the status line shows the error. `database error` means it is still running and
    tries the database again after 5 s, then up to every 10 minutes; it goes back to `running` by itself. The full
    error is in the Space's log. If it lasts, check Neon's status and usage pages (used-up compute hours stop it too).
 2. Crew or fast path? Fast-path incidents take about 0.1 s each; crew incidents about 40 s (p95 about 90 s) and are

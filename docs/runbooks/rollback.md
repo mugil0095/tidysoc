@@ -1,11 +1,11 @@
 # Runbook: roll back a release
 
-**When:** a new release breaks the API, the worker or the console (deploy check fails, uptime check fails, errors).
+**When:** a new release breaks the API, the worker or the web app (deploy check fails, uptime check fails, errors).
 
 1. Find the last good commit on `main` (the last green `deploy` run shows it). It must still have the production
    model's folder under `models/` (status line `Model: vN`), or roll the model back first: `model-promotion.md`.
 2. GitHub, Actions, deploy, Run workflow with `ref` = that commit. The Space rebuilds and restarts on it.
-3. Open the Space URL and one case in the console.
+3. Open the Space URL and one case.
 4. Database: tables are only ever added (`CREATE TABLE IF NOT EXISTS`), so older code runs on the newer database.
    If data was damaged: on Neon, restore the database to a point in time before the release (Neon keeps history);
    on a VM, restore the newest nightly dump from `backups/` (7 are kept).

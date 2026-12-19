@@ -60,7 +60,7 @@ its limits are in the [data card](data-card.md).
 - **It does worse on some stretches of traffic** than on the test split as a whole, and then closes more real attacks than the
   1% limit: see the replay table in [results.md](results.md#next-model-and-drift).
 - **The explanations (SHAP) describe the model before calibration,** so they show direction and rank, not exact probabilities.
-- **The data covers a few weeks of 2024.** Attacks change; the console shows how far recent incidents have drifted from the
+- **The data covers a few weeks of 2024.** Attacks change; the Model page shows how far recent incidents have drifted from the
   training data.
 
 ## Changing it

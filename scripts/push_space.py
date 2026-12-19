@@ -16,7 +16,7 @@ from huggingface_hub import HfApi
 
 GRADIO = "6.33.1"  # the Space's Gradio; keep in step with pyproject
 CARD = f"""---
-title: triagecrew
+title: TidySOC
 sdk: gradio
 sdk_version: {GRADIO}
 python_version: "3.12"
@@ -41,6 +41,8 @@ def requirements() -> str:
 
 
 def stage(to: Path) -> None:
+    if not Path("src/triagecrew/web_dist/index.html").exists():
+        sys.exit("the web app is not built: npm ci && npm run build, in web/")
     shutil.copy("deploy/space_app.py", to / "app.py")
     for d in ("src", "models"):
         shutil.copytree(d, to / d, ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))

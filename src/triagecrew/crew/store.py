@@ -168,6 +168,12 @@ class CaseStore:
         return self._rows("SELECT case_id, ts, event, detail_json FROM audit WHERE case_id = ? ORDER BY seq",
                           (case_id,))
 
+    def gradings(self) -> dict[str, dict]:
+        """The model's latest grading of every case (a case can be graded again after an outage).
+        shortcut: reads every grading in the audit log; keep them in `cases` if there are ever tens of thousands."""
+        return {r["case_id"]: json.loads(r["detail_json"]) for r in self._rows(
+            "SELECT case_id, detail_json FROM audit WHERE event IN ('routed_to_crew', 'auto_closed') ORDER BY seq")}
+
     def add_approval(self, case_id: str, approver: str, decision: str) -> bool:
         """False when this person already decided on this case (one person never counts twice)."""
         return self._x("INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?)",
