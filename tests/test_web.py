@@ -70,3 +70,21 @@ def test_without_a_build_the_page_says_how_to_make_one(site, monkeypatch, tmp_pa
     web.attach(app)
     r = TestClient(app).get("/")
     assert r.status_code == 503 and "npm run build" in r.text
+
+
+def test_on_a_space_gradio_is_mounted_because_zerogpu_starts_nothing_else(site, monkeypatch):
+    """Without it the Space dies with "No @spaces.GPU function detected during startup" (live, 2026-12-19)."""
+    import gradio as gr
+    import gradio.oauth
+
+    calls, mount = [], gr.mount_gradio_app
+    monkeypatch.setattr(gr, "mount_gradio_app", lambda *a, **kw: calls.append(kw) or mount(*a, **kw))  # spaces patches it
+    monkeypatch.setattr(gradio.oauth, "attach_oauth", lambda app: None)  # needs the Space's own settings
+    monkeypatch.setenv("SYSTEM", "spaces")
+    app = FastAPI()
+    web.attach(app)
+    client = TestClient(app)
+    assert len(calls) == 1 and client.get("/gradio/").status_code == 200
+    assert "TidySOC" in client.get("/").text and client.get("/session").json()["can_sign_in"]
+    files = {"files": ("a.csv", b"x" * 2000)}
+    assert client.post("/gradio/gradio_api/upload", files=files).status_code == 413  # nobody may leave files there

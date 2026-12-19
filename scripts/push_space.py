@@ -68,6 +68,6 @@ if __name__ == "__main__":
         if rt.stage == "RUNNING" and (built or time.time() > start + 180):
             sys.exit(0)
         if rt.stage in ("BUILD_ERROR", "RUNTIME_ERROR", "CONFIG_ERROR"):
-            sys.exit(f"Space failed: {rt.stage}")
+            sys.exit(f"Space failed: {rt.stage}: {(rt.raw or {}).get('errorMessage')}")
         time.sleep(30)
     sys.exit("Space did not reach RUNNING in 45 minutes")

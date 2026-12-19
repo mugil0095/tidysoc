@@ -48,9 +48,14 @@ class Hashed(StaticFiles):
 def attach(app: FastAPI) -> None:
     on_space = os.environ.get("SYSTEM") == "spaces"
     if on_space:  # /login/huggingface, /login/callback, /logout and the signed cookie; elsewhere Gradio fakes them
+        import gradio as gr
         from gradio.oauth import attach_oauth
 
         attach_oauth(app)
+        with gr.Blocks() as page:
+            gr.Markdown("TidySOC is at [the main page](/).")
+        # ZeroGPU looks for its GPU function when Gradio mounts an app, and stops a Space where that never happens
+        gr.mount_gradio_app(app, page, path="/gradio", ssr_mode=False, max_file_size=1)
 
     @app.get("/session")
     def session(request: Request):
