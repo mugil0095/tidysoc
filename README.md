@@ -1,13 +1,13 @@
 # <img src="web/src/icon.svg" width="34" alt=""> TidySOC
 
-[![ci](https://github.com/mugil0095/triagecrew/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mugil0095/triagecrew/actions/workflows/ci.yml)
-[![k8s](https://github.com/mugil0095/triagecrew/actions/workflows/k8s.yml/badge.svg?branch=main)](https://github.com/mugil0095/triagecrew/actions/workflows/k8s.yml)
+[![ci](https://github.com/mugil0095/tidysoc/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mugil0095/tidysoc/actions/workflows/ci.yml)
+[![k8s](https://github.com/mugil0095/tidysoc/actions/workflows/k8s.yml/badge.svg?branch=main)](https://github.com/mugil0095/tidysoc/actions/workflows/k8s.yml)
 
 Security teams get far more alerts than they can read, and most are harmless. TidySOC sorts them: a model grades each
 incident, clear noise is closed, AI agents investigate the rest and explain what they found, and **a person approves every
 action**.
 
-**[Open the live demo](https://mugil3007-triagecrew.hf.space)**: no account needed. Every block on the first page is one real, anonymised alert.
+**[Open the live demo](https://mugil3007-tidysoc.hf.space)**: no account needed. Every block on the first page is one real, anonymised alert.
 
 ![How an alert moves through TidySOC](docs/architecture.png)
 

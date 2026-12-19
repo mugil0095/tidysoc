@@ -42,7 +42,7 @@ variable "alert_email" {
 variable "space_url" {
   description = "Base URL of the Space; /api/metrics is appended."
   type        = string
-  default     = "https://mugil3007-triagecrew.hf.space"
+  default     = "https://mugil3007-tidysoc.hf.space"
 }
 
 variable "prometheus_datasource_uid" {

@@ -20,7 +20,7 @@ $env:PYTHONNOUSERSITE = 1
 Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 
 ## 3. The Space (you, once)
-1. huggingface.co/new-space, Manual setup: name `triagecrew`, SDK **Gradio**, template **Blank**, hardware
+1. huggingface.co/new-space, Manual setup: name `tidysoc`, SDK **Gradio**, template **Blank**, hardware
    **ZeroGPU (Free)**, visibility **Public**. Create.
 2. Space, Settings, Variables and secrets:
    - Secrets: `DATABASE_URL` = the Neon string; `TRIAGECREW_JWT_KEY` = output of
@@ -34,9 +34,9 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
      promotion in the app wakes it within a second; a job from another process can wait this long. `2` polls all the
      time, for a database that need not sleep (`compose.yaml` sets it).
 3. GitHub repo, Settings, Secrets and variables, Actions: secret `HF_TOKEN` = the **write** token
-   (`gh secret set HF_TOKEN -R <owner>/triagecrew` prompts for it); variable `HF_SPACE` = `<hf-name>/triagecrew`.
+   (`gh secret set HF_TOKEN -R <owner>/tidysoc` prompts for it); variable `HF_SPACE` = `<hf-name>/tidysoc`.
 4. GitHub, Actions, deploy, Run workflow (main). The first build takes 10-20 minutes.
-   The app is then at `https://<hf-name>-triagecrew.hf.space` (API at `/api/healthz`).
+   The app is then at `https://<hf-name>-tidysoc.hf.space` (API at `/api/healthz`).
 
 ## 4. Use it
 - **Visitors** (not signed in) see a read-only demo: cases, verdicts, evidence and audit trails.
