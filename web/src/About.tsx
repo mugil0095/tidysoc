@@ -27,6 +27,7 @@ export function About() {
         <h2>Where it falls short</h2>
         <p className="lead">On organisations it has never seen, its score drops from {r.macro_f1_known.toFixed(2)} to {r.macro_f1_new.toFixed(2)}, and it takes {percent(r.tp_missed_new)} of their real attacks for harmless. A new customer needs a model trained on their own history.</p>
         <p className="soft">The score is macro-F1: 1 is perfect, and all three grades count equally. Every action here is simulated. TidySOC is not connected to any real system.</p>
+        <p><a href="https://github.com/mugil0095/tidysoc" target="_blank">See the code and the full results on GitHub</a></p>
       </section>
     </>
   );
