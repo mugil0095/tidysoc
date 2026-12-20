@@ -19,7 +19,6 @@ from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.drift import report
 from triagecrew.model.train import predict_proba
 from triagecrew.replay import first_alert_order
-from triagecrew.router.threshold import route
 from triagecrew.score import load_bundle
 
 
@@ -53,7 +52,7 @@ def _scored(bundle: Path, evidence: pl.LazyFrame) -> tuple[pl.DataFrame, np.ndar
     proba = predict_proba(scorer.model, X)
     pred = np.asarray(LABELS)[proba.argmax(axis=1)]
     frame = feats.select(*INCIDENT_KEY, "label").with_columns(
-        pl.Series("pred", pred), pl.Series("route", [route(p, c, scorer.threshold) for p, c in zip(proba[:, 0], pred)]))
+        pl.Series("pred", pred), pl.Series("route", scorer.routes(evidence, feats, proba)))
     return frame, X, json.loads((bundle / "model.json").read_text())["version"]
 
 

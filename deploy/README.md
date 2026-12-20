@@ -41,9 +41,9 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 ## 4. Use it
 - **Visitors** (not signed in) see a read-only demo: cases, verdicts, evidence and audit trails.
 - **Sign in with Hugging Face** (button at the top). The Space owner is admin; the Space variable
-  `TRIAGECREW_ROLES` gives others a role, e.g. `alice:approver,bob:viewer`; everyone else signed in is an analyst
-  (can grade spot-checks and upload alerts).
-- **Upload** page: a CSV in GUIDE's columns, up to 5,000 rows / 2 MB (an example is on the page).
+  `TRIAGECREW_ROLES` gives others a role, e.g. `alice:approver,bob:viewer`; everyone else signed in is an uploader
+  (can upload a few files of their own alerts a day, but not grade cases or see who decided).
+- **Upload** page: a CSV in GUIDE's columns, up to 5,000 rows / 2 MB, and for uploaders 50 incidents a file and 5 files a day (an example is on the page).
   Names, addresses and titles are replaced by pseudonymous numbers before storage (code columns such as `Category` are kept as typed); each uploader gets their own organisation
   number, and their cases are visible only to them and admins. Uploads are kept in Postgres, so they survive restarts.
 - Tokens are still possible for scripts or people without a Hugging Face account

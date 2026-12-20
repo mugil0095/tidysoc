@@ -30,6 +30,8 @@ from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED
 MAX_BODY = 8 * 1024
 SHADOW_MIN = 200  # live incidents a candidate must have shadow-scored before it may be promoted
 RETRAIN_LABELS = 200  # new labels from people that make a retrain worth it (Phase 4 plan, Task 7)
+# for people who signed in without having been given a role: the free database and LLM quota are shared by everyone
+UPLOADS_A_DAY, INCIDENTS_A_FILE = 5, 50
 GUEST = "public:guest"  # every visitor of the public demo; ":" is never in a Hugging Face user name
 PUBLIC_DETAIL = {"pred", "p_TP", "top_features", "route", "flagged", "evidence_items", "grade", "llm_grade", "confidence",
                  "action", "target", "approvers_needed", "approve", "reason", "status"}
@@ -65,7 +67,7 @@ class Rollback(BaseModel):
 
 
 def without_names(parts: dict) -> dict:
-    """A case's history for visitors of the public demo: what happened, not who did it and no internal errors."""
+    """A case's history for people without a role here: what happened, not who did it and no internal errors."""
     def keep(rows, *names):
         return [{k: r[k] for k in names} for r in rows]
     audit = [e | {"detail_json": json.dumps({k: v for k, v in json.loads(e["detail_json"] or "{}").items()
@@ -162,9 +164,12 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         return {"ok": True} | ({"worker": worker["stage"]} if worker is not None else {})
 
     @app.get("/status")
-    def status(_: User = Depends(require("viewer"))):
-        return {"worker": worker, "jobs": cases.counts("jobs", "status"),
-                "cases": cases.counts("cases", "status")}
+    def status(user: User = Depends(require("viewer"))):
+        owners = cases.org_owners()
+
+        def totals(rows, key):  # without others' uploads: a total above the list would give them away
+            return dict(Counter(r["status"] for r in rows if not hidden(r[key], user, owners)))
+        return {"worker": worker, "jobs": totals(cases.jobs(), "case_key"), "cases": totals(cases.list_cases(), "case_id")}
 
     @app.get("/metrics")
     def metrics(request: Request):
@@ -220,7 +225,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         existing(case_id, user)
         parts = {"audit": cases.audit_log(case_id), "approvals": cases.approvals(case_id),
                  "actions": cases.actions(case_id), "labels": cases.labels(case_id)}
-        return case_summary(cases, case_id) | (without_names(parts) if user.sub == GUEST else parts)
+        return case_summary(cases, case_id) | (without_names(parts) if user.sub == GUEST or user.role == "uploader" else parts)
 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
@@ -379,18 +384,26 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         return {"production": prev["version"], "previous": prod["version"]}
 
     @app.get("/alerts/format")
-    def alerts_format(_: User = Depends(require("viewer"))):
-        return {"max_rows": MAX_ROWS, "max_bytes": MAX_UPLOAD, "required": REQUIRED, "template": TEMPLATE,
+    def alerts_format(user: User = Depends(require("viewer"))):
+        limits = {"max_incidents": INCIDENTS_A_FILE, "files_a_day": UPLOADS_A_DAY} \
+            if user.sub == GUEST or user.role == "uploader" else {}
+        return limits | {"max_rows": MAX_ROWS, "max_bytes": MAX_UPLOAD, "required": REQUIRED, "template": TEMPLATE,
                 "kept_as_typed": sorted(STRING_COLS - set(LABEL_COLS))}
 
     @app.post("/alerts")
-    async def upload(request: Request, user: User = Depends(require("analyst"))):
+    async def upload(request: Request, user: User = Depends(require("uploader"))):
         """A CSV of alerts in GUIDE's columns, for the uploader's own organisation (see triagecrew.ingest)."""
+        body = await request.body()  # nothing below waits, so two uploads at once cannot both pass the daily limit
+        limited = user.role == "uploader"
+        if limited and cases.uploads_since(user.sub, time.time() - 86400) >= UPLOADS_A_DAY:
+            raise HTTPException(429, f"at most {UPLOADS_A_DAY} files a day; try again tomorrow")
         org = cases.tenant_org(user.sub)
         try:
-            df = parse_upload(await request.body(), org)
+            df = parse_upload(body, org)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+        if limited and df["IncidentId"].n_unique() > INCIDENTS_A_FILE:
+            raise HTTPException(422, f"at most {INCIDENTS_A_FILE} incidents per file")
         keys = save(cases, df, org, user.sub)
         cases.audit(f"upload:{org}", "uploaded", owner=user.sub, rows=df.height, incidents=len(keys))
         return {"org_id": org, "rows": df.height, "incidents": [k[1] for k in keys]}

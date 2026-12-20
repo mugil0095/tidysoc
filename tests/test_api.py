@@ -271,6 +271,32 @@ def test_analyst_uploads_alerts_into_their_own_org(api, tmp_path, monkeypatch):
     assert big.status_code == 413
 
 
+def test_a_stranger_who_signed_in_may_upload_a_little_and_nothing_else(api, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    client, cases = api()
+    cases.add_spot_check(CASE)
+    choose(client, "alice", True)
+    stranger = tok("mallory", "uploader")
+    detail = client.get(f"/cases/{CASE}", headers=stranger)
+    assert detail.status_code == 200 and "alice" not in detail.text
+    for method, url in (("POST", f"/cases/{CASE}/grade"), ("POST", f"/spot-checks/{CASE}"), ("GET", "/spot-checks")):
+        body = {"json": {"grade": "FalsePositive"}} if method == "POST" else {}
+        assert client.request(method, url, headers=stranger, **body).status_code == 403
+    assert cases.latest_labels() == []
+
+    def send(who, incidents=1):
+        head, row = CSV.split(b"\n")[:2]
+        rows = [row.replace(b"INC-9", b"INC-%d" % i) for i in range(incidents)]
+        return client.post("/alerts", content=b"\n".join([head, *rows]), headers=who | {"Content-Type": "text/csv"}).status_code
+    assert send(stranger, 51) == 422 and cases.jobs() == []
+    assert [send(stranger) for _ in range(6)] == [200] * 5 + [429]
+    assert send(tok("bob", "uploader")) == 200  # per person
+    assert [send(tok("carol", "analyst"), 51) for _ in range(6)] == [200] * 6  # people with a role are trusted
+    f = client.get("/alerts/format", headers=stranger).json()
+    assert (f["max_incidents"], f["files_a_day"]) == (50, 5)
+    assert "max_incidents" not in client.get("/alerts/format", headers=tok("carol", "analyst")).json()
+
+
 def test_other_peoples_uploaded_cases_are_hidden(api):
     client, cases = api()
     bob_org = cases.tenant_org("bob")
@@ -279,6 +305,10 @@ def test_other_peoples_uploaded_cases_are_hidden(api):
     seen = lambda who, role: [c["case_id"] for c in client.get("/cases", headers=tok(who, role)).json()]  # noqa: E731
     assert f"{bob_org}:5" in seen("bob", "analyst") and f"{bob_org}:5" in seen("root", "admin")
     assert seen("alice", "approver") == [CASE]  # GUIDE cases stay visible to everyone
+    cases.enqueue((str(bob_org), "5"), source="upload:bob")
+    totals = lambda who, role: {k: sum(v.values()) for k, v in client.get(  # noqa: E731
+        "/status", headers=tok(who, role)).json().items() if v}
+    assert totals("alice", "approver") == {"cases": 1} and totals("bob", "analyst") == {"jobs": 1, "cases": 2}
     assert client.get(f"/cases/{bob_org}:5", headers=tok("alice", "approver")).status_code == 404
     r = client.post(f"/cases/{bob_org}:5/decision", json={"approve": True, "proposal_id": "0"},
                     headers=tok("alice", "approver"))

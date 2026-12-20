@@ -27,6 +27,34 @@ def test_saved_model_reproduces_pipeline_scores(make_evidence, tmp_path):
     assert (both["pred"] == both["pred_live"]).all()
 
 
+class ByDetector:  # stands in for the model: an incident's main detector decides. 1 = a real attack, the rest are noise
+    classes_ = np.array(["TruePositive", "BenignPositive", "FalsePositive"])
+
+    def predict_proba(self, X):
+        return np.array([[0.9, 0.05, 0.05] if attack else [0.001, 0.499, 0.5] for attack in X[:, 0]])
+
+
+def test_noisy_alerts_cannot_hide_a_real_attack_from_the_agents(make_evidence):
+    from triagecrew.score import Scorer
+
+    def rows(incident, detector, n):
+        return [{"OrgId": "1", "IncidentId": incident, "AlertId": f"{incident}-{detector}-{i}", "DetectorId": detector,
+                 "Timestamp": "2024-06-04T06:05:15.000Z"} for i in range(n)]
+    names = [f"te_top_detector_{s}" for s in ("TP", "BP", "FP")]
+    scorer = Scorer(vocabs={"Category": [], "EntityType": [], "SuspicionLevel": [], "LastVerdict": [], "mitre": []},
+                    columns=names[:1], threshold=0.5, model=ByDetector(), raw_model=None,
+                    encoders={"top_detector": {"prior": {"TruePositive": 0, "BenignPositive": 0, "FalsePositive": 1},
+                                               "table": {"1": dict(zip(names, (1.0, 0.0, 0.0)))}}})
+    ev = make_evidence(rows("10", "1", 1) + rows("10", "2", 5)      # an attack under five noisy alerts
+                       + rows("11", "2", 2) + rows("11", "3", 2)    # two kinds of noise
+                       + rows("12", "2", 1) + rows("13", "1", 1)).lazy()
+    feats, X = scorer.matrix(ev)
+    proba = scorer.model.predict_proba(X)
+    assert dict(zip(feats["IncidentId"], proba[:, 0]))["10"] < 0.5  # as a whole it looks harmless
+    assert dict(zip(feats["IncidentId"], scorer.routes(ev, feats, proba))) == {
+        "10": "crew", "11": "fast_path", "12": "fast_path", "13": "crew"}
+
+
 def test_shipped_bundles_are_registered_once_and_the_bootstrap_becomes_production(tmp_path):
     import json
 

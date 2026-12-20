@@ -59,6 +59,8 @@ its limits are in the [data card](data-card.md).
   from a new organisation, so do not trust their grades.
 - **It does worse on some stretches of traffic** than on the test split as a whole, and then closes more real attacks than the
   1% limit: see the replay table in [results.md](results.md#next-model-and-drift).
+- **The 1% limit is an average.** Inside single organisations the model can close far more of the real attacks, and on later
+  days it scores lower than on the test split: see the stress tests in [results.md](results.md#next-model-and-drift).
 - **The explanations (SHAP) describe the model before calibration,** so they show direction and rank, not exact probabilities.
 - **The data covers a few weeks of 2024.** Attacks change; the Model page shows how far recent incidents have drifted from the
   training data.

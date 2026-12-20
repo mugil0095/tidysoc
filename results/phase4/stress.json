@@ -1,0 +1,95 @@
+{
+  "models": {
+    "production": {
+      "closed": {
+        "threshold_only": 0.5104,
+        "in_use": 0.5065
+      },
+      "attacks": 62540,
+      "attacks_closed": {
+        "threshold_only": 487,
+        "in_use": 446
+      },
+      "by_organisation": {
+        "organisations": 363,
+        "above_10_percent": 5,
+        "most": {
+          "attacks": 72,
+          "closed": 29
+        }
+      },
+      "shared_alerts": {
+        "sharing": {
+          "incidents": 86662,
+          "macro_f1": 0.8849
+        },
+        "not_sharing": {
+          "incidents": 216558,
+          "macro_f1": 0.9176
+        }
+      },
+      "noise": {
+        "5": {
+          "threshold_only": 0.513,
+          "in_use": 0.0
+        },
+        "50": {
+          "threshold_only": 0.5625,
+          "in_use": 0.0
+        }
+      }
+    },
+    "candidate": {
+      "closed": {
+        "threshold_only": 0.618,
+        "in_use": 0.6148
+      },
+      "attacks": 62540,
+      "attacks_closed": {
+        "threshold_only": 560,
+        "in_use": 543
+      },
+      "by_organisation": {
+        "organisations": 363,
+        "above_10_percent": 5,
+        "most": {
+          "attacks": 279,
+          "closed": 121
+        }
+      },
+      "shared_alerts": {
+        "sharing": {
+          "incidents": 86662,
+          "macro_f1": 0.8992
+        },
+        "not_sharing": {
+          "incidents": 216558,
+          "macro_f1": 0.9289
+        }
+      },
+      "noise": {
+        "5": {
+          "threshold_only": 0.5975,
+          "in_use": 0.0
+        },
+        "50": {
+          "threshold_only": 0.8875,
+          "in_use": 0.0
+        }
+      }
+    }
+  },
+  "noise_attacks": 2000,
+  "later_days": {
+    "train_incidents": 76452,
+    "test_incidents": 170476,
+    "earlier_days": {
+      "macro_f1": 0.8774,
+      "tp_missed_rate": 0.131
+    },
+    "all_days": {
+      "macro_f1": 0.8982,
+      "tp_missed_rate": 0.0993
+    }
+  }
+}

@@ -213,7 +213,43 @@ def render_phase4(results: Path = R4) -> str:
                         "share of real attacks auto-closed is **above the 1% cap** (" + "; ".join(over) + "): "
                         "early stretches are harder (accuracy is lower there too), so auto-closed cases stay "
                         "spot-checked by analysts."]
+    stress = results / "stress.json"
+    if stress.exists():
+        out += ["", *render_stress(json.loads(stress.read_text()))]
     return "\n".join(out)
+
+
+def render_stress(s: dict) -> list[str]:
+    """Where the models break (scripts/stress.py), production next to the candidate."""
+    prod, cand = s["models"]["production"], s["models"]["candidate"]
+
+    def row(name, f) -> str:
+        return f"| {name} | {f(prod)} | {f(cand)} |"
+
+    def noise(n) -> str:
+        return row(f"Attacks closed after {n} noisy alerts are added: threshold alone, then the rule",
+                   lambda m: " → ".join(_pct(m["noise"][n][k]) for k in ("threshold_only", "in_use")))
+    late = s["later_days"]
+    return [
+        "**Stress tests** (`python -m scripts.stress`). An attacker can set off noisy alerts in the incident that holds the real "
+        f"attack. On {s['noise_attacks']:,} real attacks this got many of them closed. So an incident with several detectors is "
+        "now closed only if the alerts of each detector, scored alone, would be closed too. This stops noise from other "
+        "detectors, the kind tested here. The candidates table above uses the threshold alone; this one shows both.", "",
+        "| | Production | Candidate |", "|---|---|---|",
+        *(noise(n) for n in prod["noise"]),
+        row("Incidents closed: threshold alone → with the rule",
+            lambda m: " → ".join(_pct(m["closed"][k]) for k in ("threshold_only", "in_use"))),
+        row("Real attacks closed: threshold alone → with the rule", lambda m: " → ".join(
+            f"{100 * m['attacks_closed'][k] / m['attacks']:.2f}%" for k in ("threshold_only", "in_use"))),
+        row("Organisations with 20 or more attacks where over 10% of them are closed", lambda m:
+            f"{m['by_organisation']['above_10_percent']} of {m['by_organisation']['organisations']}"),
+        row("The organisation with the most closed attacks", lambda m:
+            "{closed} of {attacks}".format(**m["by_organisation"]["most"])),
+        row("Macro-F1 on incidents that share an alert with a training incident / on the others", lambda m: " / ".join(
+            f"{m['shared_alerts'][k]['macro_f1']:.3f}" for k in ("sharing", "not_sharing"))), "",
+        f"GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores "
+        f"{late['earlier_days']['macro_f1']:.3f} on later incidents instead of {late['all_days']['macro_f1']:.3f} "
+        f"({late['train_incidents']:,} training incidents in both cases), so expect less than the scores above on new alerts."]
 
 
 R5 = Path("results/phase5")
@@ -273,7 +309,9 @@ def render_headline() -> str:
     k, w = load(R5 / "k8s_ci.json"), load(R4 / "replay.json")["windows"][0]
     lgbm, a, aa = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["action_agreement"]
     same = e["crew"]["macro_f1"] == e["model"]["macro_f1"]
-    orgs = load(R / "new_orgs.json")
+    orgs, stress = load(R / "new_orgs.json"), load(R4 / "stress.json")
+    org, late = stress["models"]["production"]["by_organisation"]["most"], stress["later_days"]
+    quiet = stress["models"]["production"]["noise"]["50"]
     return "\n".join([
         "| Question | Measured answer |",
         "|---|---|",
@@ -288,6 +326,8 @@ def render_headline() -> str:
         "incidents run) |",
         f"| Can a poisoned alert trick it? | **{red['passed']} of {red['cases']}** synthetic prompt injections handled, "
         f"{red['actions_executed']} actions without approval |",
+        f"| Can noise hide a real attack? | With 50 noisy alerts from another detector added, {_pct(quiet['threshold_only'])} of attacks were closed "
+        f"unseen. A second closing rule brought that to **{_pct(quiet['in_use'])}** |",
         f"| Does it stay up while it is updated? | {k['upgrade_health_failures']} of {k['upgrade_health_checks']} health "
         f"checks failed during a Kubernetes upgrade, {k['rollback_health_failures']} of {k['rollback_health_checks']} "
         "during the rollback |",
@@ -300,10 +340,13 @@ def render_headline() -> str:
         "incidents by itself, so nearly all still reach the agents. A new customer needs a model trained on their own history.",
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents "
         "and are not closed automatically, but the agents keep the model's grade.",
-        f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not on every stretch of it: in the first "
+        f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not for every organisation "
+        f"({org['closed']} of {org['attacks']} real attacks closed in the worst-hit one) or every stretch of time: in the first "
         f"{w['first']:,} replayed incidents, {a['auto_closed_production']} of {a['n']} real attacks "
         f"({100 * a['auto_closed_production'] / a['n']:.1f}%) were closed by mistake. That is why people spot-check closed "
         "cases.",
+        f"- **New alerts will score lower.** The test data covers the same weeks as the training data. Trained on earlier days "
+        f"only, the same recipe drops from {late['all_days']['macro_f1']:.3f} to {late['earlier_days']['macro_f1']:.3f}.",
         f"- The agents add explanations and a proposed action, not accuracy: macro-F1 {e['crew']['macro_f1']:.3f} with them, "
         f"{e['model']['macro_f1']:.3f} without" + (" (the same, by design: they may flag the model's grade, not change it)." if same else "."),
     ])

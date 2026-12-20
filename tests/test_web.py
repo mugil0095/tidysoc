@@ -36,7 +36,7 @@ def claims(session):
 
 
 @pytest.mark.parametrize("name, role", [("Mugil3007", "admin"), ("Alice", "approver"), ("bob", "viewer"),
-                                        ("carol", "analyst")])
+                                        ("carol", "uploader")])  # nobody named carol: a stranger
 def test_who_you_are_decides_the_role(site, name, role):
     site.get(f"/as/{name}")
     s = site.get("/session").json()
@@ -62,6 +62,14 @@ def test_tokens_are_never_cached_and_pages_always_fresh(site):
     page = site.get("/")
     assert "TidySOC" in page.text and page.headers["cache-control"] == "no-cache"
     assert "immutable" in site.get("/assets/app-1.js").headers["cache-control"]
+
+
+def test_only_hugging_face_may_frame_the_page_and_only_our_scripts_run(site):
+    for path in ("/", "/session"):
+        h = site.get(path).headers
+        assert "frame-ancestors 'self' https://huggingface.co" in h["content-security-policy"]
+        assert "default-src 'self'" in h["content-security-policy"] and h["x-content-type-options"] == "nosniff"
+    assert "default-src" not in site.get("/gradio/").headers["content-security-policy"]  # Gradio's page has inline scripts
 
 
 def test_without_a_build_the_page_says_how_to_make_one(site, monkeypatch, tmp_path):

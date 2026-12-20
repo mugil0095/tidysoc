@@ -56,12 +56,12 @@
           "candidate": 0.89
         },
         "fast_path_share": {
-          "production": 0.6415,
-          "candidate": 0.6565
+          "production": 0.6335,
+          "candidate": 0.6515
         },
         "route_changes": {
-          "to_crew": 88,
-          "to_fast_path": 118
+          "to_crew": 87,
+          "to_fast_path": 123
         },
         "real_attacks": {
           "n": 399,
@@ -126,16 +126,16 @@
           "candidate": 0.9136
         },
         "fast_path_share": {
-          "production": 0.5217,
-          "candidate": 0.5875
+          "production": 0.5142,
+          "candidate": 0.5825
         },
         "route_changes": {
-          "to_crew": 316,
-          "to_fast_path": 974
+          "to_crew": 309,
+          "to_fast_path": 992
         },
         "real_attacks": {
           "n": 2372,
-          "auto_closed_production": 34,
+          "auto_closed_production": 33,
           "auto_closed_candidate": 33,
           "newly_auto_closed": 16
         }
@@ -196,18 +196,18 @@
           "candidate": 0.9173
         },
         "fast_path_share": {
-          "production": 0.5071,
-          "candidate": 0.6032
+          "production": 0.5028,
+          "candidate": 0.5995
         },
         "route_changes": {
-          "to_crew": 995,
-          "to_fast_path": 5803
+          "to_crew": 982,
+          "to_fast_path": 5819
         },
         "real_attacks": {
           "n": 10917,
-          "auto_closed_production": 102,
-          "auto_closed_candidate": 117,
-          "newly_auto_closed": 65
+          "auto_closed_production": 98,
+          "auto_closed_candidate": 115,
+          "newly_auto_closed": 63
         }
       }
     }

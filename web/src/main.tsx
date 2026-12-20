@@ -78,7 +78,7 @@ function App() {
     if (!session.role) return <section className="empty"><h1>Sign in to see the cases</h1><p>This copy of TidySOC is not open to visitors. Use the access token you were given, at the bottom of the page.</p></section>;
     if (id) return <Case key={id} id={id} session={session} />;
     if (path === "/") return <Cases />;
-    if (path === "/spot-checks") return analyst ? <SpotChecks /> : <Missing title="Spot-checks are for analysts">Sign in to grade cases.</Missing>;
+    if (path === "/spot-checks") return analyst ? <SpotChecks /> : <Missing title="Spot-checks are for analysts">The owner of this copy decides who is an analyst.</Missing>;
     if (path === "/model") return <Model session={session} />;
     if (path === "/upload") return <Upload session={session} />;
     return <Missing title="This page does not exist">The address may be mistyped.</Missing>;

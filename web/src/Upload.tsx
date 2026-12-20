@@ -2,7 +2,7 @@ import { useState } from "react";
 import { atLeast, call, type Session } from "./api.ts";
 import { Loaded, useAction, useData } from "./ui.tsx";
 
-type Format = { max_rows: number; max_bytes: number; required: string[]; kept_as_typed: string[]; template: string };
+type Format = { max_incidents?: number; files_a_day?: number; max_rows: number; max_bytes: number; required: string[]; kept_as_typed: string[]; template: string };
 
 export function Upload({ session }: { session: Session }) {
   const { data: f, error, reload } = useData<Format>("/alerts/format");
@@ -20,7 +20,7 @@ export function Upload({ session }: { session: Session }) {
       <Loaded error={error} ready={!!f} reload={reload}>{f && (
         <div className="case">
           <div>
-            <p className="lead">Upload a CSV file with up to {f.max_rows.toLocaleString()} rows. Only you and the admins can see your cases.</p>
+            <p className="lead">Upload a CSV file with up to {f.max_rows.toLocaleString()} rows{f.max_incidents && ` and ${f.max_incidents} incidents, ${f.files_a_day} files a day`}. Only you and the admins can see your cases.</p>
             <section className="sec">
               <h2>Before you upload</h2>
               <p><b>Do not use real company data in this demo.</b> Names, addresses and titles are replaced by numbers before anything is stored. These columns are kept exactly as typed: {f.kept_as_typed.join(", ")}.</p>
@@ -36,7 +36,7 @@ export function Upload({ session }: { session: Session }) {
           <div className="side">
             <section className="panel">
               <h2>Your file</h2>
-              {atLeast(session.role, "analyst") ? (
+              {atLeast(session.role, "uploader") ? (
                 <>
                   <label className="file"><input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0])} />{file ? file.name : "Choose a CSV file"}</label>
                   <button className="btn main wide" disabled={busy} onClick={send}>{busy ? "Uploading…" : "Upload"}</button>

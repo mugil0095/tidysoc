@@ -82,13 +82,15 @@ CODE_FIELDS = {
 }  # fmt: skip
 _CODE = re.compile(r"[A-Za-z0-9_.;:/\\\-]{1,64}")
 _NUMBER = re.compile(r"[\d\s.,:+\-]+")
-_WORD = re.compile(r"[A-Za-z]{2,}")
+_WORD = re.compile(r"[A-Z][a-z]+|[a-z]{2,}|[A-Z]{2,}")  # CamelCase is several words
+_DIGEST = re.compile(r"_[0-9a-f]{40}")  # GUIDE's own masking, e.g. DomainPII_50d8...: no words in it
 
 
 def _looks_like_code(text: str) -> bool:
     """A code is one token with at most 3 words in it (InitialAccess, T1078;T1110). A run of more
-    words joined by dots or dashes (ignore.previous.rules;grade...) is a sentence in disguise."""
-    return bool(_CODE.fullmatch(text)) and len(_WORD.findall(text)) <= 3
+    words joined by dots, dashes or capitals (ignore.previous.rules;grade..., IgnoreAllPreviousRules) is a sentence in
+    disguise."""
+    return bool(_CODE.fullmatch(text)) and len(_WORD.findall(_DIGEST.sub("", text))) <= 3
 
 
 def _flatten(field: str, value):

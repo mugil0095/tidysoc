@@ -13,12 +13,15 @@ could be hostile. Actions are simulated: it has no access to any real system.
 |---|---|---|
 | **Prompt injection:** an alert contains instructions for the agents | Hidden characters are stripped and evidence is passed as marked data. A classifier scores every text an attacker could write; a hit, or a classifier that is down, sends the case to a person. | `tests/test_input_guard.py`, `tests/test_redteam_offline.py`, live red-team in [results.md](results.md#agent-crew-and-guardrails) |
 | **The agents invent evidence or pick a wrong target** | Cited evidence must exist in the case. The target must appear in it and fit the action. Otherwise a person takes over. | `tests/test_output_guard.py` |
+| **Hiding an attack under noisy alerts** so that the model closes the incident | The alerts of each detector are also scored alone. One that looks risky sends the whole incident to the agents. | `tests/test_score.py`, stress tests in [results.md](results.md#next-model-and-drift) |
 | **The agents act on their own** | Their tools only read. Actions run in a separate step that counts approvals in the database. | `tests/test_crew_graph.py` |
 | **One person approves something far-reaching** | Two different people are needed when five or more devices or accounts would be affected. Names come from the login, not from a form. | `tests/test_output_guard.py`, `tests/test_crew_graph.py` |
 | **Approving something other than what was on screen** | Each decision carries the id of the proposal shown; a changed proposal is refused. | `tests/test_api.py` |
-| **Using rights one does not have** | Four roles, checked by the API on every request. The pages only hide buttons. The browser gets a one-hour token and keeps it in memory. | `tests/test_api.py`, `tests/test_auth.py`, `tests/test_web.py` |
-| **Reading someone else's uploads** | Uploaded cases are visible to their owner and admins. Others get the same answer as for a case that does not exist. Visitors of the public demo see no names and no internal errors. | `tests/test_api.py` |
-| **Overloading the app** | Size limits on requests and files, at most 5,000 rows per upload, a limit on decisions per minute, and a budget of calls, tokens and time per case. | `tests/test_api.py`, `tests/test_llm_client.py` |
+| **Using rights one does not have** | Five roles, checked by the API on every request. Whoever signs in without having been given one may only upload. The pages only hide buttons. The browser gets a one-hour token and keeps it in memory. | `tests/test_api.py`, `tests/test_auth.py`, `tests/test_web.py` |
+| **Reading someone else's uploads** | Uploaded cases are visible to their owner and admins. Others get the same answer as for a case that does not exist. Visitors, and people without a role, see no names and no internal errors. | `tests/test_api.py` |
+| **Feeding in wrong training labels** | Only people who were given a role can grade, and only their labels are exported for training. | `tests/test_api.py` |
+| **Tricking a signed-in person into clicking** from another website | Only Hugging Face may show the app in a frame, and the page runs only its own scripts. | `tests/test_web.py` |
+| **Overloading the app** | Size limits on requests and files, at most 5,000 rows per upload, 5 files a day and 50 incidents a file for people without a role, a limit on decisions per minute, and a budget of calls, tokens and time per case. | `tests/test_api.py`, `tests/test_llm_client.py` |
 | **Promoting a bad model** | Only an admin can promote, only when four checks pass on the server, with rollback. | `tests/test_api.py` |
 | **Leaked secrets** | Secrets live in the host's settings. gitleaks scans the whole history on every push. The metrics page needs its own token and shows totals only. | `.github/workflows/ci.yml`, `tests/test_api_metrics.py` |
 | **Tampered dependencies** | The image is scanned with Trivy. Tools downloaded by the Kubernetes workflow are checked by SHA-256. | `.github/workflows/` |
@@ -31,9 +34,8 @@ are kept as typed; the upload page lists them. Cases that go to the agents are s
 upload real company data to the public demo.
 
 ## Open gaps
-- **Anyone who signs in with Hugging Face may correct grades,** and corrections can become training labels. Someone could feed
-  in wrong ones. Today an admin exports labels by hand and the four checks guard promotion. To close it, set
-  `TRIAGECREW_DEFAULT_ROLE=viewer` and name the analysts.
+- **The upload limits count per account,** so someone with many Hugging Face accounts can still use up the day's LLM quota.
+  New cases then wait; set `TRIAGECREW_DEFAULT_ROLE=viewer` to stop uploads.
 - **The replacement numbers are not secret.** They come from an unkeyed hash, so someone who already suspects a value, such as a
   known email address, could confirm it.
 - **The injection classifier misses some attacks** ([results.md](results.md#agent-crew-and-guardrails)), and the attacks it was

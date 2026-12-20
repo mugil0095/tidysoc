@@ -388,6 +388,9 @@ class CaseStore:
         self._x("INSERT INTO uploads VALUES (?, ?, ?, ?, ?)", (upload_id, org_id, owner, time.time(), encode(data)))
         return upload_id
 
+    def uploads_since(self, owner: str, since: float) -> int:
+        return self._rows("SELECT COUNT(*) AS n FROM uploads WHERE owner = ? AND created_at > ?", (owner, since))[0]["n"]
+
     def uploads(self) -> list[dict]:
         from triagecrew.ingest import decode
 

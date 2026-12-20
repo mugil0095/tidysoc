@@ -77,10 +77,24 @@ Shadow run measured here on the replay stream (the incidents the Space replays, 
 | First N incidents | Drift of production's inputs | Accuracy (production / candidate) | Real attacks auto-closed: production | candidate |
 |---|---|---|---|---|
 | 2,000 | drift (cat_Impact 1.54) | 87.6% / 89.0% | 18 of 399 (4.51%) | 20 (5.01%) |
-| 10,000 | drift (cat_Impact 0.70) | 90.5% / 91.4% | 34 of 2,372 (1.43%) | 33 (1.39%) |
-| 50,000 | ok | 90.4% / 91.7% | 102 of 10,917 (0.93%) | 117 (1.07%) |
+| 10,000 | drift (cat_Impact 0.70) | 90.5% / 91.4% | 33 of 2,372 (1.39%) | 33 (1.39%) |
+| 50,000 | ok | 90.4% / 91.7% | 98 of 10,917 (0.90%) | 115 (1.05%) |
 
-The router's 1% cap is measured on the whole test split. On parts of the replay stream the share of real attacks auto-closed is **above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%; first 10,000: v1 1.43%, v3 1.39%; first 50,000: v3 1.07%): early stretches are harder (accuracy is lower there too), so auto-closed cases stay spot-checked by analysts.
+The router's 1% cap is measured on the whole test split. On parts of the replay stream the share of real attacks auto-closed is **above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%; first 10,000: v1 1.39%, v3 1.39%; first 50,000: v3 1.05%): early stretches are harder (accuracy is lower there too), so auto-closed cases stay spot-checked by analysts.
+
+**Stress tests** (`python -m scripts.stress`). An attacker can set off noisy alerts in the incident that holds the real attack. On 2,000 real attacks this got many of them closed. So an incident with several detectors is now closed only if the alerts of each detector, scored alone, would be closed too. This stops noise from other detectors, the kind tested here. The candidates table above uses the threshold alone; this one shows both.
+
+| | Production | Candidate |
+|---|---|---|
+| Attacks closed after 5 noisy alerts are added: threshold alone, then the rule | 51.3% → 0.0% | 59.8% → 0.0% |
+| Attacks closed after 50 noisy alerts are added: threshold alone, then the rule | 56.2% → 0.0% | 88.8% → 0.0% |
+| Incidents closed: threshold alone → with the rule | 51.0% → 50.6% | 61.8% → 61.5% |
+| Real attacks closed: threshold alone → with the rule | 0.78% → 0.71% | 0.90% → 0.87% |
+| Organisations with 20 or more attacks where over 10% of them are closed | 5 of 363 | 5 of 363 |
+| The organisation with the most closed attacks | 29 of 72 | 121 of 279 |
+| Macro-F1 on incidents that share an alert with a training incident / on the others | 0.885 / 0.918 | 0.899 / 0.929 |
+
+GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores 0.877 on later incidents instead of 0.898 (76,452 training incidents in both cases), so expect less than the scores above on new alerts.
 <!-- phase4:end -->
 
 ## Kubernetes: upgrade, rollback, recovery
@@ -107,4 +121,5 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python scripts\write_results.py   # refreshes the numbers here and in the README
 .venv\Scripts\python -m scripts.retrain --version v4 [--labels data\labels.parquet]   # a candidate model
 .venv\Scripts\python -m scripts.replay_compare --candidate models\v4   # it next to production on the replay stream
+.venv\Scripts\python -m scripts.stress --candidate models\v4   # noise attacks, single organisations, later days
 ```

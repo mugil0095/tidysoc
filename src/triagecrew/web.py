@@ -1,7 +1,7 @@
 """The TidySOC web app: the built pages (source in web/) and who is using them.
 
 Who you are: your Hugging Face sign-in (the Space owner is admin, TRIAGECREW_ROLES names others, everyone else is an
-analyst), else with PUBLIC_DEMO a read-only guest. The page gets a one-hour API token for that person and keeps it in
+uploader), else with PUBLIC_DEMO a read-only guest. The page gets a one-hour API token for that person and keeps it in
 memory. It is sent as a header, so another site cannot act through the sign-in cookie. A pasted token works too.
 """
 
@@ -25,7 +25,7 @@ def role_for(username: str) -> str:
         return "admin"
     pairs = (p.split(":", 1) for p in os.environ.get("TRIAGECREW_ROLES", "").split(",") if ":" in p)
     roles = {u.strip().casefold(): r.strip() for u, r in pairs}
-    return roles.get(name, os.environ.get("TRIAGECREW_DEFAULT_ROLE", "analyst"))
+    return roles.get(name, os.environ.get("TRIAGECREW_DEFAULT_ROLE", "uploader"))
 
 
 def signed_in(request: Request) -> str | None:
@@ -34,6 +34,11 @@ def signed_in(request: Request) -> str | None:
     if info.get("expires_at") is not None and info["expires_at"] < time.time():
         return None
     return (info.get("userinfo") or {}).get("preferred_username")
+
+
+# only Hugging Face may show the app in a frame: the sign-in cookie works there, so another site could trick clicks
+FRAMES = "frame-ancestors 'self' https://huggingface.co"
+CSP = f"default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; {FRAMES}"
 
 
 class Hashed(StaticFiles):
@@ -56,6 +61,14 @@ def attach(app: FastAPI) -> None:
             gr.Markdown("TidySOC is at [the main page](/).")
         # ZeroGPU looks for its GPU function when Gradio mounts an app, and stops a Space where that never happens
         gr.mount_gradio_app(app, page, path="/gradio", ssr_mode=False, max_file_size=1)
+
+    @app.middleware("http")
+    async def browser_rules(request: Request, call_next):
+        r = await call_next(request)
+        # Gradio's own page needs inline scripts
+        r.headers["Content-Security-Policy"] = FRAMES if request.url.path.startswith("/gradio") else CSP
+        r.headers["X-Content-Type-Options"] = "nosniff"
+        return r
 
     @app.get("/session")
     def session(request: Request):

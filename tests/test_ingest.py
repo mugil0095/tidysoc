@@ -34,6 +34,7 @@ def test_schema_matches_the_evidence_file():
     (b"IncidentId,AlertId\n1,2\n", "missing columns"),
     (GOOD.replace(b"2024-06-04T06:05:15.000Z", b"yesterday"), "Timestamp"),
     (GOOD.split(b"\n")[0] + b"\n", "no rows"),
+    (GOOD.replace(b"\n5,2,", b"\n ,2,"), "IncidentId"),
     (b"\xff\xfe not csv", "CSV"),
 ])
 def test_bad_uploads_are_refused_with_a_reason(body, msg):

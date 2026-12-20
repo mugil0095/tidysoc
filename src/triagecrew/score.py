@@ -47,6 +47,25 @@ class Scorer:
             feats = _apply_saved_encoder(feats, col, enc)
         return feats, feature_matrix(feats, self.columns)[0]
 
+    def routes(self, evidence: pl.LazyFrame, feats: pl.DataFrame, proba: np.ndarray) -> list[str]:
+        """The route of each row of `feats`. An incident with several detectors takes the fast path only if the rows of
+        each detector, scored alone, would too: else a few noisy alerts in the same incident hide a real attack
+        (scripts/stress.py measures it)."""
+        def by_threshold(p: np.ndarray) -> list[str]:
+            return [route(tp, LABELS[i], self.threshold) for tp, i in zip(p[:, 0], p.argmax(axis=1))]
+
+        out = feats.select(INCIDENT_KEY).with_columns(route=pl.Series(by_threshold(proba), dtype=pl.String))
+        mixed = out.filter((pl.col("route") == "fast_path") & (feats["n_detectors"] > 1)).select(INCIDENT_KEY)
+        if mixed.height:
+            parts, X = self.matrix(evidence.join(mixed.lazy(), on=INCIDENT_KEY).with_columns(
+                IncidentId=pl.struct("IncidentId", "DetectorId")))
+            alone = parts.select("OrgId", pl.col("IncidentId").struct.field("IncidentId")).with_columns(
+                route=pl.Series(by_threshold(predict_proba(self.model, X))))
+            risky = alone.filter(pl.col("route") == "crew").select(pl.struct(INCIDENT_KEY)).to_series()
+            out = out.with_columns(route=pl.when(pl.struct(INCIDENT_KEY).is_in(risky.implode()))
+                                   .then(pl.lit("crew")).otherwise("route"))
+        return out["route"].to_list()
+
     def score(self, evidence: pl.LazyFrame, shap_k: int = 3, features: bool = False) -> pl.DataFrame:
         feats, X = self.matrix(evidence)
         proba = predict_proba(self.model, X)
@@ -57,7 +76,7 @@ class Scorer:
             pl.Series("p_BP", proba[:, 1]),
             pl.Series("p_FP", proba[:, 2]),
             pl.Series("pred", pred),
-            pl.Series("route", [route(p, c, self.threshold) for p, c in zip(proba[:, 0], pred)]),
+            pl.Series("route", self.routes(evidence, feats, proba), dtype=pl.String),
             pl.Series("top_features", [[f"{n} ({v:+.2f})" for n, v in r] for r in reasons]),
             *([pl.Series("features", X.tolist())] if features else []),
         )

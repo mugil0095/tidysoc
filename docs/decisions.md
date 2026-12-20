@@ -11,6 +11,8 @@ to a person. **Cost:** the agents cannot fix the model's mistakes by themselves.
 ### 2. The threshold for closing incidents is calculated
 A fixed cut-off such as 5% was the first idea. Instead it is calculated on validation data so that at most 1% of real attacks are
 closed, with 95% confidence. An earlier version without that safety margin went over the limit on the test data.
+An incident with several detectors is closed only if each detector's alerts, scored alone, would be closed too: otherwise a few
+noisy alerts hide a real attack ([results.md](results.md#next-model-and-drift)).
 **Cost:** fewer incidents are closed, and the limit can still be exceeded on unusual stretches of traffic.
 
 ### 3. Approvals are written down before anything runs

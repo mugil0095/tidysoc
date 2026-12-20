@@ -19,13 +19,15 @@ action**.
 | How much noise does it close by itself? | **51.0%** of incidents, with 0.78% of real attacks closed by mistake (the limit is 1.0%) |
 | Are the agents' explanations grounded? | **100.0%** of cited evidence exists in the case; the proposed action matched the analysts' on 6 of 7 incidents (60 incidents run) |
 | Can a poisoned alert trick it? | **30 of 30** synthetic prompt injections handled, 0 actions without approval |
+| Can noise hide a real attack? | With 50 noisy alerts from another detector added, 56.2% of attacks were closed unseen. A second closing rule brought that to **0.0%** |
 | Does it stay up while it is updated? | 0 of 42 health checks failed during a Kubernetes upgrade, 0 of 41 during the rollback |
 
 **Where it falls short**
 
 - **It is weak on organisations it has never seen:** macro-F1 0.573 instead of 0.910, and 58.5% of their real attacks graded as harmless (2,007 test incidents). It closes only 4.4% of their incidents by itself, so nearly all still reach the agents. A new customer needs a model trained on their own history.
 - The model still grades 15.6% of real attacks as harmless. Most of those go to the agents and are not closed automatically, but the agents keep the model's grade.
-- The 1.0% limit holds on the whole test set, not on every stretch of it: in the first 2,000 replayed incidents, 18 of 399 real attacks (4.5%) were closed by mistake. That is why people spot-check closed cases.
+- The 1.0% limit holds on the whole test set, not for every organisation (29 of 72 real attacks closed in the worst-hit one) or every stretch of time: in the first 2,000 replayed incidents, 18 of 399 real attacks (4.5%) were closed by mistake. That is why people spot-check closed cases.
+- **New alerts will score lower.** The test data covers the same weeks as the training data. Trained on earlier days only, the same recipe drops from 0.898 to 0.877.
 - The agents add explanations and a proposed action, not accuracy: macro-F1 0.808 with them, 0.808 without (the same, by design: they may flag the model's grade, not change it).
 <!-- headline:end -->
 

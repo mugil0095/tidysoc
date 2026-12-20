@@ -1,7 +1,7 @@
 // The only place that talks to the server. The token lives in memory, never on disk.
 
 export type Grade = "TruePositive" | "BenignPositive" | "FalsePositive";
-export type Role = "viewer" | "analyst" | "approver" | "admin";
+export type Role = "viewer" | "uploader" | "analyst" | "approver" | "admin";
 export type Proposal = { action: string; target_col: string | null; target_value: string | null; reason: string };
 export type CaseRow = {
   case_id: string; status: string; reason: string | null; approvers_needed: number | null; created_at: number;
@@ -17,7 +17,7 @@ export type CaseDetail = {
 };
 export type Session = { name: string | null; role: Role | null; token: string | null; can_sign_in: boolean };
 
-const ROLES: Role[] = ["viewer", "analyst", "approver", "admin"];
+const ROLES: Role[] = ["viewer", "uploader", "analyst", "approver", "admin"];
 export const atLeast = (have: Role | null, need: Role) => have !== null && ROLES.indexOf(have) >= ROLES.indexOf(need);
 
 export class ApiError extends Error {

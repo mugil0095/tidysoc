@@ -69,6 +69,8 @@ def parse_upload(body: bytes, org_id: int, max_rows: int = MAX_ROWS) -> pl.DataF
     bad = raw["Timestamp"].str.to_datetime(TS_FORMAT, strict=False).null_count()
     if bad:
         raise ValueError(f"Timestamp must look like 2024-06-04T06:05:15.000Z ({bad} row(s) do not)")
+    if raw["IncidentId"].fill_null("").str.strip_chars().eq("").any():
+        raise ValueError("every row needs an IncidentId")
     data = {}
     for col in GUIDE_COLUMNS:
         values = raw[col].to_list() if col in raw.columns else [None] * raw.height

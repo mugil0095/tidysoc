@@ -8,7 +8,8 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-ROLES = ("viewer", "analyst", "approver", "admin")  # each role can do everything the ones before it can
+# each role can do everything the ones before it can; "uploader" is whoever signs in without having been given a role
+ROLES = ("viewer", "uploader", "analyst", "approver", "admin")
 ALGORITHM = "HS256"
 _bearer = HTTPBearer(auto_error=False)
 
