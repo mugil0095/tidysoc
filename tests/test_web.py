@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import jwt
 import pytest
 from fastapi import FastAPI
@@ -70,6 +72,15 @@ def test_only_hugging_face_may_frame_the_page_and_only_our_scripts_run(site):
         assert "frame-ancestors 'self' https://huggingface.co" in h["content-security-policy"]
         assert "default-src 'self'" in h["content-security-policy"] and h["x-content-type-options"] == "nosniff"
     assert "default-src" not in site.get("/gradio/").headers["content-security-policy"]  # Gradio's page has inline scripts
+
+
+def test_a_shared_link_shows_a_picture_that_the_build_contains():
+    import re
+
+    page = Path("web/index.html").read_text(encoding="utf-8")
+    picture = re.search(r'property="og:image" content="https://[^/"]+/(assets/[^"]+)"', page)
+    assert picture and (Path("web/public") / picture[1]).stat().st_size > 10_000  # built into web_dist/assets
+    assert 'property="og:title"' in page and 'property="og:description"' in page
 
 
 def test_without_a_build_the_page_says_how_to_make_one(site, monkeypatch, tmp_path):
