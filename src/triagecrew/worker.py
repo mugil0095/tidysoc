@@ -14,8 +14,8 @@ import traceback
 import uuid
 from pathlib import Path
 
-from triagecrew.crew.graph import kept_status, run_case
-from triagecrew.crew.store import ACTIVITY, DB_ERRORS, GRADINGS, OWN_GRADES, CaseStore, learned
+from triagecrew.crew.graph import TP, kept_status, run_case
+from triagecrew.crew.store import ACTIVITY, DB_ERRORS, GRADINGS, NEW_ALERTS, OWN_GRADES, CaseStore, learned
 
 SPOT_CHECK_RATE = 0.02
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
@@ -101,25 +101,30 @@ class ShadowModel:
             self.cases.audit(f"model:{version}", "shadow_loaded")
 
 
-def start_over(cases: CaseStore, case_id: str, info: dict) -> bool:
-    """A finished case was scored again (`info`) with its organisation's own grades: True if the grade changed, and
-    the case is the worker's again. What a person decided or graded stands, and so does a stop by the safety check."""
+def start_over(cases: CaseStore, case_id: str, info: dict, reason: str) -> bool:
+    """A finished case was scored again (`info`), with its organisation's own grades or with new alerts: True if it has
+    to be investigated again, and is the worker's. Own grades: only if the grade changed. New alerts: always, except that
+    harmless ones never take a case away from the person it waits for: anybody could send those.
+    What a person decided or graded stands, and so does a stop by the safety check."""
     case = cases.get(case_id)
     if case["status"] == "investigating":  # cut off after it had started over
         return True
     if (case["status"] in ("actioned", "rejected", "deciding") or (case["reason"] or "").startswith("input_guard")
             or cases.labels(case_id) or cases.approvals(case_id)):
         return False
-    last = next((json.loads(e["detail_json"]) for e in reversed(cases.audit_log(case_id)) if e["event"] in GRADINGS), {})
-    changed = info["pred"] != last.get("pred")
-    if changed:
+    if reason == NEW_ALERTS:
+        again = info["pred"] == TP or case["status"] not in ("awaiting_approval", "escalated")
+    else:
+        last = next((json.loads(e["detail_json"]) for e in reversed(cases.audit_log(case_id)) if e["event"] in GRADINGS), {})
+        again = info["pred"] != last.get("pred")
+    if again:
         if not cases.claim(case_id, case["status"], "investigating"):  # somebody has just started deciding
             return False
         if cases.approvals(case_id):  # or has just decided: an approval never counts for another proposal
             cases.claim(case_id, "investigating", case["status"])
             return False
-    cases.audit(case_id, "graded_again", **info)
-    return changed
+    cases.audit(case_id, "graded_again", because=reason, **info)
+    return again
 
 
 def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, spot_rate: float = SPOT_CHECK_RATE,
@@ -129,14 +134,20 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
     case_id = job["case_key"]
     key = tuple(case_id.split(":"))
 
+    def alerts() -> int:
+        return sum(e["event"] == "new_alerts" for e in cases.audit_log(case_id))
+
     def done(status: str) -> str:
         cases.finish_job(job["job_id"], "done", status)
-        # the grades that came in meanwhile: grade_again() passes over a case that is being worked on
-        if learned(len(cases.history(key).get("grades", ()))) > learned(info.get("own_grades", 0)):
+        # what came in meanwhile: add_alerts() and grade_again() pass over a case that is being worked on
+        if alerts() > seen:
+            cases.run_again(case_id, NEW_ALERTS)
+        elif learned(len(cases.history(key).get("grades", ()))) > learned(info.get("own_grades", 0)):
             cases.run_again(case_id, OWN_GRADES)
         return status
 
     try:
+        seen = alerts()  # before any evidence is read
         info = model_info(key, features=True)
         # for drift, tagged with the model that scored it; the features stay out of the audit
         cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
@@ -148,7 +159,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
                 raise
             except Exception as e:
                 shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
-        if job["reason"] == OWN_GRADES and not start_over(cases, case_id, info):
+        if job["reason"] in (OWN_GRADES, NEW_ALERTS) and not start_over(cases, case_id, info, job["reason"]):
             return done(cases.get(case_id)["status"])
         if info["route"] == "fast_path":
             existing = cases.get(case_id)

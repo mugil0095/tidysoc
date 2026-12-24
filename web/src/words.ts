@@ -132,9 +132,10 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
     switch (e.event) {
       case "routed_to_crew": return audit[i - 1]?.event === "graded_again" ? []
         : step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack${d.own_grades == null ? ", so it went to the agents" : ". The agents check every uploaded incident"}`);
-      case "graded_again": return step(`Model graded it again: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, now that it knows ${d.own_grades} grades of this organisation`);
+      case "graded_again": return step(`Model graded it again: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, ${d.because === "new alerts" ? `with the new alerts${audit[i + 1]?.event === "routed_to_crew" ? "" : ". It still waits for a person"}` : `now that it knows ${d.own_grades} grades of this organisation`}`);
+      case "new_alerts": return step("New alerts came in", d.decided ? "Not checked again, because a person had already decided" : `${d.rows} more ${d.rows === 1 ? "row" : "rows"} of evidence`);
       case "auto_closed": return step("Closed automatically", `${chance(d.p_TP as number)} chance of a real attack`);
-      case "retried": return step("Investigated again", audit[i - 2]?.event === "graded_again" ? "Its grade had changed" : "The first try was cut off");
+      case "retried": return step("Investigated again", audit[i - 2]?.event !== "graded_again" ? "The first try was cut off" : detailOf(audit[i - 2]).because === "new alerts" ? "Because of the new alerts" : "Its grade had changed");
       case "input_guard": return d.flagged ? step("Safety check stopped it", "Possible hidden instructions in the alert") : step("Safety check passed", "No hidden instructions found");
       case "investigated": return step("Agents gathered evidence", d.evidence_items ? `${d.evidence_items} pieces` : "");
       case "verdict": return step(`Agents' verdict: ${gradeName(d.grade as string).toLowerCase()}`, d.confidence != null ? `${percent(d.confidence as number)} confident` : "");

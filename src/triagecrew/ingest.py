@@ -92,8 +92,8 @@ def parse_upload(body: bytes, org_id: int, max_rows: int = MAX_ROWS) -> pl.DataF
             data[col] = values
         else:
             data[col] = [_number(col, v) for v in values]
-    data["Id"] = [_pseudonym("Id", f"{org_id}:{i}:{a}:{t}")
-                  for i, (a, t) in enumerate(zip(raw["AlertId"], raw["Timestamp"], strict=True))]
+    # from the whole row, as a later file can have another one in the same place, with the same alert and time
+    data["Id"] = [_pseudonym("Id", f"{org_id}:{i}:{row}") for i, row in enumerate(raw.rows())]
     return pl.DataFrame(data, schema=SCHEMA)
 
 
@@ -109,21 +109,29 @@ def to_bytes(df: pl.DataFrame) -> bytes:
     return buf.getvalue()
 
 
-def save(store, df: pl.DataFrame, org_id: int, owner: str) -> list[tuple[str, str]]:
+def save(store, df: pl.DataFrame, org_id: int, owner: str) -> tuple[list[tuple[str, str]], list[str]]:
     """Keeps the upload (Postgres survives restarts; the file is what the readers scan) and queues its incidents.
-    Rows that are in an earlier file too are left out: counted twice, they can change an incident's grade."""
+    Rows that are in an earlier file too are left out: counted twice, they can change an incident's grade.
+    Returns its incidents, and the cases that have new alerts but stay as a person decided them."""
     keys = sorted((str(org_id), str(i)) for i in df["IncidentId"].unique().to_list())
-    if earlier := store.uploads(org_id):  # not from the disk: a restarted Space takes uploads before restore()
+    added = {}
+    if uploads := store.uploads(org_id):  # not from the disk: a restarted Space takes uploads before restore()
         # shortcut: reads all files of the organisation each time; keep one hash per row once that is slow
-        df = df.join(pl.concat([pl.read_parquet(u["data"]) for u in earlier]), how="anti", nulls_equal=True,
-                     on=[c for c in GUIDE_COLUMNS if c != "Id"])  # Id numbers the rows of one file
+        earlier = pl.concat([pl.read_parquet(u["data"]) for u in uploads])
+        df = df.join(earlier, how="anti", nulls_equal=True,
+                     on=[c for c in GUIDE_COLUMNS if c != "Id"])  # the Id tells the row's place in its file too
+        known = df.join(earlier, how="semi", on="IncidentId").group_by("IncidentId").len()
+        added = {f"{org_id}:{i}": rows for i, rows in known.iter_rows()}
     data = to_bytes(df)
     upload_id = store.add_upload(org_id, owner, data)
     UPLOADS.mkdir(parents=True, exist_ok=True)
-    (UPLOADS / f"{upload_id}.parquet").write_bytes(data)
+    aside = UPLOADS / f"{upload_id}.tmp"
+    aside.write_bytes(data)
+    aside.rename(UPLOADS / f"{upload_id}.parquet")  # in one step: the worker may be reading the folder right now
+    decided = store.add_alerts(added)  # after the file: a worker that hears of the rows has to find them
     for key in keys:
         store.enqueue(key, source=f"upload:{owner}")
-    return keys
+    return keys, decided
 
 
 def restore(store) -> int:

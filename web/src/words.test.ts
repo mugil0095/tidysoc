@@ -67,6 +67,19 @@ test("a case graded again with the organisation's own grades says so, and why it
   assert.equal(steps([ev("retried")], "investigating", 0, 1)[0].text, "The first try was cut off");
 });
 
+test("new alerts for a finished case are told, and whether they were looked at", () => {
+  const more = ev("new_alerts", { rows: 2 }), graded = { pred: "TruePositive", p_TP: 0.7, own_grades: 0 };
+  const s = steps([ev("finished"), more, ev("graded_again", { because: "new alerts", ...graded }), ev("routed_to_crew", graded), ev("retried")], "investigating", 0, 1);
+  assert.deepEqual(s.map((x) => [x.title, x.text]), [
+    ["New alerts came in", "2 more rows of evidence"],
+    ["Model graded it again: real attack", "70% chance of a real attack, with the new alerts"],
+    ["Investigated again", "Because of the new alerts"]]);
+  const waits = steps([ev("awaiting_approval"), more, ev("graded_again", { because: "new alerts", ...graded, p_TP: 0.2 })], "awaiting_approval", 0, 1);
+  assert.equal(waits.at(-2)!.text, "20% chance of a real attack, with the new alerts. It still waits for a person");
+  const kept = steps([ev("graded", { grade: "FalsePositive" }), ev("new_alerts", { rows: 2, decided: true })], "closed_no_action", 0, 1);
+  assert.equal(kept.at(-1)!.text, "Not checked again, because a person had already decided");
+});
+
 test("without names (the public demo) a decision is still told", () => {
   assert.equal(steps([ev("decision", { approve: true })], "actioned", 1, 1)[0].title, "A person approved it");
   assert.equal(steps([ev("decision", { approve: false, approver: "alice" })], "rejected", 0, 1)[0].title, "alice rejected it");

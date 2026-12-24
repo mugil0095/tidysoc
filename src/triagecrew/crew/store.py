@@ -49,6 +49,7 @@ FIRST_UPLOAD_ORG = 1_000_000  # uploaders' own organisations start here, above G
 LABEL_ROLES = ("analyst", "approver", "admin")  # whose labels count for training (Phase 4 plan)
 LEARN_AT = (5, 20)  # own graded incidents at which an uploader's other cases are graded again (scripts/new_customer.py)
 OWN_GRADES = "own grades"  # a job's reason: score the finished case again with them
+NEW_ALERTS = "new alerts"  # a job's reason: a later file added some to the incident, so investigate it again
 GRADINGS = ("routed_to_crew", "auto_closed", "graded_again")  # the audit events that carry the model's grade
 
 
@@ -338,6 +339,24 @@ class CaseStore:
                     (OWN_GRADES, time.time(), str(org_id)))
         self.audit(thread, "graded_again", grades=graded, cases=n)
         return n
+
+    def add_alerts(self, rows: dict[str, int]) -> list[str]:
+        """After a later file added rows to incidents sent before ({case: how many}): the finished cases go back in the
+        queue. One that is being worked on is put back by its worker, one that still waits reads them with the rest.
+        Returns those a person has decided or graded: the worker leaves them as they are (worker.start_over)."""
+        if not rows:
+            return []
+        now = time.time()
+        begun = f"(status NOT IN ('queued', 'deferred') OR reason = ?) AND case_key IN ({', '.join('?' * len(rows))})"
+        decided = sorted(r["case_key"] for r in self._rows(
+            f"SELECT case_key FROM jobs WHERE {begun} AND (case_key IN (SELECT case_id FROM labels) "
+            "OR case_key IN (SELECT case_id FROM approvals))", (OWN_GRADES, *rows)))
+        self._x(f"INSERT INTO audit (case_id, ts, event, detail_json) VALUES {', '.join(['(?, ?, ?, ?)'] * len(rows))}",
+                tuple(v for case, n in rows.items()
+                      for v in (case, now, "new_alerts", json.dumps({"rows": n, "decided": case in decided}))))
+        self._x("UPDATE jobs SET status = 'queued', reason = ?, not_before = 0, updated_at = ? "
+                f"WHERE status <> 'running' AND {begun}", (NEW_ALERTS, now, OWN_GRADES, *rows))
+        return decided
 
     # ---------- scored incidents (router inputs and prediction, for drift) ----------
     def add_scored(self, case_id: str, pred: str, p_tp: float, features: list[float], version: str | None) -> None:

@@ -35,7 +35,8 @@ RETRAIN_LABELS = 200  # new labels from people that make a retrain worth it (Pha
 UPLOADS_A_DAY, INCIDENTS_A_FILE = 5, 50
 GUEST = "public:guest"  # every visitor of the public demo; ":" is never in a Hugging Face user name
 PUBLIC_DETAIL = {"pred", "p_TP", "top_features", "route", "own_grades", "flagged", "evidence_items", "grade", "llm_grade",
-                 "confidence", "action", "target", "approvers_needed", "approve", "reason", "status"}
+                 "confidence", "action", "target", "approvers_needed", "approve", "reason", "status", "because", "rows",
+                 "decided"}
 DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 
@@ -426,9 +427,9 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(422, str(e)) from None
         if limited and df["IncidentId"].n_unique() > INCIDENTS_A_FILE:
             raise HTTPException(422, f"at most {INCIDENTS_A_FILE} incidents per file")
-        keys = save(cases, df, org, user.sub)
+        keys, decided = save(cases, df, org, user.sub)
         cases.audit(f"upload:{org}", "uploaded", owner=user.sub, rows=df.height, incidents=len(keys))
-        return {"org_id": org, "rows": df.height, "incidents": [k[1] for k in keys],
+        return {"org_id": org, "rows": df.height, "incidents": [k[1] for k in keys], "decided": decided,
                 "typed": {f"{org}:{number}": typed for number, typed in typed_ids(body).items()}}
 
     return app

@@ -52,10 +52,11 @@ export function Upload({ session }: { session: Session }) {
   const send = () => run(async () => {
     if (!file) throw new Error("Choose a CSV file first.");
     if (f && file.size > f.max_bytes) throw new Error(`This file is too big. The limit is ${Math.round(f.max_bytes / 1024 / 1024)} MB.`);
-    const got = await call<{ rows: number; incidents: string[]; typed: Record<string, string> }>("/alerts", file);
+    const got = await call<{ rows: number; incidents: string[]; decided: string[]; typed: Record<string, string> }>("/alerts", file);
     remember(got.typed);
     setUploads(uploads + 1);
-    return `${got.rows} rows received, ${got.incidents.length} ${got.incidents.length === 1 ? "incident" : "incidents"} found. They show up under Cases as they are processed.`;
+    const kept = got.decided.map(caseName).join(", ");
+    return `${got.rows} rows received, ${got.incidents.length} ${got.incidents.length === 1 ? "incident" : "incidents"} found. They show up under Cases as they are processed.${kept && ` A person has already decided these, so their new alerts are not checked: ${kept}.`}`;
   });
   return (
     <>
@@ -72,6 +73,7 @@ export function Upload({ session }: { session: Session }) {
             <section className="sec">
               <h2>What the file needs</h2>
               <p>Required columns: {f.required.join(", ")}. The other columns of Microsoft’s GUIDE dataset are optional.</p>
+              <p>Later you can upload your next export as it is. Rows you sent before count once. A finished incident with new alerts is checked again, unless a person has already decided it.</p>
               <pre tabIndex={0} role="region" aria-label="Example file">{f.template}</pre>
               <a className="btn" download="tidysoc-example.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(f.template)}`}>Download this example</a>
             </section>

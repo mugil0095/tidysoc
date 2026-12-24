@@ -271,6 +271,26 @@ def test_analyst_uploads_alerts_into_their_own_org(api, tmp_path, monkeypatch):
     assert big.status_code == 413
 
 
+def test_an_upload_names_the_incidents_whose_new_alerts_are_not_checked(api, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    client, cases = api()
+    alice = tok("alice", "uploader")
+
+    def upload(minute):
+        cases._x("UPDATE jobs SET status = 'done'")
+        body = CSV.replace(b"T06:06", b"T06:%d" % minute)
+        return client.post("/alerts", content=body, headers=alice | {"Content-Type": "text/csv"}).json()
+    [case] = upload(10)["typed"]
+    assert upload(20)["decided"] == []  # new alerts, but nobody has decided anything: it is checked again
+    assert client.post(f"/cases/{case}/grade", json={"grade": "FalsePositive"}, headers=alice).status_code == 200
+    assert [upload(minute)["decided"] for minute in (20, 30)] == [[], [case]]  # nothing new, then a new alert
+    cases.create(case, *case.split(":"))
+    cases.audit(case, "graded_again", because="new alerts")
+    seen = client.get(f"/cases/{case}", headers=alice).json()["audit"]  # what web/src/words.ts tells the story from
+    assert [json.loads(e["detail_json"]) for e in seen if e["event"] != "graded"] == [
+        {"rows": 1, "decided": False}, {"rows": 1, "decided": True}, {"because": "new alerts"}]
+
+
 def test_a_stranger_who_signed_in_may_upload_a_little_and_nothing_else(api, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     client, cases = api()

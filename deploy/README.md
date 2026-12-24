@@ -47,6 +47,8 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
   Names, addresses and titles are replaced by pseudonymous numbers before storage (code columns such as `Category` are kept as typed); each uploader gets their own organisation
   number, and their cases are visible only to them and admins. Uploads are kept in Postgres, so they survive restarts.
   The page then asks for the real grade of 5 of their incidents, later up to 20. The model learns their organisation from these.
+  A later file may repeat earlier rows; they count once. A finished incident that gets new alerts goes back to the agents,
+  unless a person has decided or graded it. The page names those.
 - Tokens are still possible for scripts or people without a Hugging Face account
   (`.venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver`, asks for the login key).
 - Uptime: the `uptime` workflow checks the Space every hour (this also keeps a free Space awake);

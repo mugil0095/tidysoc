@@ -75,10 +75,30 @@ def test_a_row_uploaded_again_is_not_counted_twice(tmp_path, monkeypatch):
     for org, file in ((alice, first), (alice, later), (alice, later), (bob, first)):
         for f in (tmp_path / "data" / "uploads").glob("*.parquet"):
             f.unlink()  # just restarted: uploads are open before the earlier files are back on the disk
-        keys = save(store, parse_upload(file.encode(), org), org, "x")
+        keys, _ = save(store, parse_upload(file.encode(), org), org, "x")
         assert len(keys) == len({r.split(",")[0] for r in file.splitlines()[1:]})  # every incident of the file is answered
     stored = pl.concat([pl.read_parquet(u["data"]) for u in store.uploads()])
     assert dict(stored.group_by("OrgId").len().iter_rows()) == {alice: len(rows) + 2, bob: len(rows)}
+
+
+def test_only_known_incidents_with_new_alerts_are_checked_again(tmp_path, monkeypatch):
+    from triagecrew.crew.store import NEW_ALERTS, CaseStore
+    from triagecrew.ingest import save
+
+    monkeypatch.chdir(tmp_path)
+    store = CaseStore(str(tmp_path / "c.db"))
+    org = store.tenant_org("alice")
+    head, *rows = TEMPLATE.splitlines()
+    save(store, parse_upload(TEMPLATE.encode(), org), org, "alice")
+    store._x("UPDATE jobs SET status = 'done'")
+    new = rows[0].replace(",User,", ",Ip,")  # as the first row of its file, with the first one's alert and time
+    later = "\n".join([head, new, *rows, rows[0].replace("INC-1001", "INC-2001")]).encode()
+    save(store, parse_upload(later, org), org, "alice")
+    names = typed_ids(later)
+    assert {names[j["case_key"].split(":")[1]]: j["reason"] for j in store.jobs("queued")} == {
+        "INC-1001": NEW_ALERTS, "INC-2001": None}
+    ids = [i for u in store.uploads(org) for i in pl.read_parquet(u["data"])["Id"]]
+    assert len(ids) == len(set(ids)) == len(rows) + 2  # the agents cite evidence by them
 
 
 def test_restore_rewrites_upload_files_after_a_restart(tmp_path, monkeypatch):
@@ -88,7 +108,7 @@ def test_restore_rewrites_upload_files_after_a_restart(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     store = CaseStore(str(tmp_path / "c.db"))
     org = store.tenant_org("alice")
-    keys = save(store, parse_upload(GOOD, org), org, "alice")
+    keys, _ = save(store, parse_upload(GOOD, org), org, "alice")
     assert keys == [(str(org), "5")] and [j["case_key"] for j in store.jobs()] == [f"{org}:5"]
     for f in (tmp_path / "data" / "uploads").glob("*.parquet"):
         f.unlink()  # a restarted Space starts with an empty disk

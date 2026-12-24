@@ -1,10 +1,11 @@
 """Queue and spot-check storage. Runs on SQLite; also on Postgres when TEST_DATABASE_URL is set."""
 
+import json
 import time
 
 import pytest
 
-from triagecrew.crew.store import ACTIVITY, LEARN_AT, CaseStore
+from triagecrew.crew.store import ACTIVITY, LEARN_AT, NEW_ALERTS, CaseStore
 
 
 @pytest.fixture
@@ -150,6 +151,27 @@ def test_other_cases_go_back_in_the_queue_once_at_each_step(url):
     assert [grade(i)[0] for i in range(first + 1, second)] == [0] * (second - first - 1)
     assert grade(second) == (4, finished)
     assert s.grade_again(other) == 0
+
+
+def test_new_alerts_put_cases_back_in_the_queue_and_name_those_a_person_dealt_with(url):
+    s = CaseStore(url)
+    states = ("done", "done", "running", "failed", "queued", "done")
+    graded, approved, running, failed, waiting, other = cases = [
+        f"{s.tenant_org('alice')}:{i}" for i in range(1, len(states) + 1)]
+    for case, state in zip(cases, states, strict=True):
+        s.enqueue(tuple(case.split(":")), "upload")
+        s._x("UPDATE jobs SET status = ? WHERE case_key = ?", (state, case))
+    for case in (graded, waiting):
+        s.add_label(case, "FalsePositive", "alice", "uploader", "correction")
+    s.add_approval(approved, "root", "approve")
+    assert s.add_alerts({waiting: 1, running: 1, approved: 2, graded: 1, failed: 3}) == [graded, approved]
+    assert {j["case_key"]: (j["status"], j["reason"]) for j in s.jobs()} == {
+        **dict.fromkeys((graded, approved, failed), ("queued", NEW_ALERTS)),
+        running: ("running", None), waiting: ("queued", None), other: ("done", None)}
+    told = {case: [(e["event"], json.loads(e["detail_json"])) for e in s.audit_log(case)] for case in cases}
+    assert told[approved] == [("new_alerts", {"rows": 2, "decided": True})] and told[other] == []
+    assert told[waiting] == told[running] == [("new_alerts", {"rows": 1, "decided": False})]
+    assert s.add_alerts({}) == []
 
 
 def test_scored_incidents_are_kept_once_with_their_features(url):

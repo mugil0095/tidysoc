@@ -15,7 +15,7 @@ from tests.fakes import FakeGuardClient, FakeStore, decide
 from tests.test_crew_graph import BP, CONTAIN, FINISH, TP
 from triagecrew.crew.graph import NotCounted, case_summary, run_case
 from triagecrew.crew.graph import decide as graph_decide
-from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, LEARN_AT, OWN_GRADES, CaseStore
+from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, LEARN_AT, NEW_ALERTS, OWN_GRADES, CaseStore
 from triagecrew.llm.client import LLMUnavailable
 from triagecrew.worker import ProductionModel, ShadowModel, process, run
 
@@ -184,8 +184,67 @@ def test_a_case_that_starts_over_during_an_outage_does_not_show_its_old_verdict(
     assert (case["status"], case["verdict"], case["proposal"]) == ("escalated", None, None)
 
 
+def test_new_alerts_start_a_finished_case_over_whatever_the_grade(env):
+    graph, cases, llm = env([FINISH, BP9, FINISH, BP9])
+    assert work(cases, graph, says(BP.grade)) == "closed_no_action"
+    calls = llm.calls
+    assert work(cases, graph, says(BP.grade), NEW_ALERTS) == "closed_no_action" and llm.calls == 2 * calls
+    [again] = [json.loads(e["detail_json"]) for e in cases.audit_log(f"{NEW}:9") if e["event"] == "graded_again"]
+    assert again["because"] == NEW_ALERTS
+
+
+@pytest.mark.parametrize("answers, status", [([FINISH, TP9, CONTAIN9], "awaiting_approval"),
+                                             ([FINISH, TP, CONTAIN], "escalated")])  # cites what is not in the case
+def test_new_alerts_never_take_a_case_away_from_the_person_it_waits_for(env, answers, status):
+    graph, cases, llm = env(answers * 2)
+    assert work(cases, graph, says(TP.grade)) == status
+    before, calls = cases.get(f"{NEW}:9"), llm.calls
+    assert work(cases, graph, says(BP.grade), NEW_ALERTS) == status  # harmless noise must not close it
+    assert cases.get(f"{NEW}:9")["proposal_json"] == before["proposal_json"] and llm.calls == calls
+    assert work(cases, graph, says(TP.grade), NEW_ALERTS) == status and llm.calls == 2 * calls
+
+
+def test_alerts_that_arrive_during_an_investigation_start_the_case_over_once(env, monkeypatch):
+    import triagecrew.worker as worker
+
+    graph, cases, _ = env([FINISH, BP9, FINISH, TP9, CONTAIN9])
+
+    def meanwhile(*a):
+        assert cases.add_alerts({f"{NEW}:9": 2}) == [] and not cases.jobs("queued")  # the worker still has it
+        return run_case(*a)
+    monkeypatch.setattr(worker, "run_case", meanwhile)
+    assert work(cases, graph, says(BP.grade)) == "closed_no_action"
+    [job] = cases.jobs("queued")
+    assert (job["case_key"], job["reason"]) == (f"{NEW}:9", NEW_ALERTS)
+    monkeypatch.setattr(worker, "run_case", run_case)
+    assert process(cases.claim_job("w"), cases, says(TP.grade), graph, rng=random.Random(0)) == "awaiting_approval"
+    assert not cases.jobs("queued")
+
+
+@pytest.mark.parametrize("outage", [False, True])
+def test_a_graded_incident_that_still_waits_is_investigated_with_its_new_alerts(env, outage):
+    graph, cases, _ = env([LLMUnavailable("quota")] * outage + [FINISH, BP9])
+    cases.enqueue((NEW, "9"), "upload:alice")
+    if outage:
+        assert process(cases.claim_job("w"), cases, says(BP.grade), graph, random.Random(0), defer_s=0) == "deferred"
+    cases.add_label(f"{NEW}:9", BP.grade, "alice", "uploader", "correction")
+    assert cases.add_alerts({f"{NEW}:9": 1}) == []
+    assert process(cases.claim_job("w"), cases, says(BP.grade), graph, rng=random.Random(0)) == "closed_no_action"
+    assert not cases.jobs("queued")
+
+
+def test_new_alerts_for_a_case_that_waits_to_be_graded_again_are_not_passed_over(env):
+    graph, cases, llm = env([FINISH, BP9, FINISH, BP9])
+    assert work(cases, graph, says(BP.grade, own_grades=0)) == "closed_no_action"
+    calls = llm.calls
+    assert cases.run_again(f"{NEW}:9", OWN_GRADES) and cases.add_alerts({f"{NEW}:9": 1}) == []
+    assert process(cases.claim_job("w"), cases, says(BP.grade), graph, rng=random.Random(0)) == "closed_no_action"
+    assert llm.calls == 2 * calls and not cases.jobs("queued")
+
+
+@pytest.mark.parametrize("reason", [OWN_GRADES, NEW_ALERTS])
 @pytest.mark.parametrize("touched", ["graded", "half approved", "rejected", "stopped by the safety check"])
-def test_a_case_a_person_or_the_safety_check_has_dealt_with_is_never_started_over(env, touched):
+def test_a_case_a_person_or_the_safety_check_has_dealt_with_is_never_started_over(env, touched, reason):
     guard = FakeGuardClient(bad=("sign-in",)) if touched == "stopped by the safety check" else None
     graph, cases, llm = env([FINISH, TP9, CONTAIN9], store=FakeStore(devices=5), guard_client=guard)
     case = f"{NEW}:9"
@@ -195,7 +254,7 @@ def test_a_case_a_person_or_the_safety_check_has_dealt_with_is_never_started_ove
     elif touched != "stopped by the safety check":
         status = decide(graph, cases, case, "alice", approve=touched == "half approved")
     before, calls = cases.get(case), llm.calls
-    assert work(cases, graph, says(BP.grade), OWN_GRADES) == status == before["status"]
+    assert work(cases, graph, says(BP.grade), reason) == status == before["status"]
     after = cases.get(case)
     assert {k: after[k] for k in ("status", "reason", "proposal_json")} == {
         k: before[k] for k in ("status", "reason", "proposal_json")} and llm.calls == calls

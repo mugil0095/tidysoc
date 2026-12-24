@@ -14,8 +14,8 @@ proposal that was on screen: API clients send the case's `proposal_id` with it, 
 - The investigation was cut off by a database error, so the proposal on show could not be acted on. The audit trail
   shows `decision_not_counted` with the person and their answer. The case is investigated again; decide on the new
   proposal. To stop a case for good, reject the new proposal too: the first rejection did not count.
-- The proposal changed after the person opened the case (`decision_not_counted`, reason `proposal changed`). Open the
-  case again and decide on the new one.
+- The proposal changed after the person opened the case (`decision_not_counted`, reason `proposal changed`), for example
+  because an upload added alerts to the incident. Open the case again and decide on the new one.
 - A rejection came after the approved action had run, while a database error kept the case waiting (`decision_ignored`,
   status `action already run`). The case becomes `actioned`; see "Wrong approval".
 - The person had already decided the other way on this case: one person's first decision stands (`decision_ignored`).
@@ -26,6 +26,12 @@ on any case does. Then decide again. A decision that had been recorded still cou
 
 **"The database did not answer" (503) or "No answer" on approve or reject:** open the case and decide again. If the first
 try was recorded, it counts once.
+
+**New alerts for a case (`new_alerts` in the audit trail):**
+- Already decided or graded by a person (`decided: true`): that stands, and the agents do not check it again. The upload page
+  names the case to the uploader, who has the new alerts in their file.
+- Still waiting for a person: the agents look again and may propose something else. If the model no longer sees an attack, the
+  case keeps its proposal and waits on, so that harmless alerts cannot close it.
 
 **Wrong approval:** actions are simulated in this project; record a note in the audit trail and reject future
 cases from the same pattern. In a real deployment, undo the action in the security tool first.
