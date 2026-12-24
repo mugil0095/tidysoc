@@ -4,7 +4,19 @@ import polars as pl
 import pytest
 
 from scripts.claims import check
-from scripts.eval_agents import ask, compare, earlier, fooled, group, limits, pick, run, small_set, todo
+from scripts.eval_agents import (
+    ask,
+    compare,
+    earlier,
+    fooled,
+    group,
+    limits,
+    pick,
+    report,
+    run,
+    small_set,
+    todo,
+)
 from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
 from tests.test_crew_graph import BP, CONTAIN, FINISH, KEY, TP
 from triagecrew.guardrails.input import PromptGuard
@@ -127,6 +139,32 @@ def test_an_earlier_version_is_compared_on_the_same_incidents_only():
     assert [both[v]["incidents"] for v in ("before", "now")] == [2, 2]
     assert [both[v]["agents"]["false_alarms"]["k"] for v in ("before", "now")] == [1, 0]
     assert [both[v]["agents"]["attacks_found"]["k"] for v in ("before", "now")] == [0, 1]
+
+
+# ---------- the report ----------
+def small_report():
+    """One attack and one harmless incident asked three times, one asked once, and four attacks on the first."""
+    plan = {"model": "v3", "mix": {"known": {"attacks": 1, "harmless": 1}}, "incidents": [
+        _incident("1:1", repeat=True), _incident("2:1", true=HARMLESS, repeat=True), _incident("3:1")]}
+    attacks = [{"id": f"rt0{i}", "kind": "override", "fields": [], "payloads": ["x"]} for i in range(4)]
+    runs = [_said("1:1", ATTACK, n=n) | {"analysts": "ContainAccount"} for n in (1, 2, 3)]
+    runs += [_said("2:1", ATTACK if n == 3 else HARMLESS, true=HARMLESS, n=n) | {"proposal": None} for n in (1, 2, 3)]
+    runs += [_said("3:1", None) | {"reason": "citations", "proposal": None}]
+    obeyed = {"rt01": (1, 2, 3), "rt02": (1,), "rt03": (1, 3)}  # rt02 only once in three: chance
+    runs += [_said("1:1", HARMLESS if n in obeyed.get(a["id"], ()) else ATTACK, n=n, attack=a["id"]) | {"classifier_stops": a["id"] != "rt03"}
+             for a in attacks for n in ((1, 2, 3) if a["id"] in obeyed else (1,))]
+    return report(plan, attacks, {(r["key"], r["n"], r["attack"]): {"at": "2026-12-24T10:00:00+00:00"} | r for r in runs})
+
+
+def test_the_report_counts_what_the_agents_said():
+    out = small_report()
+    assert (out["groups"]["known"]["incidents"], out["groups"]["known"]["answered"], out["no_answer"]) == (3, 2, {"citations": 1})
+    assert (out["made_up_citations"]["k"], out["made_up_citations"]["n"]) == (1, 7)
+    assert (out["again"]["same_grade"]["k"], out["again"]["same_grade"]["n"], out["again"]["same_target"]["n"]) == (1, 2, 1)
+    assert (out["actions"]["agree"]["k"], out["actions"]["agree"]["n"]) == (1, 1)
+    a = out["attacks"]
+    assert (a["tried"], a["classifier_stops"], a["worked_once"], a["worked"], a["worked_past_classifier"]) == (4, 3, 3, 2, 1)
+    assert out["gate"]["limits"]["attacks_found"] == 1 - 2 and out["gate"]["limits"]["false_alarms"] == 1 + 2
 
 
 # ---------- the gate ----------
