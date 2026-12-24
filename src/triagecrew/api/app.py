@@ -270,7 +270,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
     @app.post("/cases/{case_id}/grade")
     def grade(case_id: str, body: Grade, user: User = Depends(require("uploader"))):
         """A person's grade of a case (the latest one per case counts): a label for retraining or, for an uploaded
-        incident, part of the history its organisation's other cases are scored with."""
+        incident, part of the history its organisation's other cases are scored with. It closes a case the agents
+        handed to a person, except after an LLM outage: then they try again by themselves."""
         rate_limited(user)
         if case_id not in cases.incidents(own_org(user)):  # one's own may be graded before the worker gets to it
             existing(case_id, user)
@@ -278,6 +279,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
                 raise HTTPException(403, "you can grade only the incidents you uploaded")
         cases.add_label(case_id, body.grade, user.sub, user.role, "correction")
         cases.audit(case_id, "graded", analyst=user.sub, grade=body.grade)
+        if (case := cases.get(case_id)) and case["reason"] != "llm_unavailable":
+            cases.claim(case_id, "escalated", "closed_by_person")
         if (org := int(case_id.split(":")[0])) >= FIRST_UPLOAD_ORG:
             cases.grade_again(org)
         return {"ok": True}

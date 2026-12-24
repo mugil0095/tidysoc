@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, grading, kindOf, plain, remember, steps, topReasons } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, grading, kindOf, outcome, plain, remember, steps, topReasons, unsettled } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -31,6 +31,7 @@ test("every status the server writes belongs to a group, and an unknown one is n
   assert.equal(kindOf("awaiting_approval"), "need");
   assert.equal(kindOf("escalated"), "need");
   assert.equal(kindOf("auto_closed"), "auto");
+  assert.equal(kindOf("closed_by_person"), "done");
   assert.equal(kindOf("something_new"), "busy");
 });
 
@@ -84,6 +85,14 @@ test("new alerts for a finished case are told, and whether they were looked at",
   assert.equal(waits.at(-2)!.text, "20% chance of a real attack, with the new alerts. It still waits for a person");
   const kept = steps([ev("graded", { grade: "FalsePositive" }), ev("new_alerts", { rows: 2, decided: true })], "closed_no_action", 0, 1);
   assert.equal(kept.at(-1)!.text, "Not checked again, because a person had already decided");
+});
+
+test("a real attack that no action fits is told as one, and waits for a person", () => {
+  const s = steps([ev("verdict", { grade: "TruePositive" }), ev("proposal", { action: "none" }), ev("escalated", { reason: "no_action" })], "escalated", 0, 1);
+  assert.deepEqual(s.map((x) => x.title), ["Agents' verdict: real attack", "Agents found no action that fits", "Handed to a person", "Waiting for a person"]);
+  assert.match(s[2].text, /real attack/);
+  assert.deepEqual(["no_action", "schema", null].map(unsettled), ["Real attack, no action fits", "No verdict yet", "No verdict yet"]);
+  assert.equal(outcome("closed_by_person", null), "A person closed it");
 });
 
 test("without names (the public demo) a decision is still told", () => {

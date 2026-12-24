@@ -661,6 +661,21 @@ def test_the_start_up_repair_is_retried(idle, monkeypatch):
     assert all(failed) and [c for c, _, _ in seen.scored] == ["1:2"]
 
 
+def test_attacks_closed_without_an_action_before_the_rule_changed_are_handed_to_a_person(idle):
+    stored = (("closed_no_action", '{"llm_grade": "TruePositive", "grade": "TruePositive"}'),
+              ("closed_no_action", '{"grade":"TruePositive"}'),  # as the first releases wrote it
+              ("closed_no_action", '{"llm_grade": "TruePositive", "grade": "BenignPositive"}'),
+              ("closed_no_action", None), ("rejected", '{"grade": "TruePositive"}'))
+    for i, (status, verdict) in enumerate(stored):
+        idle.cases.create(f"7:{i}", "7", str(i))
+        idle.cases.update(f"7:{i}", status=status, verdict_json=verdict)
+    for _ in range(2):  # every start of the worker
+        idle.go(100)
+    assert [(c["status"], c["reason"]) for c in idle.cases.list_cases()] == [("escalated", "no_action")] * 2 + [
+        ("closed_no_action", None)] * 2 + [("rejected", None)]
+    assert [e["event"] for e in idle.cases.audit_log("7:0")] == ["escalated"]
+
+
 @pytest.mark.parametrize("error", [sqlite3.ProgrammingError("bug"), psycopg.ProgrammingError("bug"), KeyError("bug")])
 def test_a_programming_error_still_ends_the_worker(idle, monkeypatch, error):
     fails(monkeypatch, idle.cases, "next_due", lambda: idle.go.seen.clock.s >= 100, error=error)

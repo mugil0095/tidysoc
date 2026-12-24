@@ -146,9 +146,11 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
         unknown = check_citations(cited, pack)
         if unknown:
             return escalate(s, "citations", unknown=unknown)
-        if verdict.grade != TP or proposal is None or proposal.action == "none":
+        if verdict.grade != TP:
             cases.update(s["case_id"], status="closed_no_action")
             return {"status": "closed_no_action"}
+        if proposal is None or proposal.action == "none":  # a recognised attack is never closed without a person
+            return escalate(s, "no_action")
         needed = required_approvers(proposal, store, pack)
         cases.update(s["case_id"], status="awaiting_approval", approvers_needed=needed)
         cases.audit(s["case_id"], "awaiting_approval", approvers_needed=needed)

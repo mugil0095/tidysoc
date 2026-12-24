@@ -242,6 +242,16 @@ class CaseStore:
                        "updated_at = ? WHERE status = 'done' AND case_key IN "
                        "(SELECT case_id FROM cases WHERE status = 'investigating')", (time.time(),))
 
+    def hand_over_attacks(self) -> int:
+        """Until 2026-12-24 a recognised attack was closed when no action fitted it: such cases wait for a person now.
+        One-off: once every database has been started with this, it can go."""
+        old = [c["case_id"] for c in self.list_cases("closed_no_action")
+               if json.loads(c["verdict_json"] or "{}").get("grade") == "TruePositive"]
+        for case_id in old:
+            self.update(case_id, status="escalated", reason="no_action")
+            self.audit(case_id, "escalated", reason="no_action")
+        return len(old)
+
     def requeue_own(self, worker: str) -> int:
         """After a database error: jobs this worker was running, or claimed without hearing back, are free again at
         once instead of after their lease. Only for the worker itself, which runs one job at a time."""

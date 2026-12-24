@@ -393,6 +393,30 @@ def test_analyst_corrects_a_grade_and_can_correct_it_again(api):
     assert cases.audit_log(CASE)[-1]["event"] == "graded"
 
 
+@pytest.mark.parametrize("reason, status", [("no_action", "closed_by_person"), ("llm_unavailable", "escalated")])
+def test_a_grade_closes_a_case_handed_to_a_person_unless_the_agents_will_try_again(api, reason, status):
+    client, cases = api()
+
+    def grade(who, role):
+        r = client.post(f"/cases/{CASE}/grade", json={"grade": "TruePositive"}, headers=tok(who, role))
+        return r.status_code, cases.get(CASE)["status"]
+    assert grade("carol", "analyst") == (200, "awaiting_approval")  # an action still needs its approval
+    cases.update(CASE, status="escalated", reason=reason)
+    assert grade("dave", "uploader") == (403, "escalated")
+    assert grade("carol", "analyst") == (200, status)
+
+
+def test_an_uploader_closes_their_own_handed_over_case(env, monkeypatch):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, llm = env([])
+    case = uploaded_case(graph, cases, llm, "alice")
+    cases.update(case, status="escalated", reason="no_action")
+    client = TestClient(create_app(cases, graph))
+    for who, code in (("bob", 404), ("alice", 200)):
+        assert client.post(f"/cases/{case}/grade", json={"grade": "TruePositive"}, headers=tok(who, "uploader")).status_code == code
+    assert cases.get(case)["status"] == "closed_by_person"
+
+
 def test_spot_check_grade_is_also_a_label(api):
     client, cases = api()
     cases.add_spot_check("5:6")

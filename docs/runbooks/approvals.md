@@ -9,6 +9,12 @@ file seen on 5 or more of either. Nobody but the uploader and admins sees an upl
 the proposed action, then approve or reject. Rejecting ends the case with no action. A decision counts only for the
 proposal that was on screen: API clients send the case's `proposal_id` with it, the command line takes `--proposal`.
 
+**Cases handed to a person (`escalated`):** open the case, read why, and grade it: that closes it (`closed_by_person`).
+Analysts, approvers and admins can do that, and whoever uploaded the alerts for their own cases. Two reasons are special:
+- `no_action`: it looks like a real attack, but none of the agents' actions fits it, for example because hundreds of addresses
+  are involved and there is no single target. Deal with it in your own tools before you close it.
+- `llm_unavailable`: the agents try again by themselves (see `llm-quota.md`). A grade is kept, but does not close the case.
+
 **"Your decision was not recorded" or "came too late":** it has no effect, whatever the case does next. The message says why:
 - The case was not waiting (already decided, rejected, or another decision was being recorded at that moment). The
   audit trail shows `decision_ignored` with the status at that time.

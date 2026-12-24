@@ -1,7 +1,7 @@
 import { type CSSProperties, useMemo, useState } from "react";
 import type { CaseRow } from "./api.ts";
 import { Loaded, useData } from "./ui.tsx";
-import { actionName, caseName, chance, escalation, firstToDecide, gradeName, type Kind, kindOf, outcome, plain } from "./words.ts";
+import { actionName, caseName, chance, escalation, firstToDecide, gradeName, type Kind, kindOf, outcome, plain, unsettled } from "./words.ts";
 
 const ON_WALL = 800; // the latest ones; the table below has them all
 const PAGE = 25;
@@ -9,7 +9,7 @@ const GROUPS: [Kind, string][] = [
   ["auto", "closed automatically"], ["agents", "cleared by agents"], ["done", "decided by a person"], ["busy", "being investigated"], ["need", "waiting"],
 ];
 
-const headline = (c: CaseRow) => (c.status === "escalated" ? "No verdict yet" : actionName(c.proposal));
+const headline = (c: CaseRow) => (c.status === "escalated" ? unsettled(c.reason) : actionName(c.proposal));
 
 function Wall({ cases, picked, pick }: { cases: CaseRow[]; picked?: CaseRow; pick: (c: CaseRow) => void }) {
   const shown = cases.slice(-ON_WALL);

@@ -41,8 +41,9 @@ and how to reproduce them.
 2. **Route.** A threshold chosen on validation data closes clear noise without any LLM call. People spot-check 2% of it.
 3. **Investigate.** Three agents (LangGraph) gather evidence, reach a verdict and propose an action. The evidence
    they cite must exist in the case; otherwise it goes to a person.
-4. **Approve.** Containing an account or a device needs one approver, or two when it would affect many others. Actions are
-   simulated and logged: TidySOC is not connected to any real system.
+4. **Approve.** Containing an account or a device needs one approver, or two when it would affect many others. A real
+   attack that none of the actions fits goes to a person too. Actions are simulated and logged: TidySOC is not connected to
+   any real system.
 5. **Learn.** People's corrections become training labels. A new model first runs in shadow next to the current one, and only
    an admin can promote it, after four checks. Whoever uploads their own alerts grades a few of them, and the model uses those
    grades for that organisation only, without a new training run.

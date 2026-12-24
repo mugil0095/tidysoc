@@ -40,17 +40,20 @@ export function actionName(p: Proposal | null): string {
 
 const REASONS: Record<string, string> = {
   budget: "The agents used up their budget for this case before they finished.",
-  llm_unavailable: "The agents' language model was not available.",
+  llm_unavailable: "The agents' language model was not available. They will try again by themselves.",
   llm_error: "The agents' language model returned an error.",
   schema: "The agents' answer was not usable, twice.",
   citations: "The agents cited evidence that is not in this case.",
   policy: "The agents proposed an action that is not allowed for this target.",
   disagrees_with_model: "The agents are confident that the model's grade is wrong.",
+  no_action: "This looks like a real attack, but none of the actions the agents can propose fits it.",
   worker_error: "Something went wrong while this case was processed.",
   "input_guard:injection": "The alert contains text that looks like hidden instructions for the agents.",
   "input_guard:guard_unavailable": "The safety check was not available.",
 };
 export const escalation = (reason: string | null | undefined) => REASONS[reason ?? ""] ?? "The agents handed this case over.";
+/** The headline of a case that was handed over. */
+export const unsettled = (reason: string | null | undefined) => (reason === "no_action" ? "Real attack, no action fits" : "No verdict yet");
 
 /** The agents use the grades' technical names in their text. */
 export const plain = (text: string) =>
@@ -66,13 +69,13 @@ export const firstToDecide = (a: Waiting, b: Waiting) => Number(uploaded(b)) - N
 /** Which of the four groups on the wall a case belongs to. */
 export type Kind = "auto" | "agents" | "done" | "need" | "busy";
 const KINDS: Record<string, Kind> = {
-  auto_closed: "auto", closed_no_action: "agents", actioned: "done", rejected: "done",
+  auto_closed: "auto", closed_no_action: "agents", actioned: "done", rejected: "done", closed_by_person: "done",
   awaiting_approval: "need", escalated: "need", deciding: "need", investigating: "busy",
 };
 export const kindOf = (status: string): Kind => KINDS[status] ?? "busy";
 
 export const outcome = (status: string, p: Proposal | null): string => ({
-  auto_closed: "Closed automatically", closed_no_action: "Agents checked, no action", rejected: "A person rejected the action",
+  auto_closed: "Closed automatically", closed_no_action: "Agents checked, no action", rejected: "A person rejected the action", closed_by_person: "A person closed it",
   actioned: `${actionName(p)}, approved`, awaiting_approval: "Waiting for a decision", escalated: "Waiting for a person",
   deciding: "A decision is being recorded", investigating: "Agents are working on it",
 }[status] ?? status);
@@ -146,7 +149,7 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
       case "input_guard": return d.flagged ? step("Safety check stopped it", "Possible hidden instructions in the alert") : step("Safety check passed", "No hidden instructions found");
       case "investigated": return step("Agents gathered evidence", d.evidence_items ? `${d.evidence_items} pieces` : "");
       case "verdict": return step(`Agents' verdict: ${gradeName(d.grade as string).toLowerCase()}`, d.confidence != null ? `${percent(d.confidence as number)} confident` : "");
-      case "proposal": return step("Agents proposed an action");
+      case "proposal": return step(d.action === "none" ? "Agents found no action that fits" : "Agents proposed an action");
       case "escalated": return step("Handed to a person", escalation(d.reason as string));
       case "decision": return step(`${who(d.approver)} ${d.approve ? "approved" : "rejected"} it`);
       case "decision_ignored":
