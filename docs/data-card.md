@@ -22,7 +22,7 @@ incidents: `OrgId` plus `IncidentId`.
 - The split is GUIDE's own and covers the same weeks in both parts. 4,054 of the 4,400 test organisations are also in the training
   file, so the overall test score mostly describes known organisations. The [model card](model-card.md#results) shows new ones
   separately.
-- Incident sizes vary a lot: one test incident has 10,004 rows. The agents therefore see a summary and at most 30 rows.
+- Incident sizes vary a lot: one test incident has 10,004 rows. The agents therefore see a summary and at most 30 rows: the first ones, and in uploaded incidents, which can grow, the first and the last ones.
 
 ## Privacy
 Names, addresses and other sensitive values were hashed and replaced by random numbers by the publisher, and timestamps carry

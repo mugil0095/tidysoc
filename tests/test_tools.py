@@ -125,6 +125,17 @@ def test_large_incident_is_capped_with_a_summary(make_evidence, tmp_path):
     assert {"User", "Ip", "Machine"} <= set(types)  # rows spread across entity types
 
 
+def test_the_last_rows_of_a_large_uploaded_incident_are_shown_too(make_evidence, tmp_path):
+    path, many = tmp_path / "big.parquet", range(1000, 1040)  # Ids, one a minute
+    rows = [_row(30, 300, i, i - 1000, OrgId=org, EntityType="User") for org in (1, 1000001) for i in many]
+    make_evidence(rows).write_parquet(path)
+
+    def shown(org):
+        return [int(i.facts["Id"]) for i in EvidenceStore(path).incident_items((org, "30"), max_rows=10)[1:]]
+    assert shown("1000001") == [*many[:5], *many[-5:]]  # a later file may have brought those
+    assert shown("1") == [*many[:10]]  # as in the published evaluation of the agents
+
+
 def test_uploaded_alerts_are_seen_without_a_restart(make_evidence, tmp_path):
     live, up = tmp_path / "live.parquet", tmp_path / "uploads"
     up.mkdir()

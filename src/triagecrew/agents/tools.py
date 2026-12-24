@@ -14,6 +14,7 @@ import duckdb
 import polars as pl
 
 from triagecrew.agents.schemas import EvidenceItem
+from triagecrew.crew.store import FIRST_UPLOAD_ORG
 from triagecrew.data.columns import ACCOUNT_COLS, ENTITY_COLS, GUIDE_COLUMNS, MISSING_IDS
 
 LEAKAGE = {"IncidentGrade", "ActionGrouped", "ActionGranular"}
@@ -75,7 +76,8 @@ class EvidenceStore:
     # ---------- tools ----------
     def incident_items(self, key: tuple[str, str], max_rows: int = 30) -> list[EvidenceItem]:
         """A summary item, then at most `max_rows` evidence rows spread across entity types
-        (some incidents have >10,000 rows)."""
+        (some incidents have >10,000 rows): the first ones, and for an uploaded incident, which can get more alerts
+        later, the first and the last ones."""
         n_rows, n_alerts, t0, t1 = self._rows(
             f"SELECT count(*), count(DISTINCT AlertId), min(ts), max(ts) FROM live WHERE {_KEY}", list(key)
         )[0]
@@ -89,9 +91,13 @@ class EvidenceStore:
             f"SELECT DISTINCT t FROM (SELECT unnest(string_split(CAST(MitreTechniques AS VARCHAR), ';')) AS t "
             f"FROM live WHERE {_KEY}) WHERE t IS NOT NULL AND t <> '' ORDER BY 1", list(key))]
         cols = [c for c in GUIDE_COLUMNS if c not in LEAKAGE]
+        rank = "row_number() OVER (PARTITION BY EntityType ORDER BY ts, CAST(Id AS VARCHAR))"
+        if int(key[0]) >= FIRST_UPLOAD_ORG:
+            rank = (f"least({rank}, "
+                    "row_number() OVER (PARTITION BY EntityType ORDER BY ts DESC, CAST(Id AS VARCHAR) DESC))")
         rows = self._rows(
             f"SELECT {', '.join(f'CAST({c} AS VARCHAR)' for c in cols)} FROM ("
-            f"SELECT *, row_number() OVER (PARTITION BY EntityType ORDER BY ts, CAST(Id AS VARCHAR)) AS rn "
+            f"SELECT *, {rank} AS rn "
             f"FROM live WHERE {_KEY} ORDER BY rn, ts, CAST(Id AS VARCHAR) LIMIT ?) ORDER BY ts, CAST(Id AS VARCHAR)",
             [*key, max_rows],
         )
