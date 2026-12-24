@@ -309,7 +309,7 @@ def render_headline() -> str:
     k, w = load(R5 / "k8s_ci.json"), load(R4 / "replay.json")["windows"][0]
     lgbm, a, aa = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["action_agreement"]
     same = e["crew"]["macro_f1"] == e["model"]["macro_f1"]
-    orgs, stress = load(R / "new_orgs.json"), load(R4 / "stress.json")
+    orgs, stress, own = load(R / "new_orgs.json"), load(R4 / "stress.json"), load(R4 / "new_customer.json")
     org, late = stress["models"]["production"]["by_organisation"]["most"], stress["later_days"]
     quiet = stress["models"]["production"]["noise"]["50"]
     return "\n".join([
@@ -337,7 +337,13 @@ def render_headline() -> str:
         f"- **It is weak on organisations it has never seen:** macro-F1 {orgs['new']['macro_f1']:.3f} instead of "
         f"{orgs['known']['macro_f1']:.3f}, and {_pct(orgs['new']['tp_missed_rate'])} of their real attacks graded as harmless "
         f"({orgs['new']['incidents']:,} test incidents). It closes only {_pct(orgs['new']['autoclosed_share'])} of their "
-        "incidents by itself, so nearly all still reach the agents. A new customer needs a model trained on their own history.",
+        "incidents by itself, so nearly all still reach the agents.",
+        f"- **A new customer has to teach it first.** Where it knows neither the organisation nor its detectors, macro-F1 is "
+        f"{own['graded']['0']['macro_f1']:.3f}. Once people there have graded 5 of their own incidents it is "
+        f"{own['graded']['5']['macro_f1']:.3f}, and with 20 it is {own['graded']['20']['macro_f1']:.3f} (measured on "
+        f"{own['organisations']} organisations left out of training). It then still grades "
+        f"{_pct(own['graded']['20']['tp_missed_rate'])} of their real attacks as harmless, so the agents look at every "
+        "uploaded incident and the model closes none by itself.",
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents "
         "and are not closed automatically, but the agents keep the model's grade.",
         f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not for every organisation "
@@ -381,6 +387,22 @@ def render_card() -> str:
                ("Incidents closed automatically", lambda o: _pct(o["autoclosed_share"])),
                ("Real attacks closed automatically",
                 lambda o: f"{100 * o['tp_autoclosed_rate']:.2f}% of {o['real_attacks']:,}")))]
+    own = load(R4 / "new_customer.json")
+    steps, harmless = own["graded"], own["graded_harmless_only"]
+    new += ["", f"**A new customer, before and after it grades some of its own incidents** (v3's recipe, trained without a "
+                f"fifth of GUIDE's organisations; measured on {own['incidents']:,} later incidents of the "
+                f"{own['organisations']} of them that have enough; `python -m scripts.new_customer`):", "",
+            f"| Own incidents graded | {' | '.join(steps)} |", "|---|" + "---|" * len(steps),
+            *(f"| {name} | {' | '.join(f(m) for m in steps.values())} |" for name, f in (
+                ("Macro-F1", lambda m: f"**{m['macro_f1']:.3f}**"),
+                ("Real attacks graded as harmless", lambda m: _pct(m["tp_missed_rate"])),
+                ("Real attacks the threshold alone would close",
+                 lambda m: f"{100 * m['attacks_closed'] / own['attacks']:.2f}% of {own['attacks']:,}"))), "",
+            "It starts lower than in the table above. Most new organisations there have one or two incidents, from detectors "
+            "the model knows. Here the detectors are new to it as well, as they are in the app. The incidents to grade were "
+            f"picked at random. With harmless ones alone it would miss {_pct(harmless['5']['tp_missed_rate'])} of the real "
+            f"attacks after 5 grades and {_pct(harmless['20']['tp_missed_rate'])} after 20, so the app does the picking. "
+            "The threshold would go over its 1% limit, so for uploads the app does not use it."]
     return "\n".join([f"| On the GUIDE test split | {' | '.join(n for n, _, _ in cols)} |", "|---|" + "---|" * len(cols),
                       *(f"| {name} | {' | '.join(f(m, r) for _, m, r in cols)} |" for name, f in rows), *new])
 
@@ -407,7 +429,7 @@ WEB = Path("web/src/results.json")
 
 
 def web_facts() -> str:
-    """The numbers on the web app's "How it works" page."""
+    """The numbers on the web app's "How it works" and upload pages."""
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
     router, orgs, red = load(R / "router.json"), load(R / "new_orgs.json"), load(R2 / "redteam.json")
@@ -415,7 +437,7 @@ def web_facts() -> str:
         "test_incidents": router["test"]["cases"], "autoclosed_share": router["test"]["autoclosed_share"],
         "tp_autoclosed_rate": router["test"]["tp_autoclosed_rate"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
         "redteam_passed": red["passed"], "redteam_cases": red["cases"], "macro_f1_known": orgs["known"]["macro_f1"],
-        "macro_f1_new": orgs["new"]["macro_f1"], "tp_missed_new": orgs["new"]["tp_missed_rate"]}, indent=2) + "\n"
+        "new_customer": load(R4 / "new_customer.json")["graded"]}, indent=2) + "\n"
 
 
 def main() -> None:

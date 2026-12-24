@@ -1,7 +1,7 @@
 import { type CSSProperties, useMemo, useState } from "react";
 import type { CaseRow } from "./api.ts";
 import { Loaded, useData } from "./ui.tsx";
-import { actionName, chance, escalation, gradeName, type Kind, kindOf, outcome, plain } from "./words.ts";
+import { actionName, caseName, chance, escalation, gradeName, type Kind, kindOf, outcome, plain } from "./words.ts";
 
 const ON_WALL = 800; // the latest ones; the table below has them all
 const PAGE = 25;
@@ -18,7 +18,7 @@ function Wall({ cases, picked, pick }: { cases: CaseRow[]; picked?: CaseRow; pic
   return (
     <div className="wall" style={{ "--columns": columns } as CSSProperties} aria-hidden="true">
       {shown.map((c, i) => (
-        <button key={c.case_id} tabIndex={-1} title={`${c.case_id}: ${outcome(c.status, c.proposal)}`} onClick={() => pick(c)}
+        <button key={c.case_id} tabIndex={-1} title={`${caseName(c.case_id)}: ${outcome(c.status, c.proposal)}`} onClick={() => pick(c)}
           className={`${kindOf(c.status)}${c === picked ? " picked" : ""}`} style={{ animationDelay: `${Math.round((i / shown.length) * 900)}ms` }} />
       ))}
     </div>
@@ -29,7 +29,7 @@ function Peek({ c }: { c: CaseRow }) {
   const need = kindOf(c.status) === "need";
   return (
     <aside className="panel">
-      <span className="mono">{c.case_id}</span>
+      <span className="mono">{caseName(c.case_id)}</span>
       <h2>{need ? headline(c) : outcome(c.status, c.proposal)}</h2>
       <div className="big"><b>{chance(c.p_tp)}</b><span>chance of a real attack,<br />says the model</span></div>
       <div className="gauge"><i style={{ width: `${100 * (c.p_tp ?? 0)}%` }} /></div>
@@ -50,7 +50,7 @@ export function Cases() {
   const picked = cases.find((c) => c.case_id === pickedId) ?? waiting[0] ?? cases.at(-1);
   const count = (k: Kind) => cases.filter((c) => kindOf(c.status) === k).length;
   const groups = GROUPS.filter(([k]) => count(k));
-  const rows = cases.filter((c) => (tab === "all" || kindOf(c.status) === tab) && c.case_id.includes(find.trim())).reverse();
+  const rows = cases.filter((c) => (tab === "all" || kindOf(c.status) === tab) && `${c.case_id} ${caseName(c.case_id)}`.toLowerCase().includes(find.trim().toLowerCase())).reverse();
 
   return (
     <Loaded error={error} ready={!!data} reload={reload}>
@@ -75,7 +75,7 @@ export function Cases() {
               <h2>Waiting for a person</h2>
               <ul className="tasks">{waiting.map((c) => (
                 <li key={c.case_id}><a href={`#/case/${c.case_id}`}>
-                  <i /><span><b>{headline(c)}</b><span className="mono">{c.case_id}</span></span><em>{chance(c.p_tp)}</em>
+                  <i /><span><b>{headline(c)}</b><span className="mono">{caseName(c.case_id)}</span></span><em>{chance(c.p_tp)}</em>
                 </a></li>
               ))}</ul>
             </section>
@@ -98,7 +98,7 @@ export function Cases() {
                 <thead><tr><th>Case</th><th>Model’s grade</th><th>Chance of a real attack</th><th>What happened</th></tr></thead>
                 <tbody>{rows.slice(0, shown).map((c) => (
                   <tr key={c.case_id}>
-                    <td><a className="mono" href={`#/case/${c.case_id}`}>{c.case_id}</a></td>
+                    <td><a className="mono" href={`#/case/${c.case_id}`}>{caseName(c.case_id)}</a></td>
                     <td>{gradeName(c.grade)}</td>
                     <td><span className="p"><b>{chance(c.p_tp)}</b><u><i style={{ width: `${100 * (c.p_tp ?? 0)}%` }} /></u></span></td>
                     <td>{outcome(c.status, c.proposal)}</td>

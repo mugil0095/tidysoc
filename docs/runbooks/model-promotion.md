@@ -18,7 +18,7 @@ Everything else here is read-only and anyone can look (Model page).
 
 ## 2. Shadow run
 - The worker scores every new incident with the candidate too; the candidate never routes, closes or audits
-  anything. The Model page shows agreement, routes that would change and accuracy on people's labels.
+  anything. The Model page shows agreement, routes that would change and accuracy on people's labels (GUIDE incidents only).
 - The promotion check needs 200 shadowed live incidents. On the Space the replay stops at `REPLAY_LIMIT`
   incidents: raise it by at least 200 (Space settings, Variables, for example 200 -> 400). The replay walks the
   incidents it already queued first (20 s each at the default speed), so new ones start after about

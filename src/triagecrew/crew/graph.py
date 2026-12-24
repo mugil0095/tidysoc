@@ -253,7 +253,7 @@ def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
             cases.audit(case_id, "rerun_refused", status=kept)
         return kept
     if existing:
-        cases.update(case_id, status="investigating", reason=None, proposal_json=None)
+        cases.update(case_id, status="investigating", reason=None, verdict_json=None, proposal_json=None)
     else:
         cases.create(case_id, *key)
     cases.audit(case_id, "retried" if existing else "started")

@@ -25,7 +25,7 @@ export function About() {
       </section>
       <section className="part">
         <h2>Where it falls short</h2>
-        <p className="lead">On organisations it has never seen, its score drops from {r.macro_f1_known.toFixed(2)} to {r.macro_f1_new.toFixed(2)}, and it takes {percent(r.tp_missed_new)} of their real attacks for harmless. A new customer needs a model trained on their own history.</p>
+        <p className="lead">At an organisation it has never seen, its score is {r.new_customer[0].macro_f1.toFixed(2)} instead of {r.macro_f1_known.toFixed(2)}, and it takes {percent(r.new_customer[0].tp_missed_rate)} of the real attacks for harmless. After people there have graded 20 of their own alerts, the score is {r.new_customer[20].macro_f1.toFixed(2)} and it still misses {percent(r.new_customer[20].tp_missed_rate)}. So the agents check every uploaded alert, and the model closes none by itself.</p>
         <p className="soft">The score is macro-F1: 1 is perfect, and all three grades count equally. Every action here is simulated. TidySOC is not connected to any real system.</p>
         <p><a href="https://github.com/mugil0095/tidysoc" target="_blank">See the code and the full results on GitHub</a></p>
       </section>

@@ -5,6 +5,7 @@ import polars as pl
 from triagecrew.data.columns import BP, FP, TP
 
 _SHORT = {TP: "TP", BP: "BP", FP: "FP"}
+SMOOTHING = 20.0  # incidents of the overall mix added to a value's own
 
 
 def _names(col: str) -> list[str]:
@@ -29,10 +30,15 @@ def _table(df: pl.DataFrame, col: str, label: str, smoothing: float, prior: dict
 
 
 def fit_target_encoder(
-    df: pl.DataFrame, col: str, label: str = "label", smoothing: float = 20.0
+    df: pl.DataFrame, col: str, label: str = "label", smoothing: float = SMOOTHING
 ) -> dict:
     prior = _prior(df, label)
     return {"prior": prior, "table": _table(df, col, label, smoothing, prior)}
+
+
+def by_value(table: pl.DataFrame, col: str) -> dict[str, dict[str, float]]:
+    """The fitted table as it is saved with a model: {value of `col`: {column: share}}."""
+    return {str(r[col]): {k: v for k, v in r.items() if k != col} for r in table.iter_rows(named=True)}
 
 
 def apply_target_encoder(df: pl.DataFrame, col: str, encoder: dict) -> pl.DataFrame:
@@ -49,7 +55,7 @@ def oof_target_encode(
     label: str = "label",
     folds: int = 5,
     seed: int = 42,
-    smoothing: float = 20.0,
+    smoothing: float = SMOOTHING,
 ) -> pl.DataFrame:
     """Each row is encoded from the other folds only; smoothing uses the global train prior."""
     prior = _prior(df, label)

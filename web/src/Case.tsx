@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { ApiError, atLeast, call, type CaseDetail, type Grade, type Session } from "./api.ts";
 import { Loaded, useAction, useData } from "./ui.tsx";
-import { actionName, chance, escalation, evidenceName, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, when } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, when } from "./words.ts";
+
+/** Somebody's own alerts: only they and the admins get to see the case. */
+const uploaded = (c: CaseDetail) => Number(c.case_id.split(":")[0]) >= 1_000_000;
 
 export function GradeForm({ path, button, done }: { path: string; button: string; done: () => void }) {
   const [grade, setGrade] = useState<Grade | "">("");
@@ -76,7 +79,7 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
           {needed > 1 ? `${needed} people have to approve, because this would affect many others. ${yes} of ${needed} so far.` : "One approval is enough."} This is a simulation: no real system is touched.
         </p>
       )}
-      {open && !may && <p className="fine">{decided ? "You have approved this. Someone else has to decide too." : session.name ? "Your role cannot decide. An approver can." : "Approvers can decide after signing in."}</p>}
+      {open && !may && <p className="fine">{decided ? "You have approved this. Someone else has to decide too." : session.name ? `Your role cannot decide. An ${uploaded(c) ? "admin" : "approver"} can.` : "Approvers can decide after signing in."}</p>}
     </section>
   );
 }
@@ -97,7 +100,7 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
     <div className="case">
       <div>
         <h1>{gradeName(v?.grade ?? model.pred)}{target}</h1>
-        <p className="soft">Case <span className="mono">{c.case_id}</span> from organisation {c.case_id.split(":")[0]}</p>
+        <p className="soft">Case <span className="mono">{caseName(c.case_id)}</span> from organisation {c.case_id.split(":")[0]}</p>
         <p className="lead">{lead}</p>
         {v?.summary && <p className="soft">Written by the agents{v.confidence != null && `, who are ${percent(v.confidence)} confident`}. The model gives it a {chance(model.p_TP)} chance of being a real attack.</p>}
         {label && <p className="soft">A person graded it “{gradeName(label.grade).toLowerCase()}”{label.analyst && ` (${label.analyst})`}.</p>}
@@ -133,10 +136,10 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
             </li>
           ))}</ol>
         </section>
-        {atLeast(session.role, "analyst") && (
+        {(uploaded(c) ? label : atLeast(session.role, "analyst")) && (
           <section>
-            <h2>Is the grade wrong?</h2>
-            <p className="soft">Your correction helps train the next model.</p>
+            <h2>{uploaded(c) ? "Graded it by mistake?" : "Is the grade wrong?"}</h2>
+            <p className="soft">{uploaded(c) ? "The model learns this organisation from your grades, so save the right one." : "Your correction helps train the next model."}</p>
             <GradeForm path={`/cases/${c.case_id}/grade`} button="Save" done={reload} />
           </section>
         )}

@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS shadow (
 
 FIRST_UPLOAD_ORG = 1_000_000  # uploaders' own organisations start here, above GUIDE's (tenant_org)
 LABEL_ROLES = ("analyst", "approver", "admin")  # whose labels count for training (Phase 4 plan)
+LEARN_AT = (5, 20)  # own graded incidents at which an uploader's other cases are graded again (scripts/new_customer.py)
+OWN_GRADES = "own grades"  # a job's reason: score the finished case again with them
+GRADINGS = ("routed_to_crew", "auto_closed", "graded_again")  # the audit events that carry the model's grade
+
+
+def learned(grades: int) -> int:
+    """How many of the steps an organisation with this many graded incidents has reached."""
+    return sum(grades >= step for step in LEARN_AT)
 
 
 DECISION_S = 300  # a decision takes seconds (no LLM; one statement waits 30 s at most): after this it was cut off
@@ -172,7 +180,8 @@ class CaseStore:
         """The model's latest grading of every case (a case can be graded again after an outage).
         shortcut: reads every grading in the audit log; keep them in `cases` if there are ever tens of thousands."""
         return {r["case_id"]: json.loads(r["detail_json"]) for r in self._rows(
-            "SELECT case_id, detail_json FROM audit WHERE event IN ('routed_to_crew', 'auto_closed') ORDER BY seq")}
+            f"SELECT case_id, detail_json FROM audit WHERE event IN ({', '.join('?' * len(GRADINGS))}) ORDER BY seq",
+            GRADINGS)}
 
     def add_approval(self, case_id: str, approver: str, decision: str) -> bool:
         """False when this person already decided on this case (one person never counts twice)."""
@@ -238,12 +247,12 @@ class CaseStore:
         return self._x("UPDATE jobs SET status = 'queued', updated_at = ? WHERE status = 'running' AND worker = ?",
                        (time.time(), worker))
 
-    def run_again(self, case_id: str) -> bool:
+    def run_again(self, case_id: str, reason: str = "crew state not saved") -> bool:
         """Queues the case's job whatever became of it. False while a worker holds it: that worker finishes it, or it
         is handed out again (requeue_own, or the end of its lease)."""
         self.enqueue(tuple(case_id.split(":")), source="run_again")
-        return self._x("UPDATE jobs SET status = 'queued', reason = 'crew state not saved', not_before = 0, "
-                       "updated_at = ? WHERE case_key = ? AND status <> 'running'", (time.time(), case_id)) == 1
+        return self._x("UPDATE jobs SET status = 'queued', reason = ?, not_before = 0, updated_at = ? "
+                       "WHERE case_key = ? AND status <> 'running'", (reason, time.time(), case_id)) == 1
 
     def finish_job(self, job_id: str, status: str, reason: str | None = None) -> None:
         self._x("UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE job_id = ?",
@@ -296,6 +305,39 @@ class CaseStore:
     def latest_labels(self) -> list[dict]:
         """One label per case: the most recent, so a wrong correction can be corrected again."""
         return list({r["case_id"]: r for r in self.labels()}.values())
+
+    def incidents(self, org_id: int) -> list[str]:
+        """The incidents somebody uploaded, those still in the queue too."""
+        return [r["case_key"] for r in self._rows("SELECT case_key FROM jobs WHERE case_key LIKE ?", (f"{org_id}:%",))]
+
+    def own_grades(self, org_id: int | str) -> dict[str, str]:
+        """{case: its latest grade} of the incidents people graded in one organisation."""
+        return {r["case_id"]: r["grade"] for r in self._rows(
+            "SELECT case_id, grade FROM labels WHERE case_id LIKE ? ORDER BY seq", (f"{org_id}:%",))}
+
+    def history(self, key: tuple[str, str]) -> dict:
+        """What the model is given besides an incident's evidence: for an uploader's organisation, which it was not
+        trained on, {incident: grade} of what people graded there, without the incident itself; nothing for GUIDE's."""
+        if int(key[0]) < FIRST_UPLOAD_ORG:
+            return {}
+        graded = {case.split(":")[1]: grade for case, grade in self.own_grades(key[0]).items()}
+        return {"grades": {incident: grade for incident, grade in graded.items() if incident != key[1]}}
+
+    def grade_again(self, org_id: int) -> int:
+        """After a grade in an uploader's organisation: at each step of LEARN_AT its other finished cases go back in the
+        queue, to be scored with the grades so far. Returns how many. A step counts once, whatever is graded anew after
+        it: every pass can cost LLM quota."""
+        graded, thread = len(self.own_grades(org_id)), f"upload:{org_id}"
+        earlier = [json.loads(e["detail_json"])["grades"] for e in self.audit_log(thread) if e["event"] == "graded_again"]
+        if learned(graded) <= learned(max(earlier, default=0)):
+            return 0
+        n = self._x("UPDATE jobs SET status = 'queued', reason = ?, not_before = 0, updated_at = ? "
+                    "WHERE status IN ('done', 'failed') AND case_key NOT IN (SELECT case_id FROM labels) "
+                    "AND case_key IN (SELECT case_id FROM cases WHERE org_id = ? AND status IN "
+                    "('auto_closed', 'closed_no_action', 'awaiting_approval', 'escalated'))",
+                    (OWN_GRADES, time.time(), str(org_id)))
+        self.audit(thread, "graded_again", grades=graded, cases=n)
+        return n
 
     # ---------- scored incidents (router inputs and prediction, for drift) ----------
     def add_scored(self, case_id: str, pred: str, p_tp: float, features: list[float], version: str | None) -> None:

@@ -11,10 +11,11 @@ import psycopg
 import psycopg_pool
 import pytest
 
-from tests.fakes import decide
-from tests.test_crew_graph import CONTAIN, FINISH, TP
-from triagecrew.crew.graph import NotCounted, run_case
-from triagecrew.crew.store import ACTIVITY, CaseStore
+from tests.fakes import FakeGuardClient, FakeStore, decide
+from tests.test_crew_graph import BP, CONTAIN, FINISH, TP
+from triagecrew.crew.graph import NotCounted, case_summary, run_case
+from triagecrew.crew.graph import decide as graph_decide
+from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, LEARN_AT, OWN_GRADES, CaseStore
 from triagecrew.llm.client import LLMUnavailable
 from triagecrew.worker import ProductionModel, ShadowModel, process, run
 
@@ -129,6 +130,111 @@ def test_a_model_that_fails_to_load_is_not_used_or_retried(env):
     assert cases.audit_log("model:v2")[-1]["event"] == "model_load_failed"
     with pytest.raises(ModelLoadError, match="could not load v2: RuntimeError: model scores differ"):  # nothing to keep
         ProductionModel(cases, load)
+
+
+NEW = str(FIRST_UPLOAD_ORG)  # an uploader's organisation
+CITED = {"cited_evidence": [f"ev:{NEW}:9:7"]}
+TP9, BP9, CONTAIN9 = (x.model_copy(update=CITED) for x in (TP, BP, CONTAIN))
+
+
+def says(pred, own_grades=LEARN_AT[0]):
+    return lambda key, features=False: {"pred": pred, "p_TP": 0.9 if pred == TP.grade else 0.1, "route": "crew",
+                                        "own_grades": own_grades} | ({"features": [1.0]} if features else {})
+
+
+def work(cases, graph, model, reason=None):
+    """The worker takes case 9 of the new organisation, queued for `reason`."""
+    cases.enqueue((NEW, "9"), "upload:alice")
+    if reason:
+        assert cases.run_again(f"{NEW}:9", reason)
+    return process(cases.claim_job("w"), cases, model, graph, rng=random.Random(0))
+
+
+def test_a_case_graded_again_with_the_same_grade_stays_as_it_is(env):
+    graph, cases, llm = env([FINISH, TP9, CONTAIN9])
+    assert work(cases, graph, says(TP.grade, own_grades=0)) == "awaiting_approval"
+    before, calls = cases.get(f"{NEW}:9"), llm.calls
+    assert work(cases, graph, says(TP.grade), OWN_GRADES) == "awaiting_approval"
+    assert cases.get(f"{NEW}:9") == before and llm.calls == calls  # the proposal on somebody's screen still counts
+    last = cases.audit_log(f"{NEW}:9")[-1]
+    assert last["event"] == "graded_again" and json.loads(last["detail_json"])["own_grades"] == LEARN_AT[0]
+    assert cases.gradings()[f"{NEW}:9"]["own_grades"] == LEARN_AT[0] and not cases.jobs("queued")
+    assert decide(graph, cases, f"{NEW}:9", "alice", approve=True) == "actioned"
+
+
+def test_a_new_grade_starts_the_case_over(env):
+    graph, cases, _ = env([FINISH, TP9, CONTAIN9, FINISH, BP9, FINISH, TP9, CONTAIN9])
+    case = f"{NEW}:9"
+    assert work(cases, graph, says(TP.grade, own_grades=0)) == "awaiting_approval"
+    seen = case_summary(cases, case)["proposal_id"]
+    assert work(cases, graph, says(BP.grade), OWN_GRADES) == "closed_no_action"
+    assert cases.get(case)["proposal_json"] is None and case_summary(cases, case)["verdict"]["grade"] == BP.grade
+    with pytest.raises(NotCounted):
+        graph_decide(graph, cases, case, "alice", True, seen)  # the old proposal, still open in a browser
+    assert work(cases, graph, says(TP.grade), OWN_GRADES) == "awaiting_approval"
+    assert decide(graph, cases, case, "alice", approve=True) == "actioned"
+    assert [e["event"] for e in cases.audit_log(case)].count("graded_again") == 2
+
+
+def test_a_case_that_starts_over_during_an_outage_does_not_show_its_old_verdict(env):
+    graph, cases, _ = env([FINISH, TP9, CONTAIN9, LLMUnavailable("quota")])
+    assert work(cases, graph, says(TP.grade, own_grades=0)) == "awaiting_approval"
+    assert work(cases, graph, says(BP.grade), OWN_GRADES) == "deferred"
+    case = case_summary(cases, f"{NEW}:9")
+    assert (case["status"], case["verdict"], case["proposal"]) == ("escalated", None, None)
+
+
+@pytest.mark.parametrize("touched", ["graded", "half approved", "rejected", "stopped by the safety check"])
+def test_a_case_a_person_or_the_safety_check_has_dealt_with_is_never_started_over(env, touched):
+    guard = FakeGuardClient(bad=("sign-in",)) if touched == "stopped by the safety check" else None
+    graph, cases, llm = env([FINISH, TP9, CONTAIN9], store=FakeStore(devices=5), guard_client=guard)
+    case = f"{NEW}:9"
+    status = work(cases, graph, says(TP.grade, own_grades=0))
+    if touched == "graded":
+        cases.add_label(case, TP.grade, "alice", "uploader", "correction")
+    elif touched != "stopped by the safety check":
+        status = decide(graph, cases, case, "alice", approve=touched == "half approved")
+    before, calls = cases.get(case), llm.calls
+    assert work(cases, graph, says(BP.grade), OWN_GRADES) == status == before["status"]
+    after = cases.get(case)
+    assert {k: after[k] for k in ("status", "reason", "proposal_json")} == {
+        k: before[k] for k in ("status", "reason", "proposal_json")} and llm.calls == calls
+    assert cases.approvals(case) == [] or status in ("awaiting_approval", "rejected")
+
+
+def test_grades_that_arrive_during_an_investigation_reach_that_case_too(env, monkeypatch):
+    import triagecrew.worker as worker
+
+    graph, cases, _ = env([FINISH, TP9, CONTAIN9, FINISH, BP9])
+
+    def meanwhile(*a):
+        for i in range(LEARN_AT[0]):
+            cases.add_label(f"{NEW}:{i}", BP.grade, "alice", "uploader", "correction")
+        return run_case(*a)
+    monkeypatch.setattr(worker, "run_case", meanwhile)
+    assert work(cases, graph, says(TP.grade, own_grades=0)) == "awaiting_approval"
+    [job] = cases.jobs("queued")
+    assert (job["case_key"], job["reason"]) == (f"{NEW}:9", OWN_GRADES)
+    monkeypatch.setattr(worker, "run_case", run_case)
+    assert process(cases.claim_job("w"), cases, says(BP.grade), graph, rng=random.Random(0)) == "closed_no_action"
+    assert not cases.jobs("queued")
+
+
+def test_both_models_get_an_uploaders_own_grades_but_never_the_cases_own_or_for_guide(env):
+    graph, cases, _ = env([])
+    cases.register_model("v1", "models/v1", {}, stage="production")
+    asked = []
+
+    def load(path):
+        return lambda key, features=False, **kw: asked.append((key, kw)) or info_for({"1:3"})(key, features)
+    model, shadow = ProductionModel(cases, load), FakeShadow()
+    for case, grade in ((f"{NEW}:9", "TruePositive"), (f"{NEW}:8", "FalsePositive"), ("1:2", "TruePositive")):
+        cases.add_label(case, grade, "alice", "analyst", "correction")
+    shadow.info = load(None)
+    for key in ((NEW, "9"), ("1", "3")):
+        cases.enqueue(key, "x")
+        process(cases.claim_job("w"), cases, model, graph, rng=random.Random(0), shadow=shadow)
+    assert asked[:2] == [((NEW, "9"), {"grades": {"8": "FalsePositive"}})] * 2 and asked[-2:] == [(("1", "3"), {})] * 2
 
 
 def test_a_case_left_investigating_is_closed_when_its_reclaimed_job_takes_the_fast_path(env):

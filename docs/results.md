@@ -122,4 +122,5 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.retrain --version v4 [--labels data\labels.parquet]   # a candidate model
 .venv\Scripts\python -m scripts.replay_compare --candidate models\v4   # it next to production on the replay stream
 .venv\Scripts\python -m scripts.stress --candidate models\v4   # noise attacks, single organisations, later days
+.venv\Scripts\python -m scripts.new_customer   # organisations left out of training, before and after they grade some incidents
 ```

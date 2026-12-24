@@ -10,6 +10,7 @@ import { Model } from "./Model.tsx";
 import { SpotChecks } from "./SpotChecks.tsx";
 import { useAction, useData } from "./ui.tsx";
 import { Upload } from "./Upload.tsx";
+import { caseName } from "./words.ts";
 
 const PAGES = [["/", "Cases"], ["/spot-checks", "Spot-checks"], ["/model", "Model"], ["/upload", "Upload"], ["/about", "How it works"]];
 
@@ -68,7 +69,7 @@ function App() {
   const main = useRef<HTMLElement>(null);
   useEffect(() => { loadSession().then(setSession, (e: Error) => setError(e.message)); }, []);
   const id = /^\/case\/(\d{1,15}:\d{1,15})$/.exec(path)?.[1];
-  const title = id ? `Case ${id}` : PAGES.find(([p]) => p === path)?.[1];
+  const title = id ? `Case ${caseName(id)}` : PAGES.find(([p]) => p === path)?.[1];
   useEffect(() => { document.title = title ? `${title} · TidySOC` : "TidySOC"; }, [title]);
   if (!session) return <main><p role="status" className={error ? "note bad" : "soft"}>{error ?? "Loading…"}</p></main>;
 

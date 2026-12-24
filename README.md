@@ -24,7 +24,8 @@ action**.
 
 **Where it falls short**
 
-- **It is weak on organisations it has never seen:** macro-F1 0.573 instead of 0.910, and 58.5% of their real attacks graded as harmless (2,007 test incidents). It closes only 4.4% of their incidents by itself, so nearly all still reach the agents. A new customer needs a model trained on their own history.
+- **It is weak on organisations it has never seen:** macro-F1 0.573 instead of 0.910, and 58.5% of their real attacks graded as harmless (2,007 test incidents). It closes only 4.4% of their incidents by itself, so nearly all still reach the agents.
+- **A new customer has to teach it first.** Where it knows neither the organisation nor its detectors, macro-F1 is 0.322. Once people there have graded 5 of their own incidents it is 0.777, and with 20 it is 0.833 (measured on 285 organisations left out of training). It then still grades 27.1% of their real attacks as harmless, so the agents look at every uploaded incident and the model closes none by itself.
 - The model still grades 15.6% of real attacks as harmless. Most of those go to the agents and are not closed automatically, but the agents keep the model's grade.
 - The 1.0% limit holds on the whole test set, not for every organisation (29 of 72 real attacks closed in the worst-hit one) or every stretch of time: in the first 2,000 replayed incidents, 18 of 399 real attacks (4.5%) were closed by mistake. That is why people spot-check closed cases.
 - **New alerts will score lower.** The test data covers the same weeks as the training data. Trained on earlier days only, the same recipe drops from 0.898 to 0.877.
@@ -43,7 +44,8 @@ and how to reproduce them.
 4. **Approve.** Containing an account or a device needs one approver, or two when it would affect many others. Actions are
    simulated and logged: TidySOC is not connected to any real system.
 5. **Learn.** People's corrections become training labels. A new model first runs in shadow next to the current one, and only
-   an admin can promote it, after four checks.
+   an admin can promote it, after four checks. Whoever uploads their own alerts grades a few of them, and the model uses those
+   grades for that organisation only, without a new training run.
 
 The data is [Microsoft GUIDE](https://www.kaggle.com/datasets/Microsoft/microsoft-security-incident-prediction): real,
 anonymised incidents graded by security analysts (CDLA-Permissive-2.0). The idea follows Microsoft's

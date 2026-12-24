@@ -6,6 +6,24 @@
   "redteam_passed": 30,
   "redteam_cases": 30,
   "macro_f1_known": 0.9097086743512331,
-  "macro_f1_new": 0.5734023099684472,
-  "tp_missed_new": 0.5846645367412141
+  "new_customer": {
+    "0": {
+      "macro_f1": 0.3219,
+      "tp_missed_rate": 0.7984,
+      "closed": 0.0641,
+      "attacks_closed": 28
+    },
+    "5": {
+      "macro_f1": 0.7775,
+      "tp_missed_rate": 0.3645,
+      "closed": 0.2123,
+      "attacks_closed": 70
+    },
+    "20": {
+      "macro_f1": 0.8326,
+      "tp_missed_rate": 0.271,
+      "closed": 0.3854,
+      "attacks_closed": 67
+    }
+  }
 }

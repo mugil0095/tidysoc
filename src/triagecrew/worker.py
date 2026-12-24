@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 from triagecrew.crew.graph import kept_status, run_case
-from triagecrew.crew.store import ACTIVITY, DB_ERRORS, CaseStore
+from triagecrew.crew.store import ACTIVITY, DB_ERRORS, GRADINGS, OWN_GRADES, CaseStore, learned
 
 SPOT_CHECK_RATE = 0.02
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
@@ -71,7 +71,7 @@ class ProductionModel:
         self.cases.audit(f"model:{self.version}", "model_loaded")
 
     def __call__(self, key, **kw) -> dict:
-        return self.info(key, **kw) | {"model_version": self.version}
+        return self.info(key, **self.cases.history(key), **kw) | {"model_version": self.version}
 
 
 class ShadowModel:
@@ -101,24 +101,55 @@ class ShadowModel:
             self.cases.audit(f"model:{version}", "shadow_loaded")
 
 
+def start_over(cases: CaseStore, case_id: str, info: dict) -> bool:
+    """A finished case was scored again (`info`) with its organisation's own grades: True if the grade changed, and
+    the case is the worker's again. What a person decided or graded stands, and so does a stop by the safety check."""
+    case = cases.get(case_id)
+    if case["status"] == "investigating":  # cut off after it had started over
+        return True
+    if (case["status"] in ("actioned", "rejected", "deciding") or (case["reason"] or "").startswith("input_guard")
+            or cases.labels(case_id) or cases.approvals(case_id)):
+        return False
+    last = next((json.loads(e["detail_json"]) for e in reversed(cases.audit_log(case_id)) if e["event"] in GRADINGS), {})
+    changed = info["pred"] != last.get("pred")
+    if changed:
+        if not cases.claim(case_id, case["status"], "investigating"):  # somebody has just started deciding
+            return False
+        if cases.approvals(case_id):  # or has just decided: an approval never counts for another proposal
+            cases.claim(case_id, "investigating", case["status"])
+            return False
+    cases.audit(case_id, "graded_again", **info)
+    return changed
+
+
 def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, spot_rate: float = SPOT_CHECK_RATE,
             defer_s: float = 600, shadow: ShadowModel | None = None) -> str:
     """Scores and routes one incident. A database error is raised and the job may run again from the start: inserts
     ignore what is there, and a case that got a final status, or a proposal someone can act on, keeps it."""
     case_id = job["case_key"]
     key = tuple(case_id.split(":"))
+
+    def done(status: str) -> str:
+        cases.finish_job(job["job_id"], "done", status)
+        # the grades that came in meanwhile: grade_again() passes over a case that is being worked on
+        if learned(len(cases.history(key).get("grades", ()))) > learned(info.get("own_grades", 0)):
+            cases.run_again(case_id, OWN_GRADES)
+        return status
+
     try:
         info = model_info(key, features=True)
         # for drift, tagged with the model that scored it; the features stay out of the audit
         cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
         if shadow is not None and shadow.info is not None:
             try:  # stored for comparison only: nothing the candidate says changes what happens to the incident
-                cases.add_shadow(case_id, shadow.version, info, shadow.info(key))
+                cases.add_shadow(case_id, shadow.version, info, shadow.info(key, **cases.history(key)))
                 shadow.error = None  # an earlier incident's failure is over
             except DB_ERRORS:
                 raise
             except Exception as e:
                 shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
+        if job["reason"] == OWN_GRADES and not start_over(cases, case_id, info):
+            return done(cases.get(case_id)["status"])
         if info["route"] == "fast_path":
             existing = cases.get(case_id)
             # a case left by an LLM outage or by a worker that died mid-investigation has no proposal a person
@@ -136,8 +167,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
                 cases.audit(case_id, "auto_closed", **info)
                 if rng.random() < spot_rate:
                     cases.add_spot_check(case_id)
-            cases.finish_job(job["job_id"], "done", "auto_closed")
-            return "auto_closed"
+            return done("auto_closed")
         cases.audit(case_id, "routed_to_crew", **info)
         status = run_case(crew, cases, key)
         if status == "deciding":
@@ -146,8 +176,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         if status == "escalated" and cases.get(case_id)["reason"] == "llm_unavailable":
             cases.defer_job(job["job_id"], "llm_unavailable", defer_s)  # quota/outage: try again later
             return "deferred"
-        cases.finish_job(job["job_id"], "done", status)
-        return status
+        return done(status)
     except DB_ERRORS:  # not this incident's fault
         raise
     except Exception as e:  # one bad incident must not stop the queue

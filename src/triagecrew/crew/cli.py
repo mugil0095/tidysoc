@@ -42,16 +42,25 @@ def _model_info(bundle: Path | None = None):
     else:
         scorer = load_bundle(bundle or default)
 
-    def info(key, features=False):
-        """`features`: also the model's inputs (for drift); kept out of the crew's evidence pack."""
+    def info(key, features=False, grades=None):
+        """`features`: also the model's inputs (for drift); kept out of the crew's evidence pack.
+        `grades`: {incident: grade} of an organisation the model was not trained on (CaseStore.history). They are its
+        history, and the agents look at every incident there: even with 20 of them the model alone would close more
+        real attacks than the router's 1% limit (scripts/new_customer.py)."""
         from triagecrew.ingest import UPLOADS
 
         files = [PROCESSED / "evidence_live.parquet", *sorted(UPLOADS.glob("*.parquet"))]  # uploads join as they come
-        lf = pl.scan_parquet(files).filter(
-            (pl.col("OrgId").cast(pl.String) == key[0]) & (pl.col("IncidentId").cast(pl.String) == key[1]))
-        row = scorer.score(lf, shap_k=5, features=features).row(0, named=True)
+        incident = pl.col("IncidentId").cast(pl.String)
+        org = pl.scan_parquet(files).filter(pl.col("OrgId").cast(pl.String) == key[0])
+        model, own = scorer, {}
+        if grades is not None:
+            model, own = scorer.with_history(org.filter(incident.is_in(list(grades))).with_columns(
+                IncidentGrade=incident.replace_strict(grades, return_dtype=pl.String))), {"own_grades": len(grades)}
+        row = model.score(org.filter(incident == key[1]), shap_k=5, features=features).row(0, named=True)
+        if own:
+            row["route"] = "crew"
         return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features", "route")} | {
-            "note": "LightGBM score; route: " + row["route"]} | ({"features": row["features"]} if features else {})
+            "note": "LightGBM score; route: " + row["route"]} | own | ({"features": row["features"]} if features else {})
     return info
 
 
@@ -86,8 +95,9 @@ def main(argv: list[str] | None = None) -> int:
         from triagecrew.guardrails.input import DEFAULT_GUARD_MODEL, LocalClassifier, PromptGuard
         from triagecrew.llm.client import build_llm_from_env
 
-        guard = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL)))
-        graph = build_crew(_store(), cases, build_llm_from_env(), guard, _model_info(), db or a.home / "checkpoints.db")
+        guard, info = PromptGuard(LocalClassifier(os.environ.get("GUARD_MODEL", DEFAULT_GUARD_MODEL))), _model_info()
+        graph = build_crew(_store(), cases, build_llm_from_env(), guard, lambda key: info(key, **cases.history(key)),
+                           db or a.home / "checkpoints.db")
         print(run_case(graph, cases, (a.org, a.incident)))
         return 0
     # approve / reject resume at the approval step, which needs no LLM, guard or model

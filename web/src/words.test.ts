@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, chance, escalation, evidenceName, featureName, grading, kindOf, plain, steps, topReasons } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, featureName, grading, kindOf, plain, remember, steps, topReasons } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -13,6 +13,12 @@ test("actions name their target", () => {
   assert.equal(actionName({ ...p, action: "contain_account" }), "Contain account 124463");
   assert.equal(actionName({ ...p, action: "block_indicator", target_col: "IpAddress" }), "Block IP address 124463");
   assert.equal(actionName(null), "No action");
+});
+
+test("an uploaded case goes by the id its owner typed, any other by its number", () => {
+  remember({ "1000000:23047806655842": "INC-1001" }); // Node has no localStorage: it must work without
+  remember({ "1000000:5": "5" });
+  assert.deepEqual(["1000000:23047806655842", "1000000:5", "288:580954"].map(caseName), ["INC-1001", "5", "288:580954"]);
 });
 
 test("a case graded twice shows the latest grading", () => {
@@ -48,6 +54,17 @@ test("the story of a waiting case ends with the open decision, and hides bookkee
   const s = steps(audit, "awaiting_approval", 0, 2);
   assert.deepEqual(s.map((x) => x.title), ["Model graded it: real attack", "Safety check passed", "Agents' verdict: real attack", "Agents proposed an action", "Waiting for a decision"]);
   assert.equal(s.at(-1)!.text, "0 of 2 approvals");
+});
+
+test("a case graded again with the organisation's own grades says so, and why it was investigated again", () => {
+  const first = [ev("routed_to_crew", { pred: "TruePositive", p_TP: 0.9, own_grades: 0 }), ev("started"), ev("graded_again", { pred: "BenignPositive", p_TP: 0.02, own_grades: 5 })];
+  assert.equal(grading(first).pred, "BenignPositive");
+  const s = steps([...first, ev("routed_to_crew", { pred: "BenignPositive", p_TP: 0.02, own_grades: 5 }), ev("retried")], "investigating", 0, 1);
+  assert.deepEqual(s.map((x) => [x.title, x.text]), [
+    ["Model graded it: real attack", "90% chance of a real attack. The agents check every uploaded incident"],
+    ["Model graded it again: harmless", "2% chance of a real attack, now that it knows 5 grades of this organisation"],
+    ["Investigated again", "Its grade had changed"]]);
+  assert.equal(steps([ev("retried")], "investigating", 0, 1)[0].text, "The first try was cut off");
 });
 
 test("without names (the public demo) a decision is still told", () => {

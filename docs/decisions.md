@@ -39,3 +39,11 @@ a miss could mislead the agents. **Cost:** some cases reach a person without nee
 Most incidents are harmless, so plain accuracy would reward a model that misses attacks. Macro-F1 counts the three grades equally
 and is what the dataset's authors recommend. **Cost:** it does not say which mistakes hurt most, so missed attacks are reported
 next to it.
+
+### 8. A new customer teaches the model with a few grades
+The model leans on how past incidents of the organisation and of the detector were graded, and a new customer has no such history.
+Training a model for each customer was the first idea. Instead the trained model stays as it is, and only this history is
+replaced, by what the customer's own people graded. Five grades already help a lot, no training run is needed, and nobody's grades
+affect another customer ([model card](model-card.md#results)). The app picks the incidents to grade at random, because from
+harmless ones alone the model learns to overlook attacks. The threshold for closing incidents does not keep its limit there, so the
+agents look at every uploaded incident. **Cost:** more LLM calls, and people have to grade before the model is of much use.

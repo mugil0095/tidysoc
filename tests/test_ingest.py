@@ -3,8 +3,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from triagecrew.crew.store import LEARN_AT
 from triagecrew.data.columns import GUIDE_COLUMNS, MISSING_IDS
-from triagecrew.ingest import SCHEMA, TEMPLATE, parse_upload
+from triagecrew.ingest import SCHEMA, TEMPLATE, parse_upload, typed_ids
 
 GOOD = (b"IncidentId,AlertId,Timestamp,DetectorId,Category,EntityType,EvidenceRole,AccountUpn,IncidentGrade\n"
         b"5,1,2024-06-04T06:05:15.000Z,7,InitialAccess,User,Impacted,alice@corp.com,TruePositive\n"
@@ -42,14 +43,21 @@ def test_bad_uploads_are_refused_with_a_reason(body, msg):
         parse_upload(body, org_id=1)
 
 
+def test_the_uploader_gets_back_which_number_is_which_incident():
+    body = GOOD.replace(b"\n5,1,", b"\n INC-7 ,1,")
+    typed = typed_ids(body)
+    assert typed["5"] == "5" and set(typed.values()) == {"5", "INC-7"}
+    assert set(typed) == {str(i) for i in parse_upload(body, org_id=1)["IncidentId"]}
+
+
 def test_row_limit():
     rows = GOOD.split(b"\n")
     with pytest.raises(ValueError, match="at most 2"):
         parse_upload(rows[0] + b"\n" + b"\n".join([rows[1]] * 3) + b"\n", org_id=1, max_rows=2)
 
 
-def test_template_is_a_valid_upload():
-    assert parse_upload(TEMPLATE.encode(), org_id=9).height >= 1
+def test_the_example_file_is_valid_and_big_enough_to_teach_the_model_with():
+    assert parse_upload(TEMPLATE.encode(), org_id=9)["IncidentId"].n_unique() > LEARN_AT[0]
 
 
 def test_restore_rewrites_upload_files_after_a_restart(tmp_path, monkeypatch):

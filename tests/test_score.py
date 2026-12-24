@@ -27,6 +27,30 @@ def test_saved_model_reproduces_pipeline_scores(make_evidence, tmp_path):
     assert (both["pred"] == both["pred_live"]).all()
 
 
+def test_a_new_organisations_history_is_its_own_grades_and_nothing_else(make_evidence):
+    from triagecrew.score import Scorer
+
+    prior = {"TruePositive": 0.4, "BenignPositive": 0.4, "FalsePositive": 0.2}
+    trained = {"7": {f"te_top_detector_{c}": v for c, v in (("TP", 0.9), ("BP", 0.05), ("FP", 0.05))}}
+    scorer = Scorer(vocabs={"Category": [], "EntityType": [], "SuspicionLevel": [], "LastVerdict": [], "mitre": []},
+                    columns=[f"te_{col}_{c}" for col in ("OrgId", "top_detector") for c in ("TP", "BP", "FP")],
+                    threshold=0.5, model=None, raw_model=None, encoders={
+                        "OrgId": {"prior": prior, "table": {}}, "top_detector": {"prior": prior, "table": trained}})
+
+    def rows(detectors, grade=None):
+        return make_evidence([{"OrgId": "1000000", "IncidentId": f"{grade}{i}", "AlertId": "1", "DetectorId": d,
+                               "Timestamp": "2024-06-04T06:05:15.000Z", "IncidentGrade": grade}
+                              for i, d in enumerate(detectors)]).lazy()
+    new, mix = rows(["9", "7"]), list(prior.values())
+    graded = pl.concat([rows(["9", "9", "8", "8"], "TruePositive"), rows(["8"], "FalsePositive")])
+    # (its own count + 20 * the overall mix) / (its own incidents + 20), as the training data is encoded. Its detector 7
+    # only shares a number with the one from training
+    assert np.allclose(scorer.with_history(graded).matrix(new)[1],
+                       [[12 / 25, 8 / 25, 5 / 25, 10 / 22, 8 / 22, 4 / 22], [12 / 25, 8 / 25, 5 / 25, *mix]])
+    assert np.allclose(scorer.with_history(graded.filter(False)).matrix(new)[1], [mix * 2] * 2)
+    assert np.allclose(scorer.matrix(new)[1][1], [*mix, 0.9, 0.05, 0.05])  # without a history nothing changes
+
+
 class ByDetector:  # stands in for the model: an incident's main detector decides. 1 = a real attack, the rest are noise
     classes_ = np.array(["TruePositive", "BenignPositive", "FalsePositive"])
 
@@ -96,3 +120,32 @@ def test_model_info_returns_the_features_only_when_asked(tmp_path, monkeypatch):
     info = cli._model_info(tmp_path)
     assert info(("1", "2"), features=True)["features"] == [1.0, 2.0]  # the worker stores these for drift
     assert "features" not in info(("1", "2"))  # the crew's evidence pack gets no feature vector
+
+
+def test_an_upload_is_scored_with_its_organisations_grades_and_never_closed_by_the_model(tmp_path, monkeypatch):
+    import triagecrew.crew.cli as cli
+    import triagecrew.ingest as ingest
+    import triagecrew.score as score
+
+    class Scorer:
+        def __init__(self, history=None):
+            self.history = history
+
+        def with_history(self, graded):
+            return Scorer(sorted(graded.select("OrgId", "IncidentId", "IncidentGrade").collect().rows()))
+
+        def score(self, lf, shap_k=3, features=False):
+            return pl.DataFrame([{"p_TP": 0.001, "p_BP": 0.9, "p_FP": 0.099, "pred": "BenignPositive", "route": "fast_path",
+                                  "top_features": [str(self.history)]}])
+    pl.DataFrame({"OrgId": [1, 1000000, 1000000, 1000000, 1000001], "IncidentId": [2, 2, 3, 4, 3], "IncidentGrade": None},
+                 schema_overrides={"IncidentGrade": pl.String}).write_parquet(tmp_path / "evidence_live.parquet")
+    monkeypatch.setattr(cli, "PROCESSED", tmp_path)
+    monkeypatch.setattr(ingest, "UPLOADS", tmp_path / "uploads")
+    monkeypatch.setattr(score, "load_bundle", lambda bundle: Scorer())
+    info = cli._model_info(tmp_path)
+    for grades, history in (({}, []), ({"3": "FalsePositive"}, [(1000000, 3, "FalsePositive")])):
+        r = info(("1000000", "2"), grades=grades)
+        assert (r["own_grades"], r["route"], r["top_features"]) == (len(grades), "crew", [str(history)])
+        assert r["note"].endswith("crew")
+    guide = info(("1", "2"))  # the model was trained on it: nothing changes
+    assert guide["route"] == "fast_path" and "own_grades" not in guide and guide["top_features"] == ["None"]

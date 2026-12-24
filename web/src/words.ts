@@ -1,6 +1,19 @@
 // Turns what the server stores into words a person can read. No React here, so `npm test` can check it.
 import type { AuditEvent, Proposal } from "./api.ts";
 
+// The incident ids as typed in this person's files, by case id. The server has only numbers for them, so this browser
+// keeps them; where it may not, they are known until the page is closed.
+const TYPED = "tidysoc-typed-ids";
+let typed: Record<string, string> = {};
+try { typed = JSON.parse(localStorage.getItem(TYPED) ?? "{}"); } catch { /* see above */ }
+export function remember(more: Record<string, string>) {
+  typed = { ...typed, ...more };
+  try { localStorage.setItem(TYPED, JSON.stringify(typed)); } catch { /* see above */ }
+}
+
+/** What a person knows a case by: the id they typed, else its number. */
+export const caseName = (id: string) => typed[id] ?? id;
+
 export const GRADES = { TruePositive: "Real attack", BenignPositive: "Harmless", FalsePositive: "False alarm" } as const;
 
 export const gradeName = (g: string | null | undefined) => (g && g in GRADES ? GRADES[g as keyof typeof GRADES] : "No grade");
@@ -103,23 +116,25 @@ export const detailOf = (e: AuditEvent): Detail => {
   }
 };
 
-/** The model's latest grading: a case can be graded again after an outage. */
+/** The model's latest grading: a case can be graded again, after an outage or with its organisation's own grades. */
 export function grading(audit: AuditEvent[]): { pred?: string; p_TP?: number; top_features?: unknown } {
-  const last = audit.filter((e) => e.event === "routed_to_crew" || e.event === "auto_closed").at(-1);
+  const last = audit.filter((e) => ["routed_to_crew", "auto_closed", "graded_again"].includes(e.event)).at(-1);
   return last ? detailOf(last) : {};
 }
 
 export type Step = { title: string; text: string; ts: number | null; now?: boolean };
 
 export function steps(audit: AuditEvent[], status: string, approvals: number, needed: number): Step[] {
-  const out: Step[] = audit.flatMap((e) => {
+  const out: Step[] = audit.flatMap((e, i) => {
     const d = detailOf(e);
     const who = (name: unknown) => (typeof name === "string" ? name : "A person");
     const step = (title: string, text = ""): Step[] => [{ title, text, ts: e.ts }];
     switch (e.event) {
-      case "routed_to_crew": return step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, so it went to the agents`);
+      case "routed_to_crew": return audit[i - 1]?.event === "graded_again" ? []
+        : step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack${d.own_grades == null ? ", so it went to the agents" : ". The agents check every uploaded incident"}`);
+      case "graded_again": return step(`Model graded it again: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, now that it knows ${d.own_grades} grades of this organisation`);
       case "auto_closed": return step("Closed automatically", `${chance(d.p_TP as number)} chance of a real attack`);
-      case "retried": return step("Investigated again", "The first try was cut off");
+      case "retried": return step("Investigated again", audit[i - 2]?.event === "graded_again" ? "Its grade had changed" : "The first try was cut off");
       case "input_guard": return d.flagged ? step("Safety check stopped it", "Possible hidden instructions in the alert") : step("Safety check passed", "No hidden instructions found");
       case "investigated": return step("Agents gathered evidence", d.evidence_items ? `${d.evidence_items} pieces` : "");
       case "verdict": return step(`Agents' verdict: ${gradeName(d.grade as string).toLowerCase()}`, d.confidence != null ? `${percent(d.confidence as number)} confident` : "");
@@ -129,7 +144,7 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
       case "decision_ignored":
       case "decision_not_counted": return step("A decision did not count");
       case "action_simulated": return step("Action done", "Simulated: no real system was touched");
-      case "graded": return step(`${who(d.analyst)} corrected the grade`, gradeName(d.grade as string));
+      case "graded": return step(`${who(d.analyst)} graded it`, gradeName(d.grade as string));
       case "spot_check": return step(`${who(d.analyst)} spot-checked it`, gradeName(d.grade as string));
       default: return []; // bookkeeping: started, awaiting_approval, finished, rerun_refused
     }

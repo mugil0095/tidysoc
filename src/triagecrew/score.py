@@ -3,7 +3,7 @@ SHAP explanations and router threshold the pipeline used."""
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import mlflow
@@ -11,7 +11,7 @@ import numpy as np
 import polars as pl
 
 from triagecrew.data.columns import INCIDENT_KEY, LABELS
-from triagecrew.features.encoding import _SHORT, _names
+from triagecrew.features.encoding import _SHORT, SMOOTHING, _names, _table, by_value
 from triagecrew.features.incident import build_incident_features
 from triagecrew.model.explain import top_shap_features
 from triagecrew.model.train import feature_matrix, predict_proba
@@ -39,6 +39,14 @@ class Scorer:
     threshold: float
     model: object
     raw_model: object
+
+    def with_history(self, graded: pl.LazyFrame) -> "Scorer":
+        """The same model for an organisation it was not trained on. `graded`, the evidence of the incidents people
+        graded there (IncidentGrade), counts the way training data did. Nothing else does: a detector number that
+        training knows too is another product's detector."""
+        feats, _ = build_incident_features(graded, self.vocabs)
+        return replace(self, encoders={col: {"prior": enc["prior"], "table": by_value(
+            _table(feats, col, "label", SMOOTHING, enc["prior"]), col)} for col, enc in self.encoders.items()})
 
     def matrix(self, evidence: pl.LazyFrame) -> tuple[pl.DataFrame, np.ndarray]:
         """Incident features and the model's input matrix (columns in `self.columns` order)."""

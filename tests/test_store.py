@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from triagecrew.crew.store import ACTIVITY, CaseStore
+from triagecrew.crew.store import ACTIVITY, LEARN_AT, CaseStore
 
 
 @pytest.fixture
@@ -107,6 +107,49 @@ def test_the_latest_label_per_case_wins(url):
     assert [r["grade"] for r in s.labels("1:2")] == ["TruePositive", "BenignPositive"]
     assert {r["case_id"]: (r["grade"], r["analyst"]) for r in s.latest_labels()} == {
         "1:2": ("BenignPositive", "erin"), "3:4": ("FalsePositive", "dan")}
+
+
+def test_an_organisations_own_grades_are_the_latest_per_incident_and_nobody_elses(url):
+    s = CaseStore(url)
+    for case, grade in (("1000000:1", "TruePositive"), ("1000000:2", "FalsePositive"), ("1000000:1", "BenignPositive"),
+                        ("1000001:1", "TruePositive"), ("1:1000000", "TruePositive")):
+        s.add_label(case, grade, "alice", "uploader", "correction")
+    assert s.own_grades(1_000_000) == {"1000000:1": "BenignPositive", "1000000:2": "FalsePositive"}
+    assert s.own_grades(1_000_002) == {}
+
+
+def test_other_cases_go_back_in_the_queue_once_at_each_step(url):
+    s = CaseStore(url)
+    org, other, (first, second) = s.tenant_org("alice"), s.tenant_org("bob"), LEARN_AT
+
+    def case(org, i, status, job="done"):
+        s.enqueue((str(org), str(i)), "upload")
+        s.create(f"{org}:{i}", str(org), str(i))
+        s.update(f"{org}:{i}", status=status)
+        s._x("UPDATE jobs SET status = ? WHERE case_key = ?", (job, f"{org}:{i}"))
+    for i, status in enumerate(("auto_closed", "closed_no_action", "awaiting_approval", "escalated"), 101):
+        case(org, i, status)
+    for i, status in enumerate(("actioned", "rejected", "deciding", "investigating"), 201):  # a person's, or running
+        case(org, i, status)
+    case(org, 301, "closed_no_action", job="running")
+    case(other, 401, "closed_no_action")
+    for i in range(1, second + 1):
+        case(org, i, "closed_no_action")
+
+    def grade(i):
+        s.add_label(f"{org}:{i}", "FalsePositive", "alice", "uploader", "correction")
+        n = s.grade_again(org)
+        back = sorted(j["case_key"] for j in s.jobs("queued"))
+        s._x("UPDATE jobs SET status = 'done' WHERE status = 'queued'")
+        return n, back
+    finished = [f"{org}:{i}" for i in (101, 102, 103, 104)]
+    assert [grade(i)[0] for i in range(1, first)] == [0] * (first - 1)
+    assert grade(first)[1] == sorted(finished + [f"{org}:{i}" for i in range(first + 1, second + 1)])
+    assert grade(first) == grade(1) == (0, [])  # graded anew: nothing is learned twice, and no quota is burnt
+    s.audit(f"upload:{org}", "graded_again", grades=first, cases=0)  # two people's fifth grade at the same moment
+    assert [grade(i)[0] for i in range(first + 1, second)] == [0] * (second - first - 1)
+    assert grade(second) == (4, finished)
+    assert s.grade_again(other) == 0
 
 
 def test_scored_incidents_are_kept_once_with_their_features(url):

@@ -351,6 +351,49 @@ def test_nobody_grades_someone_elses_upload(api):
     assert cases.latest_labels() == []
 
 
+def test_uploaders_teach_the_model_with_their_own_incidents_only(api, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    client, cases = api(per_minute=99)
+    alice, bob = tok("alice", "uploader"), tok("bob", "uploader")
+
+    def progress(who):
+        return client.get("/alerts/grades", headers=who).json()
+
+    def grade(who, case, grade="FalsePositive"):
+        return client.post(f"/cases/{case}/grade", json={"grade": grade}, headers=who).status_code
+
+    def upload(who, incidents):
+        head, row = CSV.split(b"\n")[:2]
+        body = b"\n".join([head, *(row.replace(b"INC-9", b"INC-%d" % i) for i in range(incidents))])
+        return client.post("/alerts", content=body, headers=who | {"Content-Type": "text/csv"}).json()
+    assert progress(alice) == {"graded": 0, "steps": [5, 20], "next": []} and cases.org_owners() == {}  # looking is free
+    assert client.get("/alerts/grades", headers=tok("v", "viewer")).status_code == 403
+    up, other = upload(alice, 30), upload(bob, 1)
+    mine, his = [f"{r['org_id']}:{i}" for r in (up, other) for i in r["incidents"]][:30], next(iter(other["typed"]))
+    assert set(up["typed"]) == set(mine) and set(up["typed"].values()) == {f"INC-{i}" for i in range(30)}
+
+    first = progress(alice)["next"]
+    assert len(first) == 5 and set(first) < set(mine) and first != sorted(mine)[:5]  # the app picks, whatever the order
+    assert grade(alice, first[0]) == 200  # the worker has not got to it yet
+    assert progress(alice) == {"graded": 1, "steps": [5, 20], "next": first[1:]}
+    assert grade(alice, first[0], "TruePositive") == 200 and progress(alice)["graded"] == 1  # corrected
+    assert [grade(alice, case) for case in (his, CASE, f"{up['org_id']}:1")] == [404, 403, 404]
+    assert grade(bob, first[0]) == grade(tok("carol", "analyst"), first[0]) == 404
+    assert set(cases.own_grades(up["org_id"])) == {first[0]} and {lb["role"] for lb in cases.labels()} == {"uploader"}
+
+    done = next(case for case in mine if case not in first)
+    cases._x("UPDATE jobs SET status = 'done' WHERE case_key = ?", (done,))
+    cases.create(done, *done.split(":"))
+    cases.update(done, status="closed_no_action")
+    assert [grade(alice, case) for case in first[1:]] == [200] * 4
+    assert [j["reason"] for j in cases.jobs() if j["case_key"] == done] == ["own grades"]  # graded again after the fifth
+    second = progress(alice)
+    assert second["graded"] == 5 and len(second["next"]) == 5 and not set(first) & set(second["next"])
+    for _ in range(3):
+        assert {grade(alice, case) for case in progress(alice)["next"]} == {200}
+    assert progress(alice) == {"graded": 20, "steps": [5, 20], "next": []}
+
+
 def test_model_health_compares_recent_incidents_with_the_reference(env, monkeypatch):
     import numpy as np
 
@@ -416,12 +459,14 @@ def test_model_shadow_compares_the_candidate_with_production(env, monkeypatch):
     cases.add_label("7:3", "TruePositive", "carol", "analyst", "correction")  # the candidate was right
     bob_org = cases.tenant_org("bob")
     cases.add_shadow(f"{bob_org}:5", "v2", prod, {"pred": "TruePositive", "p_TP": 0.7, "route": "crew"})
+    cases.add_label(f"{bob_org}:5", "TruePositive", "bob", "uploader", "correction")  # never speaks for the candidate
     body = client.get("/model/shadow", headers=tok("v", "viewer")).json()
     assert (body["candidate"], body["production"], body["n"], body["agreement"]) == ("v2", "v1", 4, 0.75)
     assert body["route_changes"] == {"to_crew": 1, "to_fast_path": 0, "cases": ["7:3"]}  # bob's upload hidden
     assert body["labelled"] == {"n": 1, "production_accuracy": 0.0, "candidate_accuracy": 1.0}
     assert body["gate"] == {"incidents": 5, "min_incidents": 200, "met": False}
-    assert client.get("/model/shadow", headers=tok("root", "admin")).json()["n"] == 5
+    everything = client.get("/model/shadow", headers=tok("root", "admin")).json()
+    assert everything["n"] == 5 and everything["labelled"] == body["labelled"]
 
 
 def _bundle(root, version, f1=0.91, compared=("v1", 0.90), upper=0.008, files=("golden.json", "requirements-lock.txt")):

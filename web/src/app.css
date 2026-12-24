@@ -161,6 +161,10 @@ summary { cursor: pointer; padding: 6px 0; }
 .list .soft { display: block; font-size: 15px; }
 .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 14px; margin-top: 20px; }
 .checks h2 { margin-bottom: 14px; }
+.teach li { padding: 14px 0 8px; border-top: 1px solid var(--paper-line); }
+.teach .note { display: block; min-height: 1.5em; margin-top: 6px; } /* so that a message does not push the list down */
+.panel .teach h3 { margin: 0 0 8px; color: var(--ink); overflow-wrap: anywhere; }
+.panel select { background: #fff; color: var(--ink); }
 pre { overflow-x: auto; padding: 18px; border-radius: 10px; background: var(--raised); font: 14px/1.6 PlexMono, monospace; }
 
 .how { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; margin-top: 40px; }

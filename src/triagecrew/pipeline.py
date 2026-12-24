@@ -13,7 +13,7 @@ import polars as pl
 
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.data.contract import check_evidence
-from triagecrew.features.encoding import apply_target_encoder, fit_target_encoder, oof_target_encode
+from triagecrew.features.encoding import apply_target_encoder, by_value, fit_target_encoder, oof_target_encode
 from triagecrew.features.incident import build_incident_features, fit_vocabs
 from triagecrew.model.explain import top_shap_features
 from triagecrew.model.metrics import evaluate
@@ -50,12 +50,8 @@ def _save_preprocessing(
     (folder / "feature_columns.json").write_text(json.dumps(cols, indent=2))
     (folder / "router_threshold.json").write_text(json.dumps({"threshold": threshold}))
     for col, enc in encoders.items():
-        table = {
-            str(r[col]): {k: v for k, v in r.items() if k != col}
-            for r in enc["table"].iter_rows(named=True)
-        }
         (folder / f"encoder_{col}.json").write_text(
-            json.dumps({"prior": enc["prior"], "table": table})
+            json.dumps({"prior": enc["prior"], "table": by_value(enc["table"], col)})
         )
 
 

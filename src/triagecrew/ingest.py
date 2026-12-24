@@ -32,6 +32,16 @@ TEMPLATE = (
     "INC-1001,A-1,2024-06-04T06:05:15.000Z,7,InitialAccess,User,Impacted,Sign-in from new country,T1078,"
     "alice@example.com,,\n"
     "INC-1001,A-2,2024-06-04T06:06:02.000Z,7,InitialAccess,Ip,Related,Sign-in from new country,T1078,,,203.0.113.9\n"
+    "INC-1002,A-3,2024-06-04T07:12:40.000Z,7,InitialAccess,User,Impacted,Sign-in from new country,T1078,"
+    "bob@example.com,,\n"
+    "INC-1003,A-4,2024-06-04T08:30:11.000Z,12,Ransomware,Machine,Impacted,Many files encrypted,T1486,,laptop-14,\n"
+    "INC-1004,A-5,2024-06-04T09:01:55.000Z,7,InitialAccess,User,Impacted,Sign-in from new country,T1078,"
+    "carol@example.com,,\n"
+    "INC-1005,A-6,2024-06-04T09:47:20.000Z,31,Exfiltration,User,Impacted,Large download,T1567,dave@example.com,,\n"
+    "INC-1006,A-7,2024-06-04T10:15:03.000Z,12,Ransomware,Machine,Impacted,Many files encrypted,T1486,,server-02,\n"
+    "INC-1007,A-8,2024-06-04T11:22:48.000Z,31,Exfiltration,User,Impacted,Large download,T1567,erin@example.com,,\n"
+    "INC-1008,A-9,2024-06-04T12:05:36.000Z,7,InitialAccess,User,Impacted,Sign-in from new country,T1078,"
+    "frank@example.com,,\n"
 )
 
 
@@ -85,6 +95,12 @@ def parse_upload(body: bytes, org_id: int, max_rows: int = MAX_ROWS) -> pl.DataF
     data["Id"] = [_pseudonym("Id", f"{org_id}:{i}:{a}:{t}")
                   for i, (a, t) in enumerate(zip(raw["AlertId"], raw["Timestamp"], strict=True))]
     return pl.DataFrame(data, schema=SCHEMA)
+
+
+def typed_ids(body: bytes) -> dict[str, str]:
+    """{incident number: the id as typed} of a valid upload, for the uploader's own screen. Never stored here."""
+    raw = pl.read_csv(io.StringIO(body.decode("utf-8-sig")), infer_schema_length=0)
+    return {str(_number("IncidentId", v)): v.strip() for v in raw["IncidentId"].unique()}
 
 
 def to_bytes(df: pl.DataFrame) -> bytes:
