@@ -90,6 +90,14 @@ def test_attack_technique_lookup(store):
     assert store.attack_technique("T9999").facts == {"found": False}
 
 
+def test_blast_radius_counts_devices_that_have_only_a_name(make_evidence, tmp_path):
+    rows = [_row(40, 400 + i, i, i, AccountUpn="A", DeviceName=f"N{i}", DeviceId="D1" if i < 2 else "98799")
+            for i in range(6)]
+    make_evidence(rows).write_parquet(tmp_path / "live.parquet")
+    store = EvidenceStore(tmp_path / "live.parquet")
+    assert store.blast_radius(("1", "40"), "AccountUpn", "A")["distinct_devices"] == 6
+
+
 def test_blast_radius_ignores_placeholders(store):
     assert store.blast_radius(KEY, "AccountUpn", "A")["distinct_devices"] == 3  # D1, D2, D9
 

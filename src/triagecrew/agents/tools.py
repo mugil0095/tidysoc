@@ -15,7 +15,7 @@ import polars as pl
 
 from triagecrew.agents.schemas import EvidenceItem
 from triagecrew.crew.store import FIRST_UPLOAD_ORG
-from triagecrew.data.columns import ACCOUNT_COLS, ENTITY_COLS, GUIDE_COLUMNS, MISSING_IDS
+from triagecrew.data.columns import ACCOUNT_COLS, DEVICE_COLS, ENTITY_COLS, GUIDE_COLUMNS, MISSING_IDS
 
 LEAKAGE = {"IncidentGrade", "ActionGrouped", "ActionGranular"}
 # the only columns entity history, similar incidents and blast radius read
@@ -192,7 +192,8 @@ class EvidenceStore:
         accounts = set()
         for col in ACCOUNT_COLS:
             accounts |= {f"{col}:{v}" for v in self._cooccur(col, org, *alerts)}
-        return {"distinct_devices": len(self._cooccur("DeviceId", org, *alerts)),
+        # many rows give a device's name without its id; those with an id have both, so the two are not added up
+        return {"distinct_devices": max(len(self._cooccur(col, org, *alerts)) for col in DEVICE_COLS),
                 "distinct_accounts": len(accounts)}
 
     @staticmethod
