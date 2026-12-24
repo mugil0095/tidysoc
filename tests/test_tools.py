@@ -70,6 +70,15 @@ def test_entity_history_uses_only_earlier_rows(store):
     assert h.facts["country_id_changed"] is True  # 5 before, 8 now
 
 
+def test_nothing_is_new_without_something_to_compare_with(make_evidence, tmp_path):
+    rows = [_row(30, 300, 1, 0, AccountUpn="B", EntityType="User"), _row(30, 300, 2, 0, DeviceId="D7", EntityType="Machine"),
+            _row(30, 300, 3, 0, AccountUpn="B", IpAddress="I9", CountryCode="8", EntityType="Ip")]
+    make_evidence(rows).write_parquet(tmp_path / "live.parquet")
+    facts = EvidenceStore(tmp_path / "live.parquet").entity_history(("1", "30"), "AccountUpn", "B").facts
+    assert facts["prior_incidents"] == 0
+    assert (facts["is_new_ip"], facts["is_new_device"], facts["country_id_changed"]) == (None, None, None)
+
+
 def test_placeholder_ids_are_not_entities(store):
     h = store.entity_history(KEY, "DeviceId", "98799")
     assert h.facts == {"missing_value": True}

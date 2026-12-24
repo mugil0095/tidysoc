@@ -261,6 +261,13 @@ def group(runs: list[dict], mix: dict) -> dict:
                              "helps": caught >= CAUGHT * len(missed) and share >= REAL and gain[0] > 0}}
 
 
+def earlier(before: list[dict], now: dict, mixes: dict) -> dict:
+    """An earlier version of the agents and this one, on the incidents that both were asked about."""
+    pairs = [(b, now[b["key"], 1, None]) for b in before if b["n"] == 1 and not b["attack"] and (b["key"], 1, None) in now]
+    return {g: {"before": group([b for b, _ in some], mix), "now": group([n for _, n in some], mix)}
+            for g, mix in mixes.items() if (some := [p for p in pairs if p[0]["group"] == g])}
+
+
 def claims(runs: list[dict]) -> dict:
     """What code can check in the explanations (scripts/claims.py)."""
     checked, wrong = 0, []
@@ -293,8 +300,10 @@ def compare(got: dict, limit: dict) -> list[str]:
 
 
 def wording() -> str:
-    """Changes with everything the agents are told and how they have to answer."""
-    files = [Path(prompts.__file__).with_name(f"{f}.py") for f in ("prompts", "schemas", "investigator", "analyst", "responder")]
+    """Changes with everything the agents are told: their instructions, what the tools say and how it is shown to them."""
+    agents = Path(prompts.__file__).parent
+    files = [agents / f"{f}.py" for f in ("prompts", "schemas", "investigator", "analyst", "responder", "tools")]
+    files.append(agents.parent / "guardrails" / "input.py")
     return hashlib.sha256("".join(f.read_text(encoding="utf-8") for f in files).encode()).hexdigest()[:12]
 
 
@@ -337,6 +346,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["plan", "run", "report", "gate"])
     ap.add_argument("--seed", type=int, default=24)
+    ap.add_argument("--before", type=Path, help="report: the runs of an earlier version of the agents, to compare with")
     a = ap.parse_args()
     if a.what == "plan":
         PLAN.write_text(json.dumps(plan(a.seed), indent=1))
@@ -349,6 +359,8 @@ def main() -> None:
             raise SystemExit(f"not finished: at least {len(left)} runs left")
         out = report(the_plan, attacks, done)
         out["llm"], out["gate"]["passed"] = llm_name, {llm_name: {"wording": out["wording"], "day": out["days"][-1]}}
+        if a.before:
+            out["earlier"] = earlier(list(read(a.before).values()), done, the_plan["mix"])
         REPORT.write_text(json.dumps(out, indent=1))
         SHORT.write_text(json.dumps([{k: v for k, v in r.items() if k != "evidence"} for r in done.values()], indent=0))
         return

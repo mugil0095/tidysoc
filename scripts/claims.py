@@ -32,7 +32,7 @@ def _claims(text: str, evidence: str):
     def said(pattern: str):
         """Each match, and whether its clause denies it ("no new device")."""
         for m in re.finditer(pattern, text, re.I):
-            clause = re.split(r"[.;,]\s", text[:m.start()])[-1]
+            clause = re.split(r"[.;,]\s|\band\b", text[:m.start()])[-1]
             yield m, bool(_DENIED.search(clause) or _DENIED.match(m[0]))
 
     for m, _ in said(r"\bmodel\b(?:(?!\bsimilar\b)[^.,;])*?" + _GRADE):

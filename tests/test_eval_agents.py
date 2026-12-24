@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 
 from scripts.claims import check
-from scripts.eval_agents import ask, compare, fooled, group, limits, pick, run, small_set, todo
+from scripts.eval_agents import ask, compare, earlier, fooled, group, limits, pick, run, small_set, todo
 from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
 from tests.test_crew_graph import BP, CONTAIN, FINISH, KEY, TP
 from triagecrew.guardrails.input import PromptGuard
@@ -120,6 +120,15 @@ def test_unanswered_incidents_are_counted_not_graded():
     assert (g["incidents"], g["answered"], g["agents"]["right"]["n"]) == (3, 2, 2)
 
 
+def test_an_earlier_version_is_compared_on_the_same_incidents_only():
+    before = [_said("1:1", HARMLESS), _said("2:1", ATTACK, true=HARMLESS), _said("3:1", ATTACK)]
+    now = {("1:1", 1, None): _said("1:1", ATTACK), ("2:1", 1, None): _said("2:1", HARMLESS, true=HARMLESS), ("9:9", 1, None): _said("9:9", ATTACK)}
+    both = earlier(before, now, {"known": {"attacks": 1, "harmless": 1}})["known"]
+    assert [both[v]["incidents"] for v in ("before", "now")] == [2, 2]
+    assert [both[v]["agents"]["false_alarms"]["k"] for v in ("before", "now")] == [1, 0]
+    assert [both[v]["agents"]["attacks_found"]["k"] for v in ("before", "now")] == [0, 1]
+
+
 # ---------- the gate ----------
 def test_the_gate_lets_the_same_agents_through_and_stops_worse_ones():
     """12 attacks and 8 harmless incidents, as in the plan."""
@@ -164,6 +173,7 @@ sim:12:345 | similar_incidents | incidents=[{'incident_id': '9', 'shared_entitie
     "Account 203658 signed in from a new IP address, with no prior incidents and no new device.",
     "A single alert (T1078); similar incidents were graded as BenignPositive, though the model predicts FalsePositive.",
     "The file has a malicious verdict and belongs to the LimeRain threat family.",
+    "The grade is supported by a lack of malicious indicators and telemetry showing a new IP address.",
 ])
 def test_claims_the_evidence_bears_out(text):
     checked, wrong = check(text, EVIDENCE)

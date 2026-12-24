@@ -133,18 +133,18 @@ class EvidenceStore:
         n_here = len({r[0] for r in self._rows(*here_alerts)})
 
         def new_values(col: str):
-            here = self._cooccur(col, org, *here_alerts)
-            return (bool(here - self._cooccur(col, org, *prior_alerts)) if here else None)
+            """None without earlier ones to compare with: in an account's first alerts everything is new, and the agents
+            took that for a sign of an attack (scripts/eval_agents.py)."""
+            here, earlier = self._cooccur(col, org, *here_alerts), self._cooccur(col, org, *prior_alerts)
+            return bool(here - earlier) if here and earlier else None
 
-        here_c = self._cooccur("CountryCode", org, *here_alerts)
-        prior_c = self._cooccur("CountryCode", org, *prior_alerts)
         is_account = entity_col in ACCOUNT_COLS
         facts = {
             "prior_incidents": int(prior[0]),
             "minutes_since_last_seen": (round((first - prior[1]).total_seconds() / 60, 1) if prior[1] else None),
             "is_new_device": new_values("DeviceId") if is_account else None,
             "is_new_ip": new_values("IpAddress") if is_account else None,
-            "country_id_changed": (bool(here_c - prior_c) if here_c and prior_c else None),
+            "country_id_changed": new_values("CountryCode"),
             "alerts_in_this_incident": n_here,
             "is_unusual_volume": (n_here > 3 * statistics.median(per_incident) if len(per_incident) >= 3 else None),
         }
