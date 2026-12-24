@@ -433,8 +433,11 @@ class CaseStore:
     def uploads_since(self, owner: str, since: float) -> int:
         return self._rows("SELECT COUNT(*) AS n FROM uploads WHERE owner = ? AND created_at > ?", (owner, since))[0]["n"]
 
-    def uploads(self) -> list[dict]:
+    def uploads(self, org_id: int | None = None) -> list[dict]:
+        """Every upload with its data, or one organisation's."""
         from triagecrew.ingest import decode
 
-        return [r | {"data": decode(r["data"])} for r in self._rows("SELECT * FROM uploads ORDER BY created_at")]
+        where, args = ("", ()) if org_id is None else ("WHERE org_id = ? ", (org_id,))
+        return [r | {"data": decode(r["data"])}
+                for r in self._rows(f"SELECT * FROM uploads {where}ORDER BY created_at", args)]
 

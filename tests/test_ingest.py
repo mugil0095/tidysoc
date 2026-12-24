@@ -60,6 +60,27 @@ def test_the_example_file_is_valid_and_big_enough_to_teach_the_model_with():
     assert parse_upload(TEMPLATE.encode(), org_id=9)["IncidentId"].n_unique() > LEARN_AT[0]
 
 
+def test_a_row_uploaded_again_is_not_counted_twice(tmp_path, monkeypatch):
+    from triagecrew.crew.store import CaseStore
+    from triagecrew.ingest import save
+
+    monkeypatch.chdir(tmp_path)
+    store = CaseStore(str(tmp_path / "c.db"))
+    alice, bob = store.tenant_org("alice"), store.tenant_org("bob")
+    head, *rows = TEMPLATE.splitlines()
+    head, rows = f"{head},EmailClusterId", [f"{r},NaN" for r in rows]  # NaN: an empty number, as some tools write it
+    new = rows[0].replace("INC-1001", "INC-2001")
+    later = "\n".join([head, new, new, *rows])  # the next export: the old rows in other places, and two equal new ones
+    first = "\n".join([head, *rows])
+    for org, file in ((alice, first), (alice, later), (alice, later), (bob, first)):
+        for f in (tmp_path / "data" / "uploads").glob("*.parquet"):
+            f.unlink()  # just restarted: uploads are open before the earlier files are back on the disk
+        keys = save(store, parse_upload(file.encode(), org), org, "x")
+        assert len(keys) == len({r.split(",")[0] for r in file.splitlines()[1:]})  # every incident of the file is answered
+    stored = pl.concat([pl.read_parquet(u["data"]) for u in store.uploads()])
+    assert dict(stored.group_by("OrgId").len().iter_rows()) == {alice: len(rows) + 2, bob: len(rows)}
+
+
 def test_restore_rewrites_upload_files_after_a_restart(tmp_path, monkeypatch):
     from triagecrew.crew.store import CaseStore
     from triagecrew.ingest import restore, save

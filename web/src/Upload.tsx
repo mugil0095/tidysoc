@@ -12,12 +12,15 @@ type Progress = { graded: number; steps: number[]; next: string[] };
 function Handful({ next, graded }: { next: string[]; graded: () => void }) {
   const [cases] = useState(next);
   return (
-    <ul className="teach">{cases.map((id) => (
-      <li key={id}>
-        <h3 className="mono">{caseName(id)}</h3>
-        <GradeForm path={`/cases/${id}/grade`} button="Save" done={graded} />
-      </li>
-    ))}</ul>
+    <>
+      {cases.some((id) => caseName(id) === id) && <p>Numbers instead of your own ids? This browser does not know them. Upload the file again to see them. Nothing is counted twice.</p>}
+      <ul className="teach">{cases.map((id) => (
+        <li key={id}>
+          <h3 className="mono">{caseName(id)}</h3>
+          <GradeForm path={`/cases/${id}/grade`} button="Save" done={graded} />
+        </li>
+      ))}</ul>
+    </>
   );
 }
 
@@ -52,7 +55,7 @@ export function Upload({ session }: { session: Session }) {
     const got = await call<{ rows: number; incidents: string[]; typed: Record<string, string> }>("/alerts", file);
     remember(got.typed);
     setUploads(uploads + 1);
-    return `${got.rows} rows received, ${got.incidents.length} ${got.incidents.length === 1 ? "case" : "cases"} started. They show up under Cases as they are processed.`;
+    return `${got.rows} rows received, ${got.incidents.length} ${got.incidents.length === 1 ? "incident" : "incidents"} found. They show up under Cases as they are processed.`;
   });
   return (
     <>

@@ -110,12 +110,17 @@ def to_bytes(df: pl.DataFrame) -> bytes:
 
 
 def save(store, df: pl.DataFrame, org_id: int, owner: str) -> list[tuple[str, str]]:
-    """Keeps the upload (Postgres survives restarts; the file is what the readers scan) and queues its incidents."""
+    """Keeps the upload (Postgres survives restarts; the file is what the readers scan) and queues its incidents.
+    Rows that are in an earlier file too are left out: counted twice, they can change an incident's grade."""
+    keys = sorted((str(org_id), str(i)) for i in df["IncidentId"].unique().to_list())
+    if earlier := store.uploads(org_id):  # not from the disk: a restarted Space takes uploads before restore()
+        # shortcut: reads all files of the organisation each time; keep one hash per row once that is slow
+        df = df.join(pl.concat([pl.read_parquet(u["data"]) for u in earlier]), how="anti", nulls_equal=True,
+                     on=[c for c in GUIDE_COLUMNS if c != "Id"])  # Id numbers the rows of one file
     data = to_bytes(df)
     upload_id = store.add_upload(org_id, owner, data)
     UPLOADS.mkdir(parents=True, exist_ok=True)
     (UPLOADS / f"{upload_id}.parquet").write_bytes(data)
-    keys = sorted({(str(org_id), str(i)) for i in df["IncidentId"].to_list()})
     for key in keys:
         store.enqueue(key, source=f"upload:{owner}")
     return keys

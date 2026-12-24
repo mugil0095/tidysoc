@@ -1,7 +1,8 @@
 # Runbook: approvals
 
 **Who can decide:** tokens with role `approver` or `admin`. The approver is the person named in the token, not a
-name typed into a form. Cases that touch 5 or more devices or accounts need two different people.
+name typed into a form. Cases that touch 5 or more devices or accounts need two different people. Only the uploader and
+admins see a case from uploaded alerts, so it needs an admin (or the uploader, if they are an approver).
 
 **Stuck case (`awaiting_approval` for long):** open it in the web app, read the verdict, the cited evidence and
 the proposed action, then approve or reject. Rejecting ends the case with no action. A decision counts only for the
