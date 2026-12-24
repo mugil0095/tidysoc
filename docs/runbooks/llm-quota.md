@@ -16,8 +16,9 @@ proposal existed, so nothing was approved). Fast-path incidents keep flowing, be
 
 **Act**
 - Daily quota: the worker already moves through a chain of free models (`GEMINI_MODEL`, comma-separated; default
-  gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-flash-lite-latest). If all are spent, wait for the reset
-  (midnight Pacific) or add another model to the chain.
+  gemini-3.5-flash-lite, gemini-3.1-flash-lite: 1,000 requests a day). If all are spent, wait for the reset
+  (midnight Pacific) or add another model to the chain. `gemini-flash-lite-latest` does not help: on 2026-12-24 it was
+  another name for gemini-3.5-flash-lite and shared its quota.
 - Overload (503): nothing; deferred jobs retry by themselves.
 - Long outage: make sure the local Ollama daemon is running with `qwen3:4b`; the crew falls back to it by
   itself when Gemini fails (slower and weaker; `calls_by_provider` shows which one answered).

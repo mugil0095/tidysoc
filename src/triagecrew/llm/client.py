@@ -150,8 +150,9 @@ def _gemini_key() -> str | None:
 
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-# free-tier models tried in turn, each with its own daily quota (Flash-Lite family: 500 requests/day each)
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-lite-latest"
+# free-tier models tried in turn, each with its own daily quota (Flash-Lite family: 500 requests/day each). No "-latest"
+# names: they stand for a model that may be here already, share its quota, and Google can point them at an untested one
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
 
 
 def build_llm_from_env() -> StructuredLLM:

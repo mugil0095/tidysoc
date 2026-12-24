@@ -211,6 +211,7 @@ def test_gemini_model_chain_from_env(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch, gemini_api_key="g-key")
     names = [chat.model_name for _, chat in build_llm_from_env().providers if chat is not None]
     assert names[0] == "gemini-3.5-flash-lite" and len(names) >= 3 and names[-1] == "qwen3:4b"
+    assert not any(n.endswith("-latest") for n in names)  # an alias uses up the quota of the model it stands for
     monkeypatch.setenv("GEMINI_MODEL", "m-one, m-two")
     llm = build_llm_from_env()
     assert [c.model_name for _, c in llm.providers if c is not None] == ["m-one", "m-two", "qwen3:4b"]

@@ -34,8 +34,9 @@ are kept as typed; the upload page lists them. The incident ids as typed go back
 upload real company data to the public demo.
 
 ## Open gaps
-- **The upload limits count per account,** so someone with many Hugging Face accounts can still use up the day's LLM quota.
-  New cases then wait; set `TRIAGECREW_DEFAULT_ROLE=viewer` to stop uploads.
+- **One person can use up the day's LLM quota.** Someone who uploads all they may in a day (5 files with 50 incidents each) needs
+  about 1,000 requests, all that Gemini's free tier gives. New cases then wait; set `TRIAGECREW_DEFAULT_ROLE=viewer` to stop
+  uploads.
 - **The replacement numbers are not secret.** They come from an unkeyed hash, so someone who already suspects a value, such as a
   known email address, could confirm it.
 - **The injection classifier misses some attacks** ([results.md](results.md#agent-crew-and-guardrails)), and the attacks it was
