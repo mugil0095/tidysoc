@@ -1,7 +1,7 @@
 import { type CSSProperties, useMemo, useState } from "react";
 import type { CaseRow } from "./api.ts";
 import { Loaded, useData } from "./ui.tsx";
-import { actionName, caseName, chance, escalation, gradeName, type Kind, kindOf, outcome, plain } from "./words.ts";
+import { actionName, caseName, chance, escalation, firstToDecide, gradeName, type Kind, kindOf, outcome, plain } from "./words.ts";
 
 const ON_WALL = 800; // the latest ones; the table below has them all
 const PAGE = 25;
@@ -46,7 +46,7 @@ export function Cases() {
   const [find, setFind] = useState("");
   const [shown, setShown] = useState(PAGE);
   const cases = useMemo(() => data ?? [], [data]);
-  const waiting = useMemo(() => cases.filter((c) => kindOf(c.status) === "need").sort((a, b) => (b.p_tp ?? 0) - (a.p_tp ?? 0)), [cases]);
+  const waiting = useMemo(() => cases.filter((c) => kindOf(c.status) === "need").sort(firstToDecide), [cases]);
   const picked = cases.find((c) => c.case_id === pickedId) ?? waiting[0] ?? cases.at(-1);
   const count = (k: Kind) => cases.filter((c) => kindOf(c.status) === k).length;
   const groups = GROUPS.filter(([k]) => count(k));

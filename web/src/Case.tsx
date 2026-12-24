@@ -1,10 +1,7 @@
 import { useState } from "react";
 import { ApiError, atLeast, call, type CaseDetail, type Grade, type Session } from "./api.ts";
 import { Loaded, useAction, useData } from "./ui.tsx";
-import { actionName, caseName, chance, escalation, evidenceName, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, when } from "./words.ts";
-
-/** Somebody's own alerts: only they and the admins get to see the case. */
-const uploaded = (c: CaseDetail) => Number(c.case_id.split(":")[0]) >= 1_000_000;
+import { actionName, caseName, chance, escalation, evidenceName, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, uploaded, when } from "./words.ts";
 
 export function GradeForm({ path, button, done }: { path: string; button: string; done: () => void }) {
   const [grade, setGrade] = useState<Grade | "">("");
@@ -37,13 +34,13 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
   const yes = c.approvals.filter((a) => a.decision === "approve").length;
   const open = c.status === "awaiting_approval";
   const decided = c.approvals.some((a) => a.approver && a.approver === session.name?.toLowerCase()); // names are stored in lower case
-  const may = atLeast(session.role, "approver") && !decided;
+  const may = atLeast(session.role, uploaded(c) ? "uploader" : "approver") && !decided;
 
   // sends the id of the proposal on screen: the server refuses it if the case has changed since
   const decide = (approve: boolean) => run(async () => {
     try {
       const r = await call<{ status: string }>(`/cases/${c.case_id}/decision`, { approve, proposal_id: c.proposal_id });
-      if (r.status === "awaiting_approval") return "Your approval is recorded. One more person has to approve.";
+      if (r.status === "awaiting_approval") return "Your approval is recorded.";
       return r.status === "rejected" ? "Rejected. Nothing was done." : "Approved. The action was simulated.";
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 0) throw e;
@@ -79,7 +76,7 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
           {needed > 1 ? `${needed} people have to approve, because this would affect many others. ${yes} of ${needed} so far.` : "One approval is enough."} This is a simulation: no real system is touched.
         </p>
       )}
-      {open && !may && <p className="fine">{decided ? "You have approved this. Someone else has to decide too." : session.name ? `Your role cannot decide. An ${uploaded(c) ? "admin" : "approver"} can.` : "Approvers can decide after signing in."}</p>}
+      {open && !may && <p className="fine">{decided ? `You have approved this. ${uploaded(c) && session.role !== "admin" ? "An admin" : "Someone else"} has to decide too.` : session.name ? `Your role cannot decide. An ${uploaded(c) ? "admin" : "approver"} can.` : "Approvers can decide after signing in."}</p>}
     </section>
   );
 }

@@ -64,7 +64,7 @@ export function Upload({ session }: { session: Session }) {
       <Loaded error={error} ready={!!f} reload={reload}>{f && (
         <div className="case">
           <div>
-            <p className="lead">Upload a CSV file with up to {f.max_rows.toLocaleString()} rows{f.max_incidents && ` and ${f.max_incidents} incidents, ${f.files_a_day} files a day`}. Only you and the admins can see your cases.</p>
+            <p className="lead">Upload a CSV file with up to {f.max_rows.toLocaleString()} rows{f.max_incidents && ` and ${f.max_incidents} incidents, ${f.files_a_day} files a day`}. Only you and the admins can see your cases and decide on them.</p>
             <section className="sec">
               <h2>Before you upload</h2>
               <p><b>Do not use real company data in this demo.</b> Names, addresses and titles are replaced by numbers before anything is stored. These columns are kept exactly as typed: {f.kept_as_typed.join(", ")}. Your incident ids are kept in this browser only, so you can recognise them.</p>

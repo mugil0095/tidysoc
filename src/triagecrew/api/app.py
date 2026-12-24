@@ -68,12 +68,13 @@ class Rollback(BaseModel):
 
 
 
-def without_names(parts: dict) -> dict:
-    """A case's history for people without a role here: what happened, not who did it and no internal errors."""
+def without_names(parts: dict, reader: str) -> dict:
+    """A case's history for people without a role here: what happened, no internal errors, and not who did it, except
+    what the `reader` did."""
     def keep(rows, *names):
-        return [{k: r[k] for k in names} for r in rows]
+        return [{k: v for k, v in r.items() if k in names or v == reader} for r in rows]
     audit = [e | {"detail_json": json.dumps({k: v for k, v in json.loads(e["detail_json"] or "{}").items()
-                                             if k in PUBLIC_DETAIL})} for e in parts["audit"]]
+                                             if k in PUBLIC_DETAIL or v == reader})} for e in parts["audit"]]
     return {"audit": audit, "approvals": keep(parts["approvals"], "decision", "ts"),
             "actions": keep(parts["actions"], "action", "target_col", "target_value", "ts"),
             "labels": keep(parts["labels"], "grade", "source", "ts")}
@@ -231,13 +232,17 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         existing(case_id, user)
         parts = {"audit": cases.audit_log(case_id), "approvals": cases.approvals(case_id),
                  "actions": cases.actions(case_id), "labels": cases.labels(case_id)}
-        return case_summary(cases, case_id) | (without_names(parts) if user.sub == GUEST or user.role == "uploader" else parts)
+        return case_summary(cases, case_id) | (
+            without_names(parts, user.sub) if user.sub == GUEST or user.role == "uploader" else parts)
 
     @app.post("/cases/{case_id}/decision")
-    def decision(case_id: str, body: Decision, user: User = Depends(require("approver"))):
+    def decision(case_id: str, body: Decision, user: User = Depends(require("uploader"))):
+        """Approvers decide on every case they can see, others who may upload only on what they uploaded."""
         rate_limited(user)
         try:
             existing(case_id, user)
+            if user.role not in ("approver", "admin") and case_id not in cases.incidents(own_org(user)):
+                raise HTTPException(403, "you can decide only on the incidents you uploaded")
             return {"status": decide(graph, cases, case_id, user.sub, body.approve, body.proposal_id)}
         except NotCounted as e:
             raise HTTPException(409, str(e)) from None

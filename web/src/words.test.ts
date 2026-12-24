@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, caseName, chance, escalation, evidenceName, featureName, grading, kindOf, plain, remember, steps, topReasons } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, grading, kindOf, plain, remember, steps, topReasons } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -32,6 +32,12 @@ test("every status the server writes belongs to a group, and an unknown one is n
   assert.equal(kindOf("escalated"), "need");
   assert.equal(kindOf("auto_closed"), "auto");
   assert.equal(kindOf("something_new"), "busy");
+});
+
+test("uploaded cases come first, as whoever sees one can decide on it, then the likeliest attacks", () => {
+  const c = (case_id: string, p_tp: number | null) => ({ case_id, p_tp });
+  const cases = [c("288:1", 0.99), c("1000000:7", 0.4), c("36:2", null), c("1000000:8", 0.6)].sort(firstToDecide);
+  assert.deepEqual(cases.map((x) => x.case_id), ["1000000:8", "1000000:7", "288:1", "36:2"]);
 });
 
 test("features and evidence read as plain words", () => {

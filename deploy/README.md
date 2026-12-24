@@ -42,7 +42,8 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
 - **Visitors** (not signed in) see a read-only demo: cases, verdicts, evidence and audit trails.
 - **Sign in with Hugging Face** (button at the top). The Space owner is admin; the Space variable
   `TRIAGECREW_ROLES` gives others a role, e.g. `alice:approver,bob:viewer`; everyone else signed in is an uploader
-  (can upload a few files of their own alerts a day and grade those incidents, but not grade other cases or see who decided).
+  (can upload a few files of their own alerts a day, and grade and decide on those incidents, but not on other cases or see
+  who else decided). An uploaded case that needs two people needs its uploader and an admin.
 - **Upload** page: a CSV in GUIDE's columns, up to 5,000 rows / 2 MB, and for uploaders 50 incidents a file and 5 files a day (an example is on the page).
   Names, addresses and titles are replaced by pseudonymous numbers before storage (code columns such as `Category` are kept as typed); each uploader gets their own organisation
   number, and their cases are visible only to them and admins. Uploads are kept in Postgres, so they survive restarts.

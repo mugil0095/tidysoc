@@ -338,6 +338,44 @@ def test_other_peoples_uploaded_cases_are_hidden(api):
                        headers=tok("alice", "analyst")).status_code == 404
 
 
+def uploaded_case(graph, cases, llm, owner):
+    """An incident somebody uploaded, investigated up to the proposal."""
+    org = str(cases.tenant_org(owner))
+    cited = {"cited_evidence": [f"ev:{org}:5:7"]}
+    llm.script = [FINISH, TP.model_copy(update=cited), CONTAIN.model_copy(update=cited)]
+    cases.enqueue((org, "5"), source=f"upload:{owner}")
+    assert run_case(graph, cases, (org, "5")) == "awaiting_approval"
+    return f"{org}:5"
+
+
+@pytest.mark.parametrize("role", ["uploader", "analyst"])
+@pytest.mark.parametrize("approve, status", [(True, "actioned"), (False, "rejected")])
+def test_people_without_the_approver_role_decide_on_their_own_uploads_only(env, monkeypatch, role, approve, status):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, llm = env([FINISH, TP, CONTAIN])
+    run_case(graph, cases, KEY)
+    mine, his = (uploaded_case(graph, cases, llm, who) for who in ("alice", "bob"))
+    client = TestClient(create_app(cases, graph))
+    seen = client.get(f"/cases/{CASE}", headers=tok("alice", role)).json()
+    assert [choose(client, "alice", approve, case, role, seen).status_code for case in (CASE, his)] == [403, 404]
+    assert cases.approvals(CASE) == cases.approvals(his) == []
+    assert choose(client, "alice", approve, mine, "viewer").status_code == 403
+    assert choose(client, "alice", approve, mine, role).json() == {"status": status}
+
+
+def test_a_far_reaching_case_from_an_upload_needs_its_uploader_and_an_admin(env, monkeypatch):
+    monkeypatch.setenv("TRIAGECREW_JWT_KEY", JWT)
+    graph, cases, llm = env([], store=FakeStore(devices=5))
+    case = uploaded_case(graph, cases, llm, "alice")
+    client = TestClient(create_app(cases, graph))
+    page = lambda: client.get(f"/cases/{case}", headers=tok("alice", "uploader"))  # noqa: E731
+    for _ in range(2):  # nobody counts twice
+        assert choose(client, "Alice", True, case, "uploader").json() == {"status": "awaiting_approval"}
+    assert [a["approver"] for a in page().json()["approvals"]] == ["alice"]  # tells the page that they have decided
+    assert choose(client, "root", True, case, "admin", page().json()).json() == {"status": "actioned"}
+    assert "root" not in page().text and [a.get("approver") for a in page().json()["approvals"]] == ["alice", None]
+
+
 def test_analyst_corrects_a_grade_and_can_correct_it_again(api):
     client, cases = api()
     url = f"/cases/{CASE}/grade"

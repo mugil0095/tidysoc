@@ -1,5 +1,5 @@
 // Turns what the server stores into words a person can read. No React here, so `npm test` can check it.
-import type { AuditEvent, Proposal } from "./api.ts";
+import type { AuditEvent, CaseRow, Proposal } from "./api.ts";
 
 // The incident ids as typed in this person's files, by case id. The server has only numbers for them, so this browser
 // keeps them; where it may not, they are known until the page is closed.
@@ -55,6 +55,13 @@ export const escalation = (reason: string | null | undefined) => REASONS[reason 
 /** The agents use the grades' technical names in their text. */
 export const plain = (text: string) =>
   text.replace(/\b(?:a )?True ?Positive\b/g, "a real attack").replace(/\b(?:a )?Benign ?Positive\b/g, "harmless").replace(/\b(?:a )?False ?Positive\b/g, "a false alarm");
+
+/** Somebody's own alerts: only they and the admins get to see the case, and they decide on it. */
+export const uploaded = (c: { case_id: string }) => Number(c.case_id.split(":")[0]) >= 1_000_000;
+
+type Waiting = Pick<CaseRow, "case_id" | "p_tp">;
+/** Sorts what waits for a person: uploaded cases first, then the likeliest attacks. */
+export const firstToDecide = (a: Waiting, b: Waiting) => Number(uploaded(b)) - Number(uploaded(a)) || (b.p_tp ?? 0) - (a.p_tp ?? 0);
 
 /** Which of the four groups on the wall a case belongs to. */
 export type Kind = "auto" | "agents" | "done" | "need" | "busy";
