@@ -181,7 +181,7 @@ def render_phase4(results: Path = R4) -> str:
                     f"labels) | {m['test_macro_f1']:.4f} ({comp.get('version')}: {comp.get('test_macro_f1', 0):.4f}) | "
                     f"{_pct(m['test_tp_missed_rate'])} | {_pct(r['autoclosed_share'])} | "
                     f"{100 * r['tp_autoclosed_upper']:.2f}% | {checks} |")
-    out = ["Candidates, each measured against production (v1) on the same "
+    out = ["Candidates, each measured against v1, in production at the time, on the same "
            f"{cards[0]['metrics']['test_incidents']:,} test incidents (`results/phase4/<version>/`):", "",
            "| Candidate | Trained on | Test macro-F1 (production) | Real attacks misgraded | Auto-closed | "
            "Real attacks auto-closed, upper bound at 95% | Offline checks |",
@@ -353,12 +353,12 @@ def render_headline() -> str:
 
 
 def render_card() -> str:
-    """The model card's numbers: production v1 next to the newest candidate."""
+    """The model card's numbers: v1 next to the newest model."""
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
     cand = load(max(R4.glob("*/candidate_metrics.json"), key=lambda f: int(f.parent.name[1:])))
-    cols = [("v1 (production)", load(R / "metrics.json"), load(R / "router.json")["test"]),
-            (f"{cand['version']} (candidate)", load(R4 / cand["version"] / "metrics.json"), cand["metrics"]["router"])]
+    cols = [("v1", load(R / "metrics.json"), load(R / "router.json")["test"]),
+            (cand["version"], load(R4 / cand["version"] / "metrics.json"), cand["metrics"]["router"])]
     rows = [("Trained on (incidents)", lambda m, r: f"{m['train_incidents']:,}"),
             ("Validation incidents", lambda m, r: f"{m['valid_incidents']:,}"),
             ("Test incidents", lambda m, r: f"{m['test_incidents']:,}"),

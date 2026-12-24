@@ -65,7 +65,7 @@ API under Locust (20 users, 60 s, SQLite, 1 Uvicorn worker): 969 requests, 0 fai
 
 ## Next model and drift
 <!-- phase4:start -->
-Candidates, each measured against production (v1) on the same 303,220 test incidents (`results/phase4/<version>/`):
+Candidates, each measured against v1, in production at the time, on the same 303,220 test incidents (`results/phase4/<version>/`):
 
 | Candidate | Trained on | Test macro-F1 (production) | Real attacks misgraded | Auto-closed | Real attacks auto-closed, upper bound at 95% | Offline checks |
 |---|---|---|---|---|---|---|

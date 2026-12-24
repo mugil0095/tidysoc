@@ -8,7 +8,8 @@ to the agents.
 entity types, verdicts and MITRE ATT&CK techniques, the duration, and how the organisation's and the main detector's past
 incidents were graded.
 
-**Versions.** `models/phase1` is v1, in production. A candidate runs in shadow next to it: it scores the same incidents and
+**Versions.** v3 (`models/v3`) has been in production on the live demo since December 2026. It replaced v1 (`models/phase1`), which a
+fresh install starts with and an admin can roll back to. A candidate first runs in shadow: it scores the same incidents and
 decides nothing.
 
 ## Use
@@ -19,7 +20,7 @@ decides nothing.
 
 ## Results
 <!-- card:start -->
-| On the GUIDE test split | v1 (production) | v3 (candidate) |
+| On the GUIDE test split | v1 | v3 |
 |---|---|---|
 | Trained on (incidents) | 150,014 | 601,041 |
 | Validation incidents | 26,474 | 106,067 |

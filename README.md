@@ -31,7 +31,8 @@ action**.
 - The agents add explanations and a proposed action, not accuracy: macro-F1 0.808 with them, 0.808 without (the same, by design: they may flag the model's grade, not change it).
 <!-- headline:end -->
 
-All numbers come from committed result files; the [detailed results](docs/results.md) include the baselines, the next model
+The model numbers above are v1's. The live demo now runs v3, which scores higher: see the
+[model card](docs/model-card.md). All numbers come from committed result files; the [detailed results](docs/results.md) include the baselines, the next model
 and how to reproduce them.
 
 ## How it works
