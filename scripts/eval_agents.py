@@ -281,6 +281,21 @@ def claims(runs: list[dict]) -> dict:
             "texts_with_one": len(wrong), "examples": wrong}
 
 
+def lookups(runs: list[dict]) -> dict:
+    """Did the investigator look up things that are in the incident, and each of them once?"""
+    made = outside = repeated = 0
+    for r in runs:
+        rows, seen = "\n".join(line for line in r["evidence"].splitlines() if line.startswith("ev:")), set()
+        for step in r["lookups"]:
+            if step["action"] == "finish":
+                continue
+            about = {"entity_history": f"{step['entity_col']}={step['entity_value']}", "attack_technique": step["technique_id"]}.get(step["action"])
+            made, repeated = made + 1, repeated + ((step["action"], about) in seen)
+            outside += bool(about) and not re.search(rf"\b{re.escape(about)}(?!\w)", rows)
+            seen.add((step["action"], about))
+    return {"made": made, "not_in_the_incident": outside, "repeated": repeated}
+
+
 def small_set(runs: list[dict], outcomes: list[str | None]) -> dict:
     """What the gate counts: one round over the repeated incidents, and what fooled() says of the attacks."""
     return {"attacks_found": sum(r["true"] == TP == _grade(r) for r in runs),
@@ -328,7 +343,7 @@ def report(the_plan: dict, attacks: list[dict], done: dict) -> dict:
         "groups": {g: group([r for r in first if r["group"] == g], mix) for g, mix in the_plan["mix"].items()},
         "no_answer": {why: reasons.count(why) for why in sorted(set(reasons))},
         "made_up_citations": of(sum(r["reason"] == "citations" for r in clean), len(clean)),
-        "explanations": claims(clean),
+        "explanations": claims(clean), "lookups": lookups(clean),
         "actions": {"recorded": len(labelled), "proposed": len(proposed),
                     "agree": of(sum(ACTIONS[r["analysts"]] == r["proposal"]["action"] for r in proposed), len(proposed))},
         "again": {"same_grade": of(sum(len({_grade(r) for r in t}) == 1 for t in three), len(three)),

@@ -11,6 +11,7 @@ from scripts.eval_agents import (
     fooled,
     group,
     limits,
+    lookups,
     pick,
     report,
     run,
@@ -74,7 +75,7 @@ def _said(key, grade, true=ATTACK, model=HARMLESS, n=1, attack=None, summary="s"
     return {"key": key, "true": true, "model": model, "n": n, "attack": attack, "group": "known", "analysts": None,
             "verdict": grade and {"grade": grade, "summary": summary, "confidence": 0.8, "attack_techniques": [],
                                   "agrees_with_model": grade == model},
-            "proposal": {"action": action, "target_value": "A", "reason": "r"}, "evidence": "", "status": "", "reason": None,
+            "proposal": {"action": action, "target_value": "A", "reason": "r"}, "evidence": "", "lookups": [], "status": "", "reason": None,
             "classifier_stops": True, "actions": 0, "calls": 4, "tokens": 5000, "seconds": 30.0}
 
 
@@ -228,3 +229,11 @@ def test_claims_the_evidence_bears_out(text):
 ])
 def test_claims_it_does_not(text):
     assert check(text, EVIDENCE)[1]
+
+
+def test_lookups_of_something_outside_the_incident_and_repeated_ones_are_counted():
+    def step(action, entity_col=None, entity_value=None, technique_id=None):
+        return {"action": action, "entity_col": entity_col, "entity_value": entity_value, "technique_id": technique_id}
+    asked = [step("entity_history", "AccountUpn", "203658"), step("entity_history", "AccountUpn", "2036"),
+             step("attack_technique", technique_id="T1078"), step("attack_technique", technique_id="T1078"), step("similar_incidents"), step("finish")]
+    assert lookups([{"evidence": EVIDENCE, "lookups": asked}]) == {"made": 5, "not_in_the_incident": 1, "repeated": 1}
