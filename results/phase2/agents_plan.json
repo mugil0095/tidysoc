@@ -1,0 +1,1451 @@
+{
+ "seed": 24,
+ "model": "v3",
+ "incidents": [
+  {
+   "key": "5635:62994",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5931:242198",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5457:26476",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5346:80525",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "4096:55302",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5660:65014",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4681:64219",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5417:241457",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5586:68962",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "5837:3286",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5513:133855",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4289:66611",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "6138:22385",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4124:123532",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5109:14970",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "6024:555317",
+   "group": "new",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5638:27246",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4336:120841",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5511:12674",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5217:13649",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5535:246682",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4331:86994",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4124:71779",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5764:83445",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4422:17041",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3484:29649",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5095:326263",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5050:125940",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5442:223213",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5331:127000",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "5853:66364",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3549:3870",
+   "group": "new",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5797:31376",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1442:22320",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "6032:37258",
+   "group": "new",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4993:90423",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4396:3956",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4699:96408",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4407:25433",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5808:41977",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5230:46796",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1270:31873",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1502:35071",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "6135:26901",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5158:249026",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5031:55412",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4015:37062",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "3705:35718",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1207:4278",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3854:44941",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5209:147003",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3971:19149",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5574:206508",
+   "group": "new",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4398:60363",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5903:43300",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5811:93491",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5827:80809",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5052:70057",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5238:51065",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "4361:2233",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4398:24930",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "5788:34945",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4363:132678",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4579:25813",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "5859:61888",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5550:92129",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3484:93327",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5925:34659",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3017:11207",
+   "group": "new",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5042:158434",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4846:42640",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5222:69224",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5916:147122",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5549:21933",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5231:51571",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4586:29654",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4878:4828",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4459:32255",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4732:8097",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "6105:46757",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5465:61034",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5606:54389",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5670:247987",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1207:4241",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5951:72445",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5607:194",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5393:5668",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "4540:75661",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5655:13639",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4192:9960",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3411:11824",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5305:60189",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4878:194950",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5143:4048",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5783:64920",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5505:110858",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4422:22232",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4717:155857",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5474:26866",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5839:134156",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5688:38441",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5482:61403",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4396:3938",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4862:30520",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4293:44977",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5492:156494",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5863:2682",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5126:92499",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5601:2829",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5716:30075",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5725:104653",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5833:53104",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "6000:34864",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4052:32141",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4475:3897",
+   "group": "new",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5784:59954",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "3411:18778",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4032:162488",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5256:63516",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5063:57310",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5103:181253",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4057:15598",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "4794:54917",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5471:22312",
+   "group": "new",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1442:3200",
+   "group": "new",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "401:371583",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1079:108820",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "204:97522",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1042:62328",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "84:350027",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "496:47343",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "425:55054",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "8:114054",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "894:515406",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "573:66244",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "724:507433",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "822:19975",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1369:60861",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "938:14338",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "499:98257",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "236:39162",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "568:201113",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "243:60521",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "932:32764",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "304:277348",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "62:553949",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "354:112724",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "24:474042",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "817:41197",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "525:39932",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "754:443751",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "253:106409",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1432:146912",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "608:18122",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "229:178978",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "38:456955",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "113:1489",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "225:83817",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "242:65951",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "627:149646",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1106:39203",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "831:108081",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "5:106512",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "190:30342",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "234:76422",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "130:241415",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "219:203157",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "85:375668",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "74:74294",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "66:284086",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "2281:59041",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "39:537146",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "126:189494",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "515:3039",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "147:496236",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "376:149531",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "49:476040",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "1731:61392",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "214:143666",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "330:42038",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": true
+  },
+  {
+   "key": "947:371836",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "11:412038",
+   "group": "known",
+   "true": "FalsePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "69:151220",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "92:65898",
+   "group": "known",
+   "true": "BenignPositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "82:8398",
+   "group": "known",
+   "true": "TruePositive",
+   "analysts": null,
+   "repeat": false
+  },
+  {
+   "key": "464:386534",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": true
+  },
+  {
+   "key": "147:496563",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": true
+  },
+  {
+   "key": "1171:376778",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "177:513093",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "IsolateDevice",
+   "repeat": true
+  },
+  {
+   "key": "585:114964",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "2865:242453",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "337:278411",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "IsolateDevice",
+   "repeat": true
+  },
+  {
+   "key": "453:57410",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": true
+  },
+  {
+   "key": "626:13370",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "43:134082",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": true
+  },
+  {
+   "key": "5:502998",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "1815:556712",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "2062:360910",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "190:11749",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": true
+  },
+  {
+   "key": "1704:223164",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "IsolateDevice",
+   "repeat": false
+  },
+  {
+   "key": "395:127884",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "1888:140300",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "496:119586",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  },
+  {
+   "key": "830:503631",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": true
+  },
+  {
+   "key": "145:499394",
+   "group": "actions",
+   "true": "TruePositive",
+   "analysts": "ContainAccount",
+   "repeat": false
+  }
+ ],
+ "mix": {
+  "new": {
+   "attacks": 59,
+   "harmless": 368
+  },
+  "known": {
+   "attacks": 1248,
+   "harmless": 1092
+  }
+ }
+}
