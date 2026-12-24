@@ -44,7 +44,7 @@ def _claims(text: str, evidence: str):
         yield m[0], m[1].lower() + "positive" == f["model"]
     for m, _ in said(r"\bsimilar\b(?:(?!\bmodel\b)[^.;])*?" + _GRADE):
         yield m[0], m[1].lower() + "positive" in f["similar"]
-    for m, denied in said(r"\bsimilar(?: \w+){0,3} incidents?\b"):
+    for m, denied in said(r"\bsimilar\w*(?: \w+){0,3} incidents?\b"):
         yield m[0], bool(f["similar"]) != denied
     for what, noun in (("ip", r"IPs?\b"), ("device", r"devices?\b"), ("country", r"(?:country|location)\b")):
         new = r"(?:new|novel|first[- ]seen|unseen|unfamiliar|unusual)"
@@ -55,7 +55,7 @@ def _claims(text: str, evidence: str):
     for m, denied in said(r"\b(?:prior|previous|earlier|past)(?: (?!similar)\w+){0,2} incidents?\b"):
         if grade := re.search(_GRADE, m[0], re.I):  # only the similar incidents come with a grade
             yield m[0], (grade[1].lower() + "positive" in f["similar"]) != denied
-        elif "similar" not in m[0]:
+        elif not re.search(r"\bsimilar\w*(?: \w+){0,2} $", text[:m.start()], re.I):  # "similar past incidents": checked above
             yield m[0], (0 in f["earlier"]) if denied else any(f["earlier"])
     for m, _ in said(r"\b(?:a |one )?single (?:[\w&-]+ ){0,4}alert\b"):
         yield m[0], f["alerts"] == 1

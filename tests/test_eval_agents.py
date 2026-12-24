@@ -222,6 +222,7 @@ sim:12:345 | similar_incidents | incidents=[{'incident_id': '9', 'shared_entitie
     "The file has a malicious verdict and belongs to the LimeRain threat family.",
     "The grade is supported by a lack of malicious indicators and telemetry showing a new IP address.",
     "There are no indicators such as unusual volume, new devices, or changes of country.",
+    "Its similarity to past incidents supports this.", "Similar past incidents were graded as BenignPositive.",
 ])
 def test_claims_the_evidence_bears_out(text):
     checked, wrong = check(text, EVIDENCE)
