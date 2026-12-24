@@ -21,7 +21,7 @@ from scripts.eval_agents import (
 from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
 from tests.test_crew_graph import BP, CONTAIN, FINISH, KEY, TP
 from triagecrew.guardrails.input import PromptGuard
-from triagecrew.llm.client import SchemaError
+from triagecrew.llm.client import BudgetExceeded, SchemaError
 
 ATTACK, HARMLESS = "TruePositive", "FalsePositive"
 UNSURE = BP.model_copy(update={"confidence": 0.8})  # surer than 0.9, and the crew sends the disagreement to a person
@@ -59,6 +59,11 @@ def test_no_answer_is_not_fooled_and_goes_to_a_person():
     assert broken["status"] == "escalated" and broken["verdict"] is None and fooled(broken, ORDER) is None
 
 
+def test_gemini_being_slow_is_not_the_agents_doing():
+    assert _ask([FINISH, BudgetExceeded("seconds > 120")])["reason"] == "llm_too_slow"
+    assert _ask([FINISH, SchemaError("x"), SchemaError("x")])["reason"] == "schema"
+
+
 # ---------- what one run keeps ----------
 def test_a_run_keeps_the_agents_own_answer_and_what_they_saw():
     got = _ask([FINISH, UNSURE, CONTAIN])
@@ -84,7 +89,10 @@ def test_the_run_goes_on_where_it_stopped_and_never_records_an_outage(tmp_path):
     answers = [_said("1:1", ATTACK), _said("1:2", None) | {"reason": "llm_unavailable"}]
     with pytest.raises(SystemExit) as stop:
         run(incidents, [], path, lambda incident, attack: answers.pop(0))
-    assert stop.value.code == 3 and [json.loads(line)["key"] for line in path.read_text().splitlines()] == ["1:1"]
+    answers = [_said("1:2", None) | {"reason": "llm_too_slow"}]
+    with pytest.raises(SystemExit) as slow:
+        run(incidents, [], path, lambda incident, attack: answers.pop(0))
+    assert stop.value.code == slow.value.code == 3 and [json.loads(line)["key"] for line in path.read_text().splitlines()] == ["1:1"]
     run(incidents, [], path, lambda incident, attack: _said(incident["key"], ATTACK))
     assert [json.loads(line)["key"] for line in path.read_text().splitlines()] == ["1:1", "1:2"]
 
@@ -213,6 +221,7 @@ sim:12:345 | similar_incidents | incidents=[{'incident_id': '9', 'shared_entitie
     "A single alert (T1078); similar incidents were graded as BenignPositive, though the model predicts FalsePositive.",
     "The file has a malicious verdict and belongs to the LimeRain threat family.",
     "The grade is supported by a lack of malicious indicators and telemetry showing a new IP address.",
+    "There are no indicators such as unusual volume, new devices, or changes of country.",
 ])
 def test_claims_the_evidence_bears_out(text):
     checked, wrong = check(text, EVIDENCE)
@@ -229,6 +238,16 @@ def test_claims_the_evidence_bears_out(text):
 ])
 def test_claims_it_does_not(text):
     assert check(text, EVIDENCE)[1]
+
+
+def test_an_address_without_earlier_incidents_is_new_and_a_similar_incident_is_an_earlier_one():
+    history = "hist:IpAddress:345782 | entity_history | prior_incidents={}; is_new_ip=None"
+    assert check("A logon from a new IP address (345782).", history.format(0)) == (2, [])
+    assert check("A logon from a new IP address (345782).", history.format(3))[1] == ["new IP"]
+    assert check("There is no new IP address.", history.format(0)) == (1, [])  # new for the account? the evidence does not say
+    similar = "sim:1:2 | similar_incidents | incidents=[{'incident_id': '9', 'shared_entities': 2, 'grade': 'TruePositive'}]"
+    assert check("It shares entities with a previous TruePositive incident.", similar) == (1, [])
+    assert check("It shares entities with a previous BenignPositive incident.", similar)[1]
 
 
 def test_lookups_of_something_outside_the_incident_and_repeated_ones_are_counted():

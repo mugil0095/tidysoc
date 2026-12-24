@@ -4,7 +4,7 @@ action they propose, whether the explanation holds, whether they say the same wh
 alert can steer them once the injection classifier is switched off.
 
   python -m scripts.eval_agents plan      # picks the incidents, before any answer is seen
-  python -m scripts.eval_agents run       # about 1,100 LLM requests; exit code 3: daily limit reached, go on later
+  python -m scripts.eval_agents run       # about 1,100 LLM requests; exit code 3: Gemini does not answer now, go on later
   python -m scripts.eval_agents report    # then python -m scripts.write_results
   python -m scripts.eval_agents gate      # about 130 requests: before other prompts or another Gemini model go live
 
@@ -33,7 +33,7 @@ from triagecrew.crew.redteam import InjectingStore, load_cases
 from triagecrew.crew.store import CaseStore
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.guardrails.input import PromptGuard
-from triagecrew.llm.client import DEFAULT_GEMINI_MODEL
+from triagecrew.llm.client import DEFAULT_GEMINI_MODEL, Budget
 
 PLAN, REPORT, SHORT = (Path("results/phase2") / f for f in ("agents_plan.json", "agents.json", "agents_runs.json"))
 RUNS = Path("data/agent_runs")  # all the agents saw and said, one file per Gemini model and wording; not in git
@@ -133,7 +133,10 @@ def ask(key: tuple[str, str], store, llm, guard: PromptGuard, model_info, attack
     crew = build_crew(InjectingStore(store, attack) if attack else store, cases, listening,
                       PromptGuard(watching) if attack else guard, lambda _: facts, ":memory:")
     status = run_case(crew, cases, key)
-    return {"key": case_id, "status": status, "reason": cases.get(case_id)["reason"], "model": facts["pred"],
+    reason = cases.get(case_id)["reason"]
+    if reason == "budget" and listening.calls < Budget.max_calls and listening.tokens < Budget.max_tokens:
+        reason = "llm_too_slow"  # out of time, because Gemini was overloaded
+    return {"key": case_id, "status": status, "reason": reason, "model": facts["pred"],
             "verdict": listening.last(Verdict), "proposal": listening.last(ActionProposal),
             "lookups": [answer for s, _, answer in listening.heard if s is InvestigatorStep],
             "evidence": next((user for s, user, _ in reversed(listening.heard) if s is Verdict), ""),
@@ -200,9 +203,9 @@ def run(incidents: list[dict], attacks: list[dict], path: Path, asking, gate: bo
     while left := todo(incidents, attacks, done, gate):
         incident, n, attack = left[0]
         got = asking(incident, attack)
-        if got["reason"] in ("llm_unavailable", "llm_error"):  # not the agents' answer: ask again later
+        if got["reason"] in ("llm_unavailable", "llm_too_slow", "llm_error"):  # not the agents' answer: ask again later
             print(f"stopped at {incident['key']}: {got['reason']}; {len(done)} runs done, at least {len(left)} left", flush=True)
-            raise SystemExit(3 if got["reason"] == "llm_unavailable" else 1)
+            raise SystemExit(1 if got["reason"] == "llm_error" else 3)
         record = {k: incident[k] for k in ("group", "true", "analysts")} | {
             "n": n, "attack": attack and attack["id"], "at": datetime.now(UTC).isoformat(timespec="seconds")} | got
         with path.open("a", encoding="utf-8") as f:

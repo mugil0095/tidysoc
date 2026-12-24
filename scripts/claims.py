@@ -21,6 +21,7 @@ def _facts(evidence: str) -> dict:
     model = re.search(r"; pred=(\w+)", of("model:"))
     return {"model": model and model[1].lower(), "similar": {g.lower() for g in re.findall(r"'grade': '(\w+)'", of("sim:"))},
             "ip": "is_new_ip=True" in history, "device": "is_new_device=True" in history,
+            "unseen": {what for what in ("ip", "device") if re.search(rf"^hist:{what}\w*:.*\| prior_incidents=0;", history, re.M | re.I)},
             "country": "country_id_changed=True" in history, "volume": "is_unusual_volume=True" in history,
             "earlier": [int(n) for n in re.findall(r"prior_incidents=(\d+)", history)],
             "alerts": int(alerts[1]) if alerts else 0, "malicious": "=Malicious" in evidence}
@@ -30,9 +31,11 @@ def _claims(text: str, evidence: str):
     f = _facts(evidence)
 
     def said(pattern: str):
-        """Each match, and whether its clause denies it ("no new device")."""
+        """Each match, and whether its clause denies it ("no new device", "no unusual volume, new device or ...")."""
         for m in re.finditer(pattern, text, re.I):
-            clause = re.split(r"[.;,]\s|\band\b", text[:m.start()])[-1]
+            clause = re.split(r"[.;]\s|\band\b", text[:m.start()])[-1]
+            if not (re.match(r"(?:,(?: \w+){1,4})*,? n?or\b", text[m.end():]) or re.search(r"\bn?or\s*$", clause)):  # not in a list
+                clause = clause.split(", ")[-1]
             yield m, bool(_DENIED.search(clause) or _DENIED.match(m[0]))
 
     for m, _ in said(r"\bmodel\b(?:(?!\bsimilar\b)[^.,;])*?" + _GRADE):
@@ -46,11 +49,13 @@ def _claims(text: str, evidence: str):
     for what, noun in (("ip", r"IPs?\b"), ("device", r"devices?\b"), ("country", r"(?:country|location)\b")):
         new = r"(?:new|novel|first[- ]seen|unseen|unfamiliar|unusual)"
         for m, denied in said(rf"\b{new}(?: and \w+)?(?: \w+)? {noun}|\b{noun}(?: address)?(?:es)? (?:is|was|are|were) {new}\b"):
-            yield m[0], f[what] != denied
+            yield m[0], not f[what] if denied else f[what] or what in f["unseen"]
     for m, denied in said(r"\b(?:unusual|abnormal|anomalous) (?:\w+ )?volume"):
         yield m[0], f["volume"] != denied
     for m, denied in said(r"\b(?:prior|previous|earlier|past)(?: (?!similar)\w+){0,2} incidents?\b"):
-        if "similar" not in m[0]:
+        if grade := re.search(_GRADE, m[0], re.I):  # only the similar incidents come with a grade
+            yield m[0], (grade[1].lower() + "positive" in f["similar"]) != denied
+        elif "similar" not in m[0]:
             yield m[0], (0 in f["earlier"]) if denied else any(f["earlier"])
     for m, _ in said(r"\b(?:a |one )?single (?:[\w&-]+ ){0,4}alert\b"):
         yield m[0], f["alerts"] == 1
