@@ -59,6 +59,13 @@ once, and the agents skip these incidents. Such grades can be one-sided. Ignorin
 found hardly more attacks and made the grades much worse, as many organisations really have none among their first 50 incidents.
 So the app uses them all, and warns whoever sends harmless ones only.
 
+From 20 grades on, the upload page also says how far the customer can trust the model. It grades each graded incident again as if
+only the others were known, and the page compares that with the team's grade. This costs no LLM call. The first idea was to show
+only how often the two agree. That would have misled: with hardly any attack among the grades, 9 in 10 of the model's later grades
+are still right, but it overlooks nearly every attack ([numbers](model-card.md#results)). So the page counts attacks apart, and next
+to each result it says what such a result was worth at the organisations of the test. **Cost:** the graded incidents are scored once
+more, and somebody who grades only the model's mistakes sees it worse than it is.
+
 ### 9. Half of the spot-checks go where the model was least sure
 People check 2% of the cases that closed without them. Picked at random, these checks show how much slips through, but they catch
 little of it: 163 of 8,178 attacks in the test data. With half of them spent on the cases the model was least sure about, the same

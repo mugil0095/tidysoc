@@ -133,4 +133,4 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.defender_format   # test incidents written in Microsoft Defender's format, read back and graded
 ```
 v1 to v3 were trained before the light copies of a new customer's incidents were added to the training: for exactly their recipe, check
-out commit `5111420`.
+out commit `5111420`, or make `as_new_customers` return no rows, as was done for v3's part of `new_customer.json`.

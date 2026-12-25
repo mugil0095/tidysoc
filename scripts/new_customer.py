@@ -27,6 +27,9 @@ from triagecrew.router.threshold import choose_threshold
 from triagecrew.score import Scorer
 
 FILE, AFTER = 50, 100  # incidents of each organisation that it grades from, and the ones after them that are measured
+# How trust() groups the organisations. Chosen on others (crc32 % 5 == 1), before these were looked at.
+SAME, FOUND = (0.95, 0.8, 0.6, 0), (0.8, 0.5, 0)
+FEW_ATTACKS = 3  # with fewer among its grades the model hardly found any later on, even where it had found those
 
 
 def train_scorer(evidence: pl.LazyFrame) -> Scorer:
@@ -57,6 +60,41 @@ def measure(scorer: Scorer, evidence: pl.LazyFrame) -> dict:
             "closed": round(closed.mean(), 4), "attacks_closed": int((closed & (feats["label"] == TP)).sum())}
 
 
+def trust(scorer: Scorer, evidence: pl.LazyFrame, graded: pl.DataFrame, rows: pl.LazyFrame) -> dict:
+    """What the comparison on the upload page (CaseStore.agreement) says about the model's next grades. As in the app, the
+    model grades each incident of `graded` knowing only the organisation's others, then the later ones (`rows`) knowing them
+    all. The organisations are grouped by how often the two agreed, and by how many of the attacks it found; `later` is the
+    share of grades it then got right, or of attacks it found (`same_later`: of grades, where few attacks were graded)."""
+    def compared(known: pl.DataFrame, rows: pl.LazyFrame) -> pl.DataFrame:
+        model = scorer.with_history(evidence.join(known.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY))
+        feats, X = model.matrix(rows)
+        pred = pl.Series(LABELS).gather(predict_proba(model.model, X).argmax(axis=1))
+        same, attack = pl.col("label") == pl.col("pred"), pl.col("label") == TP
+        return feats.select("OrgId", "label").with_columns(pred=pred).group_by("OrgId").agg(
+            n=pl.len(), same=same.sum(), attacks=attack.sum(), found=(attack & same).sum())
+
+    graded = graded.with_columns(turn=pl.int_range(pl.len()).over("OrgId"))
+    turns = [graded.filter(pl.col("turn") == i) for i in range(graded["turn"].max() + 1)]
+    own = pl.concat([compared(graded.join(one, on=INCIDENT_KEY, how="anti"),
+                              evidence.join(one.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY)) for one in turns])
+    orgs = own.group_by("OrgId").sum().join(compared(graded, rows), on="OrgId", suffix="_later")
+
+    def group(orgs: pl.DataFrame, hits: str, of: str, **which) -> dict:
+        total = int(orgs[f"{of}_later"].sum())
+        return which | {"organisations": orgs.height, of: total, "later": round(orgs[f"{hits}_later"].sum() / max(total, 1), 4)}
+
+    def groups(orgs: pl.DataFrame, hits: str, of: str, limits: tuple) -> list[dict]:
+        share = pl.col(hits) / pl.col(of)
+        return [group(orgs.filter((share >= low) & (share < high)), hits, of, at_least=low)
+                for low, high in zip(limits, (2, *limits))]
+    few = orgs.filter(pl.col("attacks") < FEW_ATTACKS)
+    return {"graded": len(turns), "agreed": round(orgs["same"].sum() / orgs["n"].sum(), 4),
+            "later": group(orgs, "same", "n")["later"], "same": groups(orgs, "same", "n", SAME),
+            "found": groups(orgs.filter(pl.col("attacks") >= FEW_ATTACKS), "found", "attacks", FOUND),
+            "few_attacks": group(few, "found", "attacks", fewer_than=FEW_ATTACKS)
+            | {"same_later": group(few, "same", "n")["later"]}}
+
+
 def report(scorer: Scorer, evidence: pl.LazyFrame, file: int = FILE, after: int = AFTER) -> dict:
     """`evidence`: the new organisations' rows. `closed`: what the router's threshold would close there without a person
     or the agents; the app does not let it."""
@@ -74,7 +112,8 @@ def report(scorer: Scorer, evidence: pl.LazyFrame, file: int = FILE, after: int 
     return {"organisations": later["OrgId"].n_unique(), "incidents": later.height,
             "attacks": int((later["label"] == TP).sum()),
             "graded": {str(k): after_grading(first, k) for k in (0, *LEARN_AT, file)},
-            "graded_harmless_only": {str(k): after_grading(first.filter(pl.col("label") != TP), k) for k in LEARN_AT}}
+            "graded_harmless_only": {str(k): after_grading(first.filter(pl.col("label") != TP), k) for k in LEARN_AT},
+            "trust": trust(scorer, evidence, first.filter(pl.int_range(pl.len()).over("OrgId") < LEARN_AT[-1]), rows)}
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from pathlib import Path
 from triagecrew.crew.graph import TP, kept_status, no_proposal_yet, run_case
 from triagecrew.crew.store import (
     ACTIVITY,
+    COMPARED,
     DB_ERRORS,
     FIRST_UPLOAD_ORG,
     FOUND,
@@ -114,6 +115,12 @@ class ShadowModel:
             self.cases.audit(f"model:{version}", "shadow_loaded")
 
 
+def dealt_with(cases: CaseStore, case: dict) -> bool:
+    """A person has decided or graded the case, or the safety check has stopped it: the worker leaves it as it is."""
+    return bool(case["status"] in ("actioned", "rejected", "deciding") or (case["reason"] or "").startswith("input_guard")
+                or cases.labels(case["case_id"]) or cases.approvals(case["case_id"]))
+
+
 def start_over(cases: CaseStore, case_id: str, info: dict, reason: str) -> bool:
     """A finished case was scored again (`info`), with its organisation's own grades or with new alerts: True if it has
     to be investigated again, and is the worker's. Own grades: only if the grade changed. New alerts: always, except that
@@ -123,8 +130,9 @@ def start_over(cases: CaseStore, case_id: str, info: dict, reason: str) -> bool:
     case = cases.get(case_id)
     if not case or no_proposal_yet(case):  # also one that was cut off after it had started over
         return True
-    if (case["status"] in ("actioned", "rejected", "deciding") or (case["reason"] or "").startswith("input_guard")
-            or cases.labels(case_id) or cases.approvals(case_id)):
+    if dealt_with(cases, case):
+        if "own_grades" in info:  # an uploader's
+            cases.audit(case_id, COMPARED, **info)
         return False
     if reason == NEW_ALERTS:
         again = info["pred"] == TP or case["status"] not in ("awaiting_approval", "escalated")
@@ -166,9 +174,10 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             status = "escalated"
         cases.finish_job(job["job_id"], "done", status)
         # what came in meanwhile: add_alerts(), grade_again() and attack_found() pass over a job that is being worked on
+        graded = bool(cases.labels(case_id))  # counts for the next step, though the model is not told
         if alerts() > seen:
             cases.run_again(case_id, NEW_ALERTS)
-        elif learned(len(cases.history(key).get("grades", ()))) > learned(info.get("own_grades", 0)):
+        elif learned(len(cases.history(key).get("grades", ())) + graded) > learned(info.get("own_grades", 0) + graded):
             cases.run_again(case_id, OWN_GRADES)
         elif cases.attacks_found([case_id]) and (cases.reopen(case_id) or cases.get(case_id)["status"] == "investigating"):
             cases.run_again(case_id, FOUND)
@@ -229,7 +238,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         case = cases.get(case_id)
         if not case:
             cases.create(case_id, *key)
-        if job["reason"] != FOUND or not case or no_proposal_yet(case):  # else a person has decided it
+        if not case or no_proposal_yet(case) or not dealt_with(cases, case):
             cases.update(case_id, status="escalated", reason="worker_error")
             cases.audit(case_id, "escalated", reason="worker_error", error=type(e).__name__,
                         trace=traceback.format_exc(limit=3))

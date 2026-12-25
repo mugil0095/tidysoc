@@ -54,6 +54,7 @@ FOUND = "attack found"  # a job's reason: a person called the case a real attack
 LINKED = "linked_attack"  # why a closed case waits for a person after all: it shares an alert with a found attack
 GRADED = "graded_in_file"  # why a person has closed a case from the start: it came with their grade
 GRADINGS = ("routed_to_crew", "auto_closed", "graded_again", "graded_before")  # the audit events that carry the model's grade
+COMPARED = "compared"  # one more, never shown as the case's grade: what the model says now of a case that people dealt with
 
 
 def learned(grades: int) -> int:
@@ -406,18 +407,36 @@ class CaseStore:
     def grade_again(self, org_id: int) -> int:
         """After a grade in an uploader's organisation: at each step of LEARN_AT its other finished cases go back in the
         queue, to be scored with the grades so far. Returns how many. A step counts once, whatever is graded anew after
-        it: every pass can cost LLM quota."""
+        it: every pass can cost LLM quota. At the last step the graded cases go back too, which costs none: many were
+        scored when the model knew little, and agreement() needs what it says now."""
         graded, thread = len(self.own_grades(org_id)), f"upload:{org_id}"
         earlier = [json.loads(e["detail_json"])["grades"] for e in self.audit_log(thread) if e["event"] == "graded_again"]
         if learned(graded) <= learned(max(earlier, default=0)):
             return 0
-        n = self._x("UPDATE jobs SET status = 'queued', reason = ?, not_before = 0, updated_at = ? "
-                    "WHERE status IN ('done', 'failed') AND case_key NOT IN (SELECT case_id FROM labels) "
+        back = ("UPDATE jobs SET status = 'queued', reason = ?, not_before = 0, updated_at = ? "
+                "WHERE status IN ('done', 'failed') AND case_key ")
+        n = self._x(back + "NOT IN (SELECT case_id FROM labels) "
                     "AND case_key IN (SELECT case_id FROM cases WHERE org_id = ? AND status IN "
                     "('auto_closed', 'closed_no_action', 'awaiting_approval', 'escalated'))",
                     (OWN_GRADES, time.time(), str(org_id)))
+        if learned(graded) == len(LEARN_AT):
+            self._x(back + "IN (SELECT case_id FROM labels WHERE case_id LIKE ?)", (OWN_GRADES, time.time(), f"{org_id}:%"))
         self.audit(thread, "graded_again", grades=graded, cases=n)
         return n
+
+    def agreement(self, org_id: int) -> dict[str, int]:
+        """How the model's grades compare with those that people gave in an uploader's organisation. It never knew the grade
+        it is compared with (history()), and it knew nearly LEARN_AT[-1] others: with fewer it was worse than it is now.
+        What this says about its next grades: scripts/new_customer.py.
+        shortcut: after a promotion the incidents compared before keep the old model's grade; add its version if that matters."""
+        said = {e["case_id"]: json.loads(e["detail_json"]) for e in self._rows(
+            f"SELECT case_id, detail_json FROM audit WHERE event IN ({', '.join('?' * (len(GRADINGS) + 1))}) "
+            "AND case_id LIKE ? ORDER BY seq", (*GRADINGS, COMPARED, f"{org_id}:%"))}
+        both = [(grade, said[case]["pred"]) for case, grade in self.own_grades(org_id).items()
+                if said.get(case, {}).get("own_grades", 0) >= LEARN_AT[-1] - 1]
+        attacks = [pred for grade, pred in both if grade == "TruePositive"]
+        return {"compared": len(both), "same": sum(grade == pred for grade, pred in both),
+                "attacks": len(attacks), "found": attacks.count("TruePositive")}
 
     def add_alerts(self, rows: dict[str, int]) -> list[str]:
         """After a later file added rows to incidents sent before ({case: how many}): the finished cases go back in the

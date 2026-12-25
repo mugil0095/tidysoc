@@ -384,6 +384,24 @@ def render_headline() -> str:
     ])
 
 
+def trust_table(by_model: dict[str, dict]) -> list[str]:
+    """What the comparison on the upload page was worth later: trust() in scripts/new_customer.py."""
+    tests = [m["trust"] for m in by_model.values()]
+
+    def rows(name: str, groups: list[list[dict]]) -> list[str]:
+        lows = [f"{g['at_least']:.0%}" for g in groups[0]]
+        shares = [f"at least {lows[0]}", *(f"{low} to {high}" for high, low in zip(lows, lows[1:-1])), f"less than {lows[-2]}"]
+        return [f"| {name.format(share)} | {' | '.join(map(cell, same))} |" for share, same in zip(shares, zip(*groups))]
+
+    def cell(g: dict) -> str:
+        return f"{_pct(g['later'])} ({g['organisations']})"
+    few = [t["few_attacks"] for t in tests]
+    return [f"| After {tests[0]['graded']} graded incidents (in brackets: organisations) | {' | '.join(by_model)} |", "|---|" + "---|" * len(tests),
+            *rows("Same grade as the team for {}: later incidents graded right", [t["same"] for t in tests]),
+            *rows("Found {} of the attacks: later attacks found", [t["found"] for t in tests]),
+            f"| Fewer than {few[0]['fewer_than']} attacks among them: later attacks found | {' | '.join(map(cell, few))} |"]
+
+
 def render_card() -> str:
     """The model card's numbers: v1, the model in production and the next one."""
     def load(f: Path) -> dict:
@@ -435,6 +453,15 @@ def render_card() -> str:
             f"picked at random. With harmless ones alone it would miss nearly all real attacks after 5 and 20 grades ({harmless}), "
             "so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. "
             "The threshold would go over its 1% limit, so for uploads the app does not use it.", "",
+            f"**How far that customer can trust it.** From {own['trust']['graded']} grades on, the upload page compares the model with "
+            "the team: it grades each graded incident as if only the others were known. What such a result was worth on the later "
+            "incidents of the same organisations:", "", *trust_table(by_model), "",
+            f"The comparison is a little too optimistic: on average {LIVE} gave {_pct(own['trust']['agreed'])} of these incidents the "
+            f"team's grade, and {_pct(own['trust']['later'])} of the later ones. And agreeing says little about attacks. Where fewer "
+            f"than {own['trust']['few_attacks']['fewer_than']} of the graded incidents were attacks, {LIVE} still graded "
+            f"{_pct(own['trust']['few_attacks']['same_later'])} of the later ones right, but it found only "
+            f"{_pct(own['trust']['few_attacks']['later'])} of the attacks among them. So the page counts attacks apart, and says when "
+            "there were too few to tell.", "",
             f"**Microsoft Defender's own format** carries what the model needs: {form['incidents']:,} test incidents written in it "
             f"and read back by the importer got the same grade in {100 * form['same_grade']:.2f}% of the cases (v3; macro-F1 "
             f"{form['macro_f1']['before']:.3f} before, {form['macro_f1']['after']:.3f} after; `python -m scripts.defender_format`). "
@@ -469,11 +496,12 @@ def web_facts() -> str:
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
     router, orgs, red = load(R / "router.json"), load(R / "new_orgs.json"), load(R2 / "redteam.json")
+    customer = load(R4 / "new_customer.json")[LIVE]
     return json.dumps({
         "test_incidents": router["test"]["cases"], "autoclosed_share": router["test"]["autoclosed_share"],
         "tp_autoclosed_rate": router["test"]["tp_autoclosed_rate"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
         "redteam_passed": red["passed"], "redteam_cases": red["cases"], "macro_f1_known": orgs["known"]["macro_f1"],
-        "new_customer": load(R4 / "new_customer.json")[LIVE]["graded"]}, indent=2) + "\n"
+        "new_customer": customer["graded"], "trust": customer["trust"]}, indent=2) + "\n"
 
 
 def main() -> None:

@@ -292,6 +292,61 @@ def test_a_case_a_person_or_the_safety_check_has_dealt_with_is_never_started_ove
     assert {k: after[k] for k in ("status", "reason", "proposal_json")} == {
         k: before[k] for k in ("status", "reason", "proposal_json")} and llm.calls == calls
     assert cases.approvals(case) == [] or status in ("awaiting_approval", "rejected")
+    # what the model says now is kept for the comparison with people, and the grade it acted on stays on the page
+    last = cases.audit_log(case)[-1]
+    assert (last["event"], json.loads(last["detail_json"])["pred"]) == ("compared", BP.grade)
+    assert cases.gradings()[case]["pred"] == TP.grade
+
+
+def test_after_the_last_step_the_model_is_compared_with_every_grade_given_before(env):
+    graph, cases, llm = env([FINISH, TP9, CONTAIN9])
+    org = cases.tenant_org("alice")
+    assert str(org) == NEW
+    asked = []
+
+    def model(key, features=False):
+        grades = cases.history(key)["grades"]
+        asked.append(key[1] in grades)
+        return says(BP.grade, own_grades=len(grades))(key, features)
+
+    def run():
+        return [process(job, cases, model, graph, rng=random.Random(0)) for job in iter(lambda: cases.claim_job("w"), None)]
+    for i in range(LEARN_AT[-1]):  # scored when the model knew little, then closed, then graded here
+        cases.enqueue((NEW, str(i)), "upload:alice")
+        cases.create(f"{NEW}:{i}", NEW, str(i))
+        cases.update(f"{NEW}:{i}", status="closed_no_action")
+        cases.audit(f"{NEW}:{i}", "routed_to_crew", pred=TP.grade, own_grades=0)
+        cases.finish_job(cases.claim_job("w")["job_id"], "done")
+    cases.record_grades({f"{NEW}:9": TP.grade}, "alice", "uploader", "correction")
+    assert run() == ["awaiting_approval"]  # the agents found an action for the attack
+    before, calls = cases.list_cases(), llm.calls
+    for i in {*range(LEARN_AT[-1])} - {9}:  # faster than the worker, which has most of them in its queue since the fifth
+        assert cases.agreement(org)["compared"] == 0
+        cases.record_grades({f"{NEW}:{i}": BP.grade}, "alice", "uploader", "correction")
+        cases.grade_again(org)
+    assert sorted(run()) == ["awaiting_approval"] + ["closed_no_action"] * (LEARN_AT[-1] - 1)
+    assert cases.agreement(org) == {"compared": LEARN_AT[-1], "same": LEARN_AT[-1] - 1, "attacks": 1, "found": 0}
+    assert cases.list_cases() == before and llm.calls == calls and not cases.jobs("queued")  # compared, nothing else
+    assert not any(asked)  # it never knew the grade it is compared with
+
+
+def test_a_grade_that_reaches_the_last_step_while_a_graded_case_is_scored_is_not_missed(env):
+    graph, cases, _ = env([])
+
+    def grade(*incidents):
+        for i in incidents:
+            cases.add_label(f"{NEW}:{i}", BP.grade, "alice", "uploader", "correction")
+
+    def model(key, features=False):
+        info = says(BP.grade, own_grades=len(cases.history(key)["grades"]))(key, features)
+        grade(LEARN_AT[-1])  # the last one that was missing
+        return info
+    grade(*range(LEARN_AT[-1] - 1))
+    cases.create(f"{NEW}:9", NEW, "9", status="closed_by_person")
+    work(cases, graph, model, OWN_GRADES)
+    assert cases.agreement(FIRST_UPLOAD_ORG)["compared"] == 0 and len(cases.jobs("queued")) == 1
+    work(cases, graph, model)
+    assert cases.agreement(FIRST_UPLOAD_ORG)["compared"] == 1 and not cases.jobs("queued")
 
 
 def test_grades_that_arrive_during_an_investigation_reach_that_case_too(env, monkeypatch):
@@ -423,16 +478,33 @@ def test_an_attack_from_a_file_that_is_graded_again_here_gets_an_action_to_appro
     assert process(cases.claim_job("w"), cases, says(TP.grade), graph, rng=random.Random(0)) == "awaiting_approval"
 
 
-def test_an_error_while_linked_cases_are_looked_for_leaves_a_persons_decision_alone(env):
+@pytest.mark.parametrize("reason", [FOUND, OWN_GRADES, NEW_ALERTS])
+def test_an_error_while_a_decided_case_is_scored_again_leaves_the_persons_decision_alone(env, reason):
     graph, cases, _ = env([])
     cases.create("1:2", "1", "2")
     cases.update("1:2", status="closed_by_person")
     cases.add_label("1:2", TP.grade, "carol", "analyst", "correction")
-    cases.attack_found("1:2")
+    assert cases.run_again("1:2", reason)
 
     def broken(key, features=False):
         raise RuntimeError("scorer down")
     assert take(cases, graph, broken) == "failed" and cases.get("1:2")["status"] == "closed_by_person"
+
+
+@pytest.mark.parametrize("reason", [FOUND, OWN_GRADES, NEW_ALERTS])
+def test_an_error_on_a_finished_case_that_still_needs_a_look_hands_it_to_a_person(env, reason):
+    graph, cases, _ = env([])
+    cases.create("1:2", "1", "2", status="closed_no_action")
+    if reason == FOUND:  # the agents are to look for an action
+        cases.add_label("1:2", TP.grade, "carol", "analyst", "spot_check")
+        cases.attack_found("1:2")
+    else:  # nobody has decided it
+        assert cases.run_again("1:2", reason)
+
+    def broken(key, features=False):
+        raise RuntimeError("scorer down")
+    assert take(cases, graph, broken) == "failed"
+    assert (cases.get("1:2")["status"], cases.get("1:2")["reason"]) == ("escalated", "worker_error")
 
 
 def test_a_case_left_investigating_is_closed_when_its_reclaimed_job_takes_the_fast_path(env):

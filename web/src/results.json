@@ -31,5 +31,63 @@
       "closed": 0.4672,
       "attacks_closed": 85
     }
+  },
+  "trust": {
+    "graded": 20,
+    "agreed": 0.8756,
+    "later": 0.8493,
+    "same": [
+      {
+        "at_least": 0.95,
+        "organisations": 145,
+        "n": 10795,
+        "later": 0.9386
+      },
+      {
+        "at_least": 0.8,
+        "organisations": 78,
+        "n": 5314,
+        "later": 0.8175
+      },
+      {
+        "at_least": 0.6,
+        "organisations": 48,
+        "n": 3614,
+        "later": 0.6793
+      },
+      {
+        "at_least": 0,
+        "organisations": 14,
+        "n": 958,
+        "later": 0.6618
+      }
+    ],
+    "found": [
+      {
+        "at_least": 0.8,
+        "organisations": 60,
+        "attacks": 2762,
+        "later": 0.954
+      },
+      {
+        "at_least": 0.5,
+        "organisations": 15,
+        "attacks": 258,
+        "later": 0.5814
+      },
+      {
+        "at_least": 0,
+        "organisations": 37,
+        "attacks": 687,
+        "later": 0.2504
+      }
+    ],
+    "few_attacks": {
+      "fewer_than": 3,
+      "organisations": 173,
+      "attacks": 356,
+      "later": 0.014,
+      "same_later": 0.8996
+    }
   }
 }

@@ -511,7 +511,8 @@ def test_uploaders_teach_the_model_with_their_own_incidents_only(api, tmp_path, 
         head, row = CSV.split(b"\n")[:2]
         body = b"\n".join([head, *(row.replace(b"INC-9", b"INC-%d" % i) for i in range(incidents))])
         return client.post("/alerts", content=body, headers=who | {"Content-Type": "text/csv"}).json()
-    assert progress(alice) == {"graded": 0, "steps": [5, 20], "next": []} and cases.org_owners() == {}  # looking is free
+    nothing = {"agreement": {"compared": 0, "same": 0, "attacks": 0, "found": 0}}
+    assert progress(alice) == {"graded": 0, "steps": [5, 20], "next": []} | nothing and cases.org_owners() == {}  # looking is free
     assert client.get("/alerts/grades", headers=tok("v", "viewer")).status_code == 403
     up, other = upload(alice, 30), upload(bob, 1)
     mine, his = [f"{r['org_id']}:{i}" for r in (up, other) for i in r["incidents"]][:30], next(iter(other["typed"]))
@@ -520,7 +521,7 @@ def test_uploaders_teach_the_model_with_their_own_incidents_only(api, tmp_path, 
     first = progress(alice)["next"]
     assert len(first) == 5 and set(first) < set(mine) and first != sorted(mine)[:5]  # the app picks, whatever the order
     assert grade(alice, first[0]) == 200  # the worker has not got to it yet
-    assert progress(alice) == {"graded": 1, "steps": [5, 20], "next": first[1:]}
+    assert progress(alice) == {"graded": 1, "steps": [5, 20], "next": first[1:]} | nothing
     assert grade(alice, first[0], "TruePositive") == 200 and progress(alice)["graded"] == 1  # corrected
     assert [grade(alice, case) for case in (his, CASE, f"{up['org_id']}:1")] == [404, 403, 404]
     assert grade(bob, first[0]) == grade(tok("carol", "analyst"), first[0]) == 404
@@ -536,7 +537,11 @@ def test_uploaders_teach_the_model_with_their_own_incidents_only(api, tmp_path, 
     assert second["graded"] == 5 and len(second["next"]) == 5 and not set(first) & set(second["next"])
     for _ in range(3):
         assert {grade(alice, case) for case in progress(alice)["next"]} == {200}
-    assert progress(alice) == {"graded": 20, "steps": [5, 20], "next": []}
+    assert progress(alice) == {"graded": 20, "steps": [5, 20], "next": []} | nothing
+    cases.audit(first[0], "compared", pred="TruePositive", own_grades=19)
+    cases.audit(first[1], "compared", pred="TruePositive", own_grades=19)
+    assert progress(alice)["agreement"] == {"compared": 2, "same": 1, "attacks": 1, "found": 1}
+    assert progress(bob)["agreement"] == nothing["agreement"]
 
 
 def test_model_health_compares_recent_incidents_with_the_reference(env, monkeypatch):

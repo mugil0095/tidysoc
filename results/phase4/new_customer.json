@@ -42,6 +42,64 @@
         "closed": 0.5213,
         "attacks_closed": 587
       }
+    },
+    "trust": {
+      "graded": 20,
+      "agreed": 0.8756,
+      "later": 0.8493,
+      "same": [
+        {
+          "at_least": 0.95,
+          "organisations": 145,
+          "n": 10795,
+          "later": 0.9386
+        },
+        {
+          "at_least": 0.8,
+          "organisations": 78,
+          "n": 5314,
+          "later": 0.8175
+        },
+        {
+          "at_least": 0.6,
+          "organisations": 48,
+          "n": 3614,
+          "later": 0.6793
+        },
+        {
+          "at_least": 0,
+          "organisations": 14,
+          "n": 958,
+          "later": 0.6618
+        }
+      ],
+      "found": [
+        {
+          "at_least": 0.8,
+          "organisations": 60,
+          "attacks": 2762,
+          "later": 0.954
+        },
+        {
+          "at_least": 0.5,
+          "organisations": 15,
+          "attacks": 258,
+          "later": 0.5814
+        },
+        {
+          "at_least": 0,
+          "organisations": 37,
+          "attacks": 687,
+          "later": 0.2504
+        }
+      ],
+      "few_attacks": {
+        "fewer_than": 3,
+        "organisations": 173,
+        "attacks": 356,
+        "later": 0.014,
+        "same_later": 0.8996
+      }
     }
   },
   "v4": {
@@ -86,6 +144,64 @@
         "tp_missed_rate": 0.9161,
         "closed": 0.6468,
         "attacks_closed": 786
+      }
+    },
+    "trust": {
+      "graded": 20,
+      "agreed": 0.8912,
+      "later": 0.8564,
+      "same": [
+        {
+          "at_least": 0.95,
+          "organisations": 163,
+          "n": 11995,
+          "later": 0.9369
+        },
+        {
+          "at_least": 0.8,
+          "organisations": 72,
+          "n": 4967,
+          "later": 0.7987
+        },
+        {
+          "at_least": 0.6,
+          "organisations": 34,
+          "n": 2814,
+          "later": 0.6866
+        },
+        {
+          "at_least": 0,
+          "organisations": 16,
+          "n": 905,
+          "later": 0.6343
+        }
+      ],
+      "found": [
+        {
+          "at_least": 0.8,
+          "organisations": 68,
+          "attacks": 2843,
+          "later": 0.9581
+        },
+        {
+          "at_least": 0.5,
+          "organisations": 14,
+          "attacks": 273,
+          "later": 0.8498
+        },
+        {
+          "at_least": 0,
+          "organisations": 30,
+          "attacks": 591,
+          "later": 0.3367
+        }
+      ],
+      "few_attacks": {
+        "fewer_than": 3,
+        "organisations": 173,
+        "attacks": 356,
+        "later": 0.0758,
+        "same_later": 0.8978
       }
     }
   }

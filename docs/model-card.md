@@ -59,6 +59,21 @@ and decides nothing.
 
 It starts lower than in the table above. Most new organisations there have one or two incidents, from detectors the model knows. Here the detectors are new to it as well, as they are in the app. The incidents to grade were picked at random. With harmless ones alone it would miss nearly all real attacks after 5 and 20 grades (v3: 96.0% and 97.7%; v4: 91.7% and 91.6%), so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. The threshold would go over its 1% limit, so for uploads the app does not use it.
 
+**How far that customer can trust it.** From 20 grades on, the upload page compares the model with the team: it grades each graded incident as if only the others were known. What such a result was worth on the later incidents of the same organisations:
+
+| After 20 graded incidents (in brackets: organisations) | v3 | v4 |
+|---|---|---|
+| Same grade as the team for at least 95%: later incidents graded right | 93.9% (145) | 93.7% (163) |
+| Same grade as the team for 80% to 95%: later incidents graded right | 81.8% (78) | 79.9% (72) |
+| Same grade as the team for 60% to 80%: later incidents graded right | 67.9% (48) | 68.7% (34) |
+| Same grade as the team for less than 60%: later incidents graded right | 66.2% (14) | 63.4% (16) |
+| Found at least 80% of the attacks: later attacks found | 95.4% (60) | 95.8% (68) |
+| Found 50% to 80% of the attacks: later attacks found | 58.1% (15) | 85.0% (14) |
+| Found less than 50% of the attacks: later attacks found | 25.0% (37) | 33.7% (30) |
+| Fewer than 3 attacks among them: later attacks found | 1.4% (173) | 7.6% (173) |
+
+The comparison is a little too optimistic: on average v3 gave 87.6% of these incidents the team's grade, and 84.9% of the later ones. And agreeing says little about attacks. Where fewer than 3 of the graded incidents were attacks, v3 still graded 90.0% of the later ones right, but it found only 1.4% of the attacks among them. So the page counts attacks apart, and says when there were too few to tell.
+
 **Microsoft Defender's own format** carries what the model needs: 20,000 test incidents written in it and read back by the importer got the same grade in 100.00% of the cases (v3; macro-F1 0.926 before, 0.926 after; `python -m scripts.defender_format`). The importer follows Microsoft's documentation; an export from a real Defender tenant has not been tried.
 <!-- card:end -->
 

@@ -49,7 +49,7 @@ and how to reproduce them.
 6. **Learn.** People's corrections become training labels. A new model first runs in shadow next to the current one, and only
    an admin can promote it, after four checks. Whoever uploads their own alerts, as a CSV file or an export from Microsoft
    Defender, grades a few of them or sends the grades their team gave before. The model uses those for that organisation only,
-   without a new training run.
+   without a new training run. From 20 grades on, the upload page shows how far the model can be trusted there.
 
 The data is [Microsoft GUIDE](https://www.kaggle.com/datasets/Microsoft/microsoft-security-incident-prediction): real,
 anonymised incidents graded by security analysts (CDLA-Permissive-2.0). The idea follows Microsoft's

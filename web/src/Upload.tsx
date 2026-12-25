@@ -4,10 +4,10 @@ import { GradeForm } from "./Case.tsx";
 import defenderExample from "./defender-example.json?url";
 import r from "./results.json"; // written by scripts/write_results.py from results/
 import { Loaded, useAction, useData } from "./ui.tsx";
-import { caseName, percent, type Received, received, remember } from "./words.ts";
+import { type Agreement, caseName, percent, type Received, received, remember, worth } from "./words.ts";
 
 type Format = { max_incidents?: number; files_a_day?: number; max_rows: number; max_bytes: number; required: string[]; kept_as_typed: string[]; template: string };
-type Progress = { graded: number; steps: number[]; next: string[] };
+type Progress = { graded: number; steps: number[]; next: string[]; agreement: Agreement };
 
 /** One handful of incidents. The list stays as it is while they are graded, so it does not jump under the mouse. */
 function Handful({ next, graded }: { next: string[]; graded: () => void }) {
@@ -25,21 +25,42 @@ function Handful({ next, graded }: { next: string[]; graded: () => void }) {
   );
 }
 
+/** How often the model agrees with the team, once it knows the organisation: with fewer grades it says little. */
+function Trust({ a, graded, least }: { a: Agreement; graded: number; least: number }) {
+  return (
+    <section className="panel">
+      <h2>How far can you trust it?</h2>
+      {a.compared < least ? <p>The model is being compared with your grades: {a.compared} of {graded} so far. Look again in a few minutes.</p> : (
+        <>
+          <ul className="facts">
+            <li><b>{a.same} of {a.compared}</b>incidents got the same grade from the model as from your team. It had not been told yours.</li>
+            {a.attacks > 0 && <li><b>{a.found} of {a.attacks}</b>real attacks were found.</li>}
+          </ul>
+          <p>{worth(a, r.trust)}</p>
+          <p className="fine">The test: {r.trust.same.reduce((n, g) => n + g.organisations, 0)} organisations that were new to the model. It agreed with {percent(r.trust.agreed)} of their grades and got {percent(r.trust.later)} of the next ones right, so this comparison is a little too optimistic. If your team grades only what the model got wrong, it looks worse here than it is.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Teach() {
   const { data: p, error, reload } = useData<Progress>("/alerts/grades");
   const goal = p?.steps.find((s) => s > p.graded) ?? p?.graded ?? 0;
+  const last = p?.steps.at(-1) ?? 0;
   return (
-    <Loaded error={error} ready={!!p} reload={reload}>{p && (p.graded > 0 || p.next.length > 0) && (
+    <Loaded error={error} ready={!!p} reload={reload}>{p && (p.graded > 0 || p.next.length > 0) && (<>
       <section className={p.next.length ? "panel act" : "panel"}>
         {p.next.length > 0 && <span className="flag"><i />Needs you</span>}
         <h2>Teach it your organisation</h2>
         <p>{p.graded >= p.steps[0] ? "It has learned from your grades, and your other incidents are graded with them." : "Say what these incidents really were. The model learns from your answers."}</p>
         <div className="gauge" role="img" aria-label={`${p.graded} of ${goal} graded`}><i style={{ width: `${(100 * p.graded) / goal}%` }} /></div>
-        <p>{p.graded} of {goal} graded.{p.graded < goal && !p.next.length && " Upload more incidents to go on."}</p>
+        <p>{p.graded} of {goal} graded.{p.graded < goal && !p.next.length && " Upload more incidents to go on."}{p.graded < last && ` After ${last} you see here how far you can trust it.`}</p>
         <Handful key={Math.floor(p.graded / p.steps[0])} next={p.next} graded={reload} />
         <p className="fine">The app picks them at random. From harmless ones alone it would learn to miss attacks. Your grades count for your organisation only.</p>
       </section>
-    )}</Loaded>
+      {p.graded >= last && <Trust a={p.agreement} graded={p.graded} least={last} />}
+    </>)}</Loaded>
   );
 }
 

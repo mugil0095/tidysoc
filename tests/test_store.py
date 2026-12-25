@@ -134,6 +134,8 @@ def test_other_cases_go_back_in_the_queue_once_at_each_step(url):
         case(org, i, status)
     case(org, 301, "closed_no_action", job="running")
     case(other, 401, "closed_no_action")
+    case(other, 402, "closed_by_person")
+    s.add_label(f"{other}:402", "FalsePositive", "bob", "uploader", "correction")
     for i in range(1, second + 1):
         case(org, i, "closed_no_action")
 
@@ -149,8 +151,37 @@ def test_other_cases_go_back_in_the_queue_once_at_each_step(url):
     assert grade(first) == grade(1) == (0, [])  # graded anew: nothing is learned twice, and no quota is burnt
     s.audit(f"upload:{org}", "graded_again", grades=first, cases=0)  # two people's fifth grade at the same moment
     assert [grade(i)[0] for i in range(first + 1, second)] == [0] * (second - first - 1)
-    assert grade(second) == (4, finished)
+    # at the last step the graded ones too, to compare the model with their grades; they are not counted
+    assert grade(second) == (4, sorted(finished + [f"{org}:{i}" for i in range(1, second + 1)]))
     assert s.grade_again(other) == 0
+
+
+def test_the_model_is_compared_with_people_where_it_knew_enough_other_grades(url):
+    s = CaseStore(url)
+    tp, bp, fp, enough = "TruePositive", "BenignPositive", "FalsePositive", LEARN_AT[-1] - 1
+    org = s.tenant_org("alice")
+    assert s.agreement(org) == {"compared": 0, "same": 0, "attacks": 0, "found": 0}
+
+    def case(i, event, pred, own_grades=enough, org=org):
+        s.audit(f"{org}:{i}", event, pred=pred, own_grades=own_grades)
+
+    def label(i, grade, org=org):
+        s.add_label(f"{org}:{i}", grade, "alice", "uploader", "correction")
+    for i, event, pred, grade in ((1, "graded_before", tp, tp), (2, "routed_to_crew", bp, tp), (3, "graded_again", fp, fp),
+                                  (4, "compared", bp, fp)):
+        case(i, event, pred)
+        label(i, grade)
+    assert s.agreement(org) == {"compared": 4, "same": 2, "attacks": 2, "found": 1}
+    case(4, "compared", fp)  # the latest of each counts
+    label(3, tp)
+    assert s.agreement(org) == {"compared": 4, "same": 2, "attacks": 3, "found": 1}
+    case(5, "graded_before", bp, own_grades=enough - 1)  # it knew too little of the organisation then
+    label(5, tp)
+    label(6, tp)  # not looked at yet
+    case(7, "graded_before", tp)  # nobody graded it
+    case(8, "compared", tp, org=org + 1)  # somebody else's
+    label(8, tp, org=org + 1)
+    assert s.agreement(org) == {"compared": 4, "same": 2, "attacks": 3, "found": 1}
 
 
 def test_new_alerts_put_cases_back_in_the_queue_and_name_those_a_person_dealt_with(url):

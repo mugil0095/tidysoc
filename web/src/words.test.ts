@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, outcome, plain, received, remember, steps, topReasons, unsettled } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, outcome, plain, received, remember, steps, topReasons, unsettled, worth } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -131,6 +131,26 @@ test("the uploader is told what happens with the graded incidents, and warned if
   assert.match(received({ ...got, graded: { TruePositive: 1 } }), /1 came with a grade: the model learns from it, and the agents check the others\.$/);
   assert.match(received({ ...got, graded: { BenignPositive: 2, FalsePositive: 1 } }), /3 came with a grade: the model learns from them\. None of them was a real attack\./);
   assert.match(received({ ...got, decided: ["1000000:7"] }), /not checked: .*7\.$/);
+});
+
+test("the uploader is told what agreeing with their team is worth, and never to count on attacks it has hardly seen", () => {
+  const test = {
+    same: [{ at_least: 0.95, later: 0.95 }, { at_least: 0.8, later: 0.8 }, { at_least: 0, later: 0.6 }],
+    found: [{ at_least: 0.8, later: 0.93 }, { at_least: 0, later: 0.35 }], few_attacks: { fewer_than: 3, later: 0.0149 },
+  };
+  const of = (same: number, attacks: number, found: number) => worth({ compared: 20, same, attacks, found }, test);
+  assert.equal(of(19, 5, 4), "In a test, a result like 19 of 20 meant that 95% of the next grades were right. A result like 4 of 5 meant that 93% of the next attacks were found.");
+  assert.match(of(18, 3, 2), /80% of the next grades were right\. .* 35% of the next attacks were found\.$/);
+  assert.match(of(0, 5, 0), /60% of the next grades were right/);
+  assert.match(of(20, 2, 2), /95% .* But only 2 of these incidents were real attacks\. With fewer than 3 to learn from, it found 1% of the next ones\. Do not rely on it to find them\.$/);
+  assert.match(of(20, 1, 1), /But only 1 of these incidents was a real attack\./);
+  assert.match(of(20, 0, 0), /But none of these incidents was a real attack\. With fewer than 3 to learn from, it found 1% of the next ones\./);
+});
+
+test("comparing the model with a person's grade is no news in the case's story, and not its grade", () => {
+  const audit = [ev("routed_to_crew", { pred: "TruePositive", p_TP: 0.9, own_grades: 5 }), ev("compared", { pred: "BenignPositive", p_TP: 0.1, own_grades: 19 })];
+  assert.equal(grading(audit).pred, "TruePositive");
+  assert.equal(steps(audit, "actioned", 1, 1).length, 1);
 });
 
 test("without names (the public demo) a decision is still told", () => {

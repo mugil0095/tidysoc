@@ -418,12 +418,13 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.get("/alerts/grades")
     def own_grades(user: User = Depends(require("uploader"))):
-        """How many of their incidents the user has graded, and which to grade next. The app picks them at random: from
-        harmless ones alone the model would learn to miss attacks (scripts/new_customer.py)."""
+        """How many of their incidents the user has graded, how the model's own grades compare with these, and which to grade
+        next. The app picks them at random: from harmless ones alone the model would learn to miss attacks
+        (scripts/new_customer.py)."""
         org, few = own_org(user), LEARN_AT[0]
         graded = cases.own_grades(org)
         rest = sorted(set(cases.incidents(org)) - set(graded), key=lambda case: hashlib.sha256(case.encode()).digest())
-        return {"graded": len(graded), "steps": LEARN_AT,
+        return {"graded": len(graded), "steps": LEARN_AT, "agreement": cases.agreement(org),
                 "next": rest[:few - len(graded) % few] if len(graded) < LEARN_AT[-1] else []}
 
     @app.post("/alerts")

@@ -173,6 +173,8 @@ pre { overflow-x: auto; padding: 18px; border-radius: 10px; background: var(--ra
 .how p { color: var(--soft); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 32px; margin-top: 22px; max-width: 1150px; }
 .facts b { display: block; font: 700 52px/1.15 Montserrat, sans-serif; letter-spacing: -.04em; }
+.panel .facts { gap: 18px; margin-block: 18px; }
+.panel .facts b { font-size: 38px; }
 
 @media (max-width: 1240px) {
   .night, .case { grid-template-columns: minmax(0, 1fr) minmax(0, 390px); gap: 40px; }

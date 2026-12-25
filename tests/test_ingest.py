@@ -147,7 +147,7 @@ def test_a_large_file_takes_no_more_statements_than_a_small_one(tmp_path, monkey
         save(store, parse_upload(body, org), org, "alice", "uploader", grades_in(body))
         assert len(store.jobs("queued")) == len(store.own_grades(org)) == incidents + 1
         return ACTIVITY.uses - before
-    assert statements(40) == statements(LEARN_AT[0])
+    assert statements(40) == statements(LEARN_AT[-1])  # both reach the last step, which takes one more
 
 
 def test_restore_rewrites_upload_files_after_a_restart(tmp_path, monkeypatch):

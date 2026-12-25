@@ -147,6 +147,18 @@ export function received(got: Received): string {
   ].filter(Boolean).join(" ");
 }
 
+/** How the model's grades compare with the uploader's own: agreement() in crew/store.py. */
+export interface Agreement { compared: number; same: number; attacks: number; found: number }
+type Groups = { at_least: number; later: number }[];
+
+/** What such a result was worth at the organisations of the test: trust() in scripts/new_customer.py. */
+export function worth(a: Agreement, test: { same: Groups; found: Groups; few_attacks: { fewer_than: number; later: number } }): string {
+  const later = (groups: Groups, share: number) => percent(groups.find((g) => share >= g.at_least)!.later);
+  const right = `In a test, a result like ${a.same} of ${a.compared} meant that ${later(test.same, a.same / a.compared)} of the next grades were right.`;
+  if (a.attacks >= test.few_attacks.fewer_than) return `${right} A result like ${a.found} of ${a.attacks} meant that ${later(test.found, a.found / a.attacks)} of the next attacks were found.`;
+  return `${right} But ${a.attacks ? `only ${a.attacks}` : "none"} of these incidents ${a.attacks > 1 ? "were real attacks" : "was a real attack"}. With fewer than ${test.few_attacks.fewer_than} to learn from, it found ${percent(test.few_attacks.later)} of the next ones. Do not rely on it to find them.`;
+}
+
 /** The model's latest grading: a case can be graded again, after an outage or with its organisation's own grades. The
  * events are GRADINGS in crew/store.py. */
 export function grading(audit: AuditEvent[]): { pred?: string; p_TP?: number; top_features?: unknown } {

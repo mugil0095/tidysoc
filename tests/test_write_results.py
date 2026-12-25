@@ -207,6 +207,23 @@ def test_new_organisations_are_the_ones_outside_the_models_own_table():
     assert r["new"]["tp_missed_rate"] == 1 and r["new"]["tp_autoclosed_rate"] == 1  # missed, and closed
 
 
+def test_the_table_on_trust_names_the_range_of_every_group():
+    from scripts.write_results import trust_table
+
+    def group(low, later):
+        return {"at_least": low, "later": later, "organisations": 7}
+    trust = {"graded": 20, "same": [group(0.95, 0.94), group(0.8, 0.82), group(0, 0.66)], "found": [group(0.5, 0.9), group(0, 0.25)],
+             "few_attacks": {"fewer_than": 3, "later": 0.014, "organisations": 9}}
+    rows = trust_table({"v3": {"trust": trust}, "v4": {"trust": trust}})
+    assert [row.split(" | ")[0].removeprefix("| ") for row in rows[2:]] == [
+        "Same grade as the team for at least 95%: later incidents graded right",
+        "Same grade as the team for 80% to 95%: later incidents graded right",
+        "Same grade as the team for less than 80%: later incidents graded right",
+        "Found at least 50% of the attacks: later attacks found", "Found less than 50% of the attacks: later attacks found",
+        "Fewer than 3 attacks among them: later attacks found"]
+    assert rows[2].endswith("| 94.0% (7) | 94.0% (7) |") and rows[-1].endswith("| 1.4% (9) | 1.4% (9) |")
+
+
 def test_the_numbers_on_the_pages_are_the_ones_in_results():
     from scripts.write_results import PAGES, START0, WEB, fill, web_facts
     pages = [p.read_text(encoding="utf-8") for p in PAGES]
