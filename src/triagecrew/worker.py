@@ -287,8 +287,6 @@ def run(cases: CaseStore, model: ProductionModel, crew, stop: threading.Event, p
     def repair() -> None:
         if requeued := cases.requeue_stuck():
             print(f"requeued {requeued} job(s) whose case was left investigating", flush=True)
-        if handed := cases.hand_over_attacks():
-            print(f"handed {handed} attack(s) closed without an action to a person", flush=True)
         if pruned := cases.prune():
             print(f"dropped {pruned} scored/shadow row(s) older than 60 days", flush=True)
 
