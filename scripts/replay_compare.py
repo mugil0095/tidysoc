@@ -2,7 +2,7 @@
 model and the candidate side by side (a shadow run measured here, where GUIDE's own grades can check both), plus the
 production model's drift against its training profile.
 
-  python -m scripts.replay_compare --candidate models/v3 --n 2000 10000 50000   # -> results/phase4/replay.json
+  python -m scripts.replay_compare --production models/v3 --candidate models/v4   # -> its part of results/phase4/replay.json
 
 Several windows, because the router's 1% cap is measured on the whole test split: a short stretch of the stream
 can be harder than that (the first 2,000 incidents are).
@@ -73,14 +73,15 @@ def compare(production: Path, candidate: Path, evidence: Path, n: int) -> dict:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--production", type=Path, default=Path("models/phase1"))
+    ap.add_argument("--production", type=Path, required=True)
     ap.add_argument("--candidate", type=Path, required=True)
     ap.add_argument("--evidence", type=Path, default=Path("data/processed/evidence_live.parquet"))
     ap.add_argument("--n", type=int, nargs="+", default=[2000, 10000, 50000])
     ap.add_argument("--out", type=Path, default=Path("results/phase4/replay.json"))
     a = ap.parse_args()
     windows = [compare(a.production, a.candidate, a.evidence, n) for n in a.n]
+    others = [w for w in json.loads(a.out.read_text())["windows"] if w["candidate"] != windows[0]["candidate"]]
     a.out.write_text(json.dumps({"stream": f"{a.evidence.name}, in the replay's first-alert order",
-                                 "windows": windows}, indent=2))
+                                 "windows": others + windows}, indent=2))
     for w in windows:
         print(w["first"], w["drift"]["level"], w["shadow"]["accuracy"], w["shadow"]["real_attacks"])

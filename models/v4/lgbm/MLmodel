@@ -1,4 +1,4 @@
-artifact_path: lgbm_raw
+artifact_path: lgbm
 flavors:
   python_function:
     env:
@@ -19,9 +19,9 @@ flavors:
     - lightgbm.sklearn.LGBMClassifier
     - sklearn.calibration._CalibratedClassifier
 mlflow_version: 3.18.1
-model_id: m-07e42f7ae3c04e65a656fbcde56480e9
-model_size_bytes: 16198126
-model_uuid: m-07e42f7ae3c04e65a656fbcde56480e9
+model_id: m-95e4059120234a5391d1e1efd94ec124
+model_size_bytes: 43396046
+model_uuid: m-95e4059120234a5391d1e1efd94ec124
 prompts: null
-run_id: 0c5cad8b3e66438dba83cb720c78d1b8
-utc_time_created: '2026-12-17 09:12:59.475201'
+run_id: 9a3e03c39b5c493b82a0ef99fb6495de
+utc_time_created: '2026-12-25 11:34:47.719401'

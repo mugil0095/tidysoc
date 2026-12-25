@@ -65,36 +65,40 @@ API under Locust (20 users, 60 s, SQLite, 1 Uvicorn worker): 969 requests, 0 fai
 
 ## Next model and drift
 <!-- phase4:start -->
-Candidates, each measured against v1, in production at the time, on the same 303,220 test incidents (`results/phase4/<version>/`):
+Candidates, each measured against the model in production at the time, on the same 303,220 test incidents (`results/phase4/<version>/`):
 
 | Candidate | Trained on | Test macro-F1 (production) | Real attacks misgraded | Auto-closed | Real attacks auto-closed, upper bound at 95% | Offline checks |
 |---|---|---|---|---|---|---|
 | v2 | `data/processed/train_sample25.parquet` (150,014 incidents, 0 people's labels) | 0.9085 (v1: 0.9085) | 15.6% | 51.0% | 0.84% | pass |
 | v3 | `data/processed/train.parquet` (601,041 incidents, 0 people's labels) | 0.9207 (v1: 0.9085) | 13.1% | 61.8% | 0.96% | pass |
+| v4 | `data/processed/train.parquet` (601,041 incidents, 0 people's labels, 192,050 light copies as if from new customers) | 0.9219 (v3: 0.9207) | 13.3% | 61.4% | 0.90% | pass |
 
-Shadow run measured here on the replay stream (the incidents the Space replays, in its order; GUIDE's own grades check both models), v3 next to production v1 (`results/phase4/replay.json`):
+Shadow run measured here on the replay stream (the incidents the Space replays, in its order; GUIDE's own grades check both models), each candidate next to production at the time (`results/phase4/replay.json`):
 
-| First N incidents | Drift of production's inputs | Accuracy (production / candidate) | Real attacks auto-closed: production | candidate |
+| First N incidents (production / candidate) | Drift of production's inputs | Accuracy (production / candidate) | Real attacks auto-closed: production | candidate |
 |---|---|---|---|---|
-| 2,000 | drift (cat_Impact 1.54) | 87.6% / 89.0% | 18 of 399 (4.51%) | 20 (5.01%) |
-| 10,000 | drift (cat_Impact 0.70) | 90.5% / 91.4% | 33 of 2,372 (1.39%) | 33 (1.39%) |
-| 50,000 | ok | 90.4% / 91.7% | 98 of 10,917 (0.90%) | 115 (1.05%) |
+| 2,000 (v1 / v3) | drift (cat_Impact 1.54) | 87.6% / 89.0% | 18 of 399 (4.51%) | 20 (5.01%) |
+| 10,000 (v1 / v3) | drift (cat_Impact 0.70) | 90.5% / 91.4% | 33 of 2,372 (1.39%) | 33 (1.39%) |
+| 50,000 (v1 / v3) | ok | 90.4% / 91.7% | 98 of 10,917 (0.90%) | 115 (1.05%) |
+| 2,000 (v3 / v4) | drift (cat_Impact 1.53) | 89.0% / 88.9% | 20 of 399 (5.01%) | 19 (4.76%) |
+| 10,000 (v3 / v4) | drift (cat_Impact 0.69) | 91.4% / 91.8% | 33 of 2,372 (1.39%) | 37 (1.56%) |
+| 50,000 (v3 / v4) | ok | 91.7% / 92.0% | 115 of 10,917 (1.05%) | 113 (1.04%) |
 
-The router's 1% cap is measured on the whole test split. On parts of the replay stream the share of real attacks auto-closed is **above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%; first 10,000: v1 1.39%, v3 1.39%; first 50,000: v3 1.05%): early stretches are harder (accuracy is lower there too), so auto-closed cases stay spot-checked by analysts.
+The router's 1% cap is measured on the whole test split. On parts of the replay stream the share of real attacks auto-closed is **above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%, v4 4.76%; first 10,000: v1 1.39%, v3 1.39%, v4 1.56%; first 50,000: v3 1.05%, v4 1.04%): early stretches are harder (accuracy is lower there too), so auto-closed cases stay spot-checked by analysts.
 
 **Stress tests** (`python -m scripts.stress`). An attacker can set off noisy alerts in the incident that holds the real attack. On 2,000 real attacks this got many of them closed. So an incident with several detectors is now closed only if the alerts of each detector, scored alone, would be closed too. This stops noise from other detectors, the kind tested here. The candidates table above uses the threshold alone; this one shows both.
 
-| | Production | Candidate |
-|---|---|---|
-| Attacks closed after 5 noisy alerts are added: threshold alone, then the rule | 51.3% → 0.0% | 59.8% → 0.0% |
-| Attacks closed after 50 noisy alerts are added: threshold alone, then the rule | 56.2% → 0.0% | 88.8% → 0.0% |
-| Incidents closed: threshold alone → with the rule | 51.0% → 50.6% | 61.8% → 61.5% |
-| Real attacks closed: threshold alone → with the rule | 0.78% → 0.71% | 0.90% → 0.87% |
-| Organisations with 20 or more attacks where over 10% of them are closed | 5 of 363 | 5 of 363 |
-| The organisation with the most closed attacks | 29 of 72 | 121 of 279 |
-| Macro-F1 on incidents that share an alert with a training incident / on the others | 0.885 / 0.918 | 0.899 / 0.929 |
+| | v1 | v3 | v4 |
+|---|---|---|---|
+| Attacks closed after 5 noisy alerts are added: threshold alone, then the rule | 51.1% → 0.0% | 59.2% → 0.0% | 57.8% → 0.0% |
+| Attacks closed after 50 noisy alerts are added: threshold alone, then the rule | 54.5% → 0.0% | 86.8% → 0.0% | 71.9% → 0.0% |
+| Incidents closed: threshold alone → with the rule | 51.0% → 50.6% | 61.8% → 61.5% | 61.4% → 61.1% |
+| Real attacks closed: threshold alone → with the rule | 0.78% → 0.71% | 0.90% → 0.87% | 0.84% → 0.81% |
+| Organisations with 20 or more attacks where over 10% of them are closed | 5 of 363 | 5 of 363 | 3 of 363 |
+| The organisation with the most closed attacks | 29 of 72 | 121 of 279 | 121 of 279 |
+| Macro-F1 on incidents that share an alert with a training incident / on the others | 0.885 / 0.918 | 0.899 / 0.929 | 0.900 / 0.930 |
 
-GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores 0.877 on later incidents instead of 0.898 (76,452 training incidents in both cases), so expect less than the scores above on new alerts.
+GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores 0.890 on later incidents instead of 0.919 (306,980 training incidents in both cases), so expect less than the scores above on new alerts. Its threshold then closes 1.8% of the real attacks, against 0.9% when it has seen incidents of the same days; the limit is 1%. In real use the threshold has to be chosen again on recent incidents that people graded.
 
 **Attacks among the closed cases** (`python -m scripts.found_attacks`, with v3). 8,178 of the 62,540 real attacks are in cases that close without a person: 543 closed by the model, the others by the agents, which keep its grade. People check 2% of those cases, half at random and half where the model was least sure. These 4,844 checks find 1,058 of the attacks; as many random ones would find 163. Closed cases that share an alert with an attack people know of come back to a person too: 1,119 cases, 1,079 of them real attacks (566 of the cases are at one organisation). Both numbers assume that the agents never question the model's grade, the second one also that people confirm every attack they get to see.
 <!-- phase4:end -->
@@ -121,10 +125,12 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -c "from pathlib import Path; from triagecrew.data.convert import sample_incidents as s; s(Path('data/processed/train.parquet'), Path('data/processed/train_sample25.parquet'), 0.25)"
 .venv\Scripts\python -m triagecrew.pipeline --train data/processed/train_sample25.parquet --test data/processed/test.parquet --out results/phase1
 .venv\Scripts\python scripts\write_results.py   # refreshes the numbers here and in the README
-.venv\Scripts\python -m scripts.retrain --version v4 [--labels data\labels.parquet]   # a candidate model
-.venv\Scripts\python -m scripts.replay_compare --candidate models\v4   # it next to production on the replay stream
-.venv\Scripts\python -m scripts.stress --candidate models\v4   # noise attacks, single organisations, later days
+.venv\Scripts\python -m scripts.retrain --version v4 --train data\processed\train.parquet --production models\v3 [--labels data\labels.parquet]   # a candidate model
+.venv\Scripts\python -m scripts.replay_compare --production models\v3 --candidate models\v4   # it next to production on the replay stream
+.venv\Scripts\python -m scripts.stress   # noise attacks, single organisations, later days
 .venv\Scripts\python -m scripts.found_attacks   # the real attacks that people find among the closed cases
-.venv\Scripts\python -m scripts.new_customer   # organisations left out of training, before and after they grade some incidents
+.venv\Scripts\python -m scripts.new_customer --version v4   # organisations left out of training, before and after they grade some incidents
 .venv\Scripts\python -m scripts.defender_format   # test incidents written in Microsoft Defender's format, read back and graded
 ```
+v1 to v3 were trained before the light copies of a new customer's incidents were added to the training: for exactly their recipe, check
+out commit `5111420`.

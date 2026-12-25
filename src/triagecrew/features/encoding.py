@@ -1,5 +1,7 @@
 """Smoothed per-class target encoding: out-of-fold on train, fitted table for valid/test."""
 
+from collections.abc import Sequence
+
 import polars as pl
 
 from triagecrew.data.columns import BP, FP, TP
@@ -66,3 +68,22 @@ def oof_target_encode(
         enc = {"prior": prior, "table": _table(rest, col, label, smoothing, prior)}
         parts.append(apply_target_encoder(part, col, enc))
     return pl.concat(parts).drop("_fold")
+
+
+def as_new_customers(df: pl.DataFrame, cols: Sequence[str], grades: Sequence[int] = (0, 5, 20, 50), each: int = 30,
+                     seed: int = 42) -> pl.DataFrame:
+    """Labelled incidents once more, as if a new customer had sent them: encoded from only 0, 5, 20 or 50 graded incidents
+    of their own organisation, the way Scorer.with_history does it. Otherwise nearly every training incident has a long
+    history, and the model never learns to do without. At most `each` per organisation and number of grades, so that the
+    large ones do not decide what an unknown organisation looks like."""
+    prior = _prior(df, "label")
+    df = df.sample(fraction=1, shuffle=True, seed=seed).with_columns(
+        _nth=pl.int_range(pl.len()).over("OrgId"),
+        top_detector=pl.concat_str("OrgId", pl.lit("/"), "top_detector"))  # its history is its own, like its organisation's
+    out = []
+    for k in grades:
+        graded, rows = df.filter(pl.col("_nth") < k), df.filter(pl.col("_nth").is_between(k, k + each - 1))
+        for col in cols:
+            rows = apply_target_encoder(rows, col, {"prior": prior, "table": _table(graded, col, "label", SMOOTHING, prior)})
+        out.append(rows)
+    return pl.concat(out).drop("_nth")

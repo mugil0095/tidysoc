@@ -166,22 +166,25 @@ def render_phase3(results: Path = R3) -> str:
 
 
 R4 = Path("results/phase4")
+LIVE = "v3"  # the model in production on the live demo: change it after a promotion
 START4, END4 = "<!-- phase4:start -->", "<!-- phase4:end -->"
 
 
 def render_phase4(results: Path = R4) -> str:
     cards = sorted((json.loads(f.read_text()) | {"_dir": f.parent} for f in results.glob("*/candidate_metrics.json")),
-                   key=lambda c: c["version"])
+                   key=lambda c: int(c["version"][1:]))
     rows = []
     for c in cards:
         m, comp, r = c["metrics"], c["compared_with"] or {}, c["metrics"]["router"]
-        n_train = json.loads((c["_dir"] / "metrics.json").read_text())["train_incidents"]
+        trained = json.loads((c["_dir"] / "metrics.json").read_text())
+        n_train, n_copies = trained["train_incidents"], trained.get("new_customer_copies")
+        copies = f", {n_copies:,} light copies as if from new customers" if n_copies else ""
         checks = "pass" if all(v for v in c["gates"].values() if v is not None) else "fail"
         rows.append(f"| {c['version']} | `{m['train_file']}` ({n_train:,} incidents, {c['labels']['used']} people's "
-                    f"labels) | {m['test_macro_f1']:.4f} ({comp.get('version')}: {comp.get('test_macro_f1', 0):.4f}) | "
+                    f"labels{copies}) | {m['test_macro_f1']:.4f} ({comp.get('version')}: {comp.get('test_macro_f1', 0):.4f}) | "
                     f"{_pct(m['test_tp_missed_rate'])} | {_pct(r['autoclosed_share'])} | "
                     f"{100 * r['tp_autoclosed_upper']:.2f}% | {checks} |")
-    out = ["Candidates, each measured against v1, in production at the time, on the same "
+    out = ["Candidates, each measured against the model in production at the time, on the same "
            f"{cards[0]['metrics']['test_incidents']:,} test incidents (`results/phase4/<version>/`):", "",
            "| Candidate | Trained on | Test macro-F1 (production) | Real attacks misgraded | Auto-closed | "
            "Real attacks auto-closed, upper bound at 95% | Offline checks |",
@@ -189,28 +192,26 @@ def render_phase4(results: Path = R4) -> str:
     replay = results / "replay.json"
     if replay.exists():
         windows = json.loads(replay.read_text())["windows"]
-        w0 = windows[0]
-        out += ["", f"Shadow run measured here on the replay stream (the incidents the Space replays, in its order; "
-                    f"GUIDE's own grades check both models), {w0['candidate']} next to production {w0['production']} "
-                    f"(`results/phase4/replay.json`):", "",
-                "| First N incidents | Drift of production's inputs | Accuracy (production / candidate) | "
+        out += ["", "Shadow run measured here on the replay stream (the incidents the Space replays, in its order; "
+                    "GUIDE's own grades check both models), each candidate next to production at the time "
+                    "(`results/phase4/replay.json`):", "",
+                "| First N incidents (production / candidate) | Drift of production's inputs | Accuracy (production / candidate) | "
                 "Real attacks auto-closed: production | candidate |", "|---|---|---|---|---|"]
-        over = []
+        over: dict[int, dict[str, float]] = {}
         for w in windows:
             sh, a, d = w["shadow"], w["shadow"]["real_attacks"], w["drift"]
             worst = d["worst_features"][0] if d["worst_features"] else None
             drift = d["level"] + (f" ({worst['feature']} {worst['psi']:.2f})" if worst and d["level"] != "ok" else "")
             rate = {k: a[f"auto_closed_{k}"] / a["n"] for k in ("production", "candidate")}
-            out.append(f"| {w['first']:,} | {drift} | {_pct(sh['accuracy']['production'])} / "
+            out.append(f"| {w['first']:,} ({w['production']} / {w['candidate']}) | {drift} | {_pct(sh['accuracy']['production'])} / "
                        f"{_pct(sh['accuracy']['candidate'])} | {a['auto_closed_production']} of {a['n']:,} "
                        f"({100 * rate['production']:.2f}%) | {a['auto_closed_candidate']} "
                        f"({100 * rate['candidate']:.2f}%) |")
-            above = [f"{w[k]} {100 * v:.2f}%" for k, v in rate.items() if v > 0.01]
-            if above:
-                over.append(f"first {w['first']:,}: {', '.join(above)}")
-        if over:
+            over.setdefault(w["first"], {}).update({w[k]: v for k, v in rate.items() if v > 0.01})
+        above = [f"first {n:,}: {', '.join(f'{v} {100 * x:.2f}%' for v, x in m.items())}" for n, m in over.items() if m]
+        if above:
             out += ["", "The router's 1% cap is measured on the whole test split. On parts of the replay stream the "
-                        "share of real attacks auto-closed is **above the 1% cap** (" + "; ".join(over) + "): "
+                        "share of real attacks auto-closed is **above the 1% cap** (" + "; ".join(above) + "): "
                         "early stretches are harder (accuracy is lower there too), so auto-closed cases stay "
                         "spot-checked by analysts."]
     stress = results / "stress.json"
@@ -223,11 +224,11 @@ def render_phase4(results: Path = R4) -> str:
 
 
 def render_stress(s: dict) -> list[str]:
-    """Where the models break (scripts/stress.py), production next to the candidate."""
-    prod, cand = s["models"]["production"], s["models"]["candidate"]
+    """Where the models break (scripts/stress.py), side by side."""
+    models = s["models"]
 
     def row(name, f) -> str:
-        return f"| {name} | {f(prod)} | {f(cand)} |"
+        return f"| {name} | " + " | ".join(f(m) for m in models.values()) + " |"
 
     def noise(n) -> str:
         return row(f"Attacks closed after {n} noisy alerts are added: threshold alone, then the rule",
@@ -238,8 +239,8 @@ def render_stress(s: dict) -> list[str]:
         f"attack. On {s['noise_attacks']:,} real attacks this got many of them closed. So an incident with several detectors is "
         "now closed only if the alerts of each detector, scored alone, would be closed too. This stops noise from other "
         "detectors, the kind tested here. The candidates table above uses the threshold alone; this one shows both.", "",
-        "| | Production | Candidate |", "|---|---|---|",
-        *(noise(n) for n in prod["noise"]),
+        f"| | {' | '.join(models)} |", "|---|" + "---|" * len(models),
+        *(noise(n) for n in next(iter(models.values()))["noise"]),
         row("Incidents closed: threshold alone → with the rule",
             lambda m: " → ".join(_pct(m["closed"][k]) for k in ("threshold_only", "in_use"))),
         row("Real attacks closed: threshold alone → with the rule", lambda m: " → ".join(
@@ -252,7 +253,10 @@ def render_stress(s: dict) -> list[str]:
             f"{m['shared_alerts'][k]['macro_f1']:.3f}" for k in ("sharing", "not_sharing"))), "",
         f"GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores "
         f"{late['earlier_days']['macro_f1']:.3f} on later incidents instead of {late['all_days']['macro_f1']:.3f} "
-        f"({late['train_incidents']:,} training incidents in both cases), so expect less than the scores above on new alerts."]
+        f"({late['train_incidents']:,} training incidents in both cases), so expect less than the scores above on new alerts. "
+        f"Its threshold then closes {_pct(late['earlier_days']['attacks_closed'])} of the real attacks, against "
+        f"{_pct(late['all_days']['attacks_closed'])} when it has seen incidents of the same days; the limit is 1%. In real use the "
+        "threshold has to be chosen again on recent incidents that people graded."]
 
 
 def render_found(f: dict) -> str:
@@ -326,9 +330,10 @@ def render_headline() -> str:
     k, w = load(R5 / "k8s_ci.json"), load(R4 / "replay.json")["windows"][0]
     lgbm, a, aa = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["action_agreement"]
     same = e["crew"]["macro_f1"] == e["model"]["macro_f1"]
-    orgs, stress, own = load(R / "new_orgs.json"), load(R4 / "stress.json"), load(R4 / "new_customer.json")
-    org, late = stress["models"]["production"]["by_organisation"]["most"], stress["later_days"]
-    quiet = stress["models"]["production"]["noise"]["50"]
+    orgs, stress, by_model = load(R / "new_orgs.json"), load(R4 / "stress.json"), load(R4 / "new_customer.json")
+    own, coming = by_model[LIVE], {v: m["graded"] for v, m in by_model.items() if int(v[1:]) > int(LIVE[1:])}
+    org, late = stress["models"]["v1"]["by_organisation"]["most"], stress["later_days"]
+    quiet = stress["models"]["v1"]["noise"]["50"]
     return "\n".join([
         "| Question | Measured answer |",
         "|---|---|",
@@ -360,7 +365,9 @@ def render_headline() -> str:
         f"{own['graded']['5']['macro_f1']:.3f}, and with an export of 50 that they had graded before it is "
         f"{own['graded']['50']['macro_f1']:.3f} (measured on {own['organisations']} organisations left out of training). It then "
         f"still grades {_pct(own['graded']['50']['tp_missed_rate'])} of their real attacks as harmless, so the agents look at "
-        "every uploaded incident without a grade, and the model closes none by itself.",
+        "every uploaded incident without a grade, and the model closes none by itself."
+        + "".join(f" {v}, a candidate that is trained for this, reaches {m['0']['macro_f1']:.3f}, {m['5']['macro_f1']:.3f} and "
+                  f"{m['50']['macro_f1']:.3f}." for v, m in coming.items()),
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents "
         "and are not closed automatically, but the agents keep the model's grade.",
         f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not for every organisation "
@@ -369,19 +376,22 @@ def render_headline() -> str:
         f"({100 * a['auto_closed_production'] / a['n']:.1f}%) were closed by mistake. That is why people spot-check closed "
         "cases.",
         f"- **New alerts will score lower.** The test data covers the same weeks as the training data. Trained on earlier days "
-        f"only, the same recipe drops from {late['all_days']['macro_f1']:.3f} to {late['earlier_days']['macro_f1']:.3f}.",
+        f"only, the same recipe drops from {late['all_days']['macro_f1']:.3f} to {late['earlier_days']['macro_f1']:.3f}, and closes "
+        f"{_pct(late['earlier_days']['attacks_closed'])} of the real attacks instead of {_pct(late['all_days']['attacks_closed'])}. "
+        "In real use the threshold has to be chosen again on recent incidents.",
         f"- The agents add explanations and a proposed action, not accuracy: macro-F1 {e['crew']['macro_f1']:.3f} with them, "
         f"{e['model']['macro_f1']:.3f} without" + (" (the same, by design: they may flag the model's grade, not change it)." if same else "."),
     ])
 
 
 def render_card() -> str:
-    """The model card's numbers: v1 next to the newest model."""
+    """The model card's numbers: v1, the model in production and the next one."""
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
-    cand = load(max(R4.glob("*/candidate_metrics.json"), key=lambda f: int(f.parent.name[1:])))
+    later = sorted(int(f.parent.name[1:]) for f in R4.glob("*/candidate_metrics.json"))
     cols = [("v1", load(R / "metrics.json"), load(R / "router.json")["test"]),
-            (cand["version"], load(R4 / cand["version"] / "metrics.json"), cand["metrics"]["router"])]
+            *((f"v{n}", load(R4 / f"v{n}" / "metrics.json"), load(R4 / f"v{n}" / "candidate_metrics.json")["metrics"]["router"])
+              for n in later if n >= int(LIVE[1:]))]
     rows = [("Trained on (incidents)", lambda m, r: f"{m['train_incidents']:,}"),
             ("Validation incidents", lambda m, r: f"{m['valid_incidents']:,}"),
             ("Test incidents", lambda m, r: f"{m['test_incidents']:,}"),
@@ -404,22 +414,26 @@ def render_card() -> str:
                ("Incidents closed automatically", lambda o: _pct(o["autoclosed_share"])),
                ("Real attacks closed automatically",
                 lambda o: f"{100 * o['tp_autoclosed_rate']:.2f}% of {o['real_attacks']:,}")))]
-    own, form = load(R4 / "new_customer.json"), load(R4 / "defender_format.json")
-    steps, harmless = own["graded"], own["graded_harmless_only"]
-    new += ["", f"**A new customer, before and after it grades some of its own incidents** (v3's recipe, trained without a "
-                f"fifth of GUIDE's organisations; measured on {own['incidents']:,} later incidents of the "
+    by_model, form = load(R4 / "new_customer.json"), load(R4 / "defender_format.json")
+    own = by_model[LIVE]
+    steps = own["graded"]
+
+    harmless = "; ".join(f"{v}: " + " and ".join(_pct(s["tp_missed_rate"]) for s in m["graded_harmless_only"].values())
+                         for v, m in by_model.items())
+    new += ["", f"**A new customer, before and after it grades some of its own incidents** (the recipe of {' and '.join(by_model)}, "
+                f"trained without a fifth of GUIDE's organisations; measured on {own['incidents']:,} later incidents of the "
                 f"{own['organisations']} of them that have enough; `python -m scripts.new_customer`):", "",
             f"| Own incidents graded | {' | '.join(steps)} |", "|---|" + "---|" * len(steps),
-            *(f"| {name} | {' | '.join(f(m) for m in steps.values())} |" for name, f in (
+            *(f"| {name}, {v} | {' | '.join(f(m) for m in model['graded'].values())} |" for name, f in (
                 ("Macro-F1", lambda m: f"**{m['macro_f1']:.3f}**"),
                 ("Real attacks graded as harmless", lambda m: _pct(m["tp_missed_rate"])),
                 ("Real attacks the threshold alone would close",
-                 lambda m: f"{100 * m['attacks_closed'] / own['attacks']:.2f}% of {own['attacks']:,}"))), "",
+                 lambda m: f"{100 * m['attacks_closed'] / own['attacks']:.2f}% of {own['attacks']:,}"))
+              for v, model in by_model.items()), "",
             "It starts lower than in the table above. Most new organisations there have one or two incidents, from detectors "
             "the model knows. Here the detectors are new to it as well, as they are in the app. The incidents to grade were "
-            f"picked at random. With harmless ones alone it would miss {_pct(harmless['5']['tp_missed_rate'])} of the real "
-            f"attacks after 5 grades and {_pct(harmless['20']['tp_missed_rate'])} after 20, so the app does the picking, and it warns "
-            "whoever sends a file in which only harmless ones are graded. "
+            f"picked at random. With harmless ones alone it would miss nearly all real attacks after 5 and 20 grades ({harmless}), "
+            "so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. "
             "The threshold would go over its 1% limit, so for uploads the app does not use it.", "",
             f"**Microsoft Defender's own format** carries what the model needs: {form['incidents']:,} test incidents written in it "
             f"and read back by the importer got the same grade in {100 * form['same_grade']:.2f}% of the cases (v3; macro-F1 "
@@ -459,7 +473,7 @@ def web_facts() -> str:
         "test_incidents": router["test"]["cases"], "autoclosed_share": router["test"]["autoclosed_share"],
         "tp_autoclosed_rate": router["test"]["tp_autoclosed_rate"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
         "redteam_passed": red["passed"], "redteam_cases": red["cases"], "macro_f1_known": orgs["known"]["macro_f1"],
-        "new_customer": load(R4 / "new_customer.json")["graded"]}, indent=2) + "\n"
+        "new_customer": load(R4 / "new_customer.json")[LIVE]["graded"]}, indent=2) + "\n"
 
 
 def main() -> None:

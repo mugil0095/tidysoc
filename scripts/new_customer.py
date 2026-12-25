@@ -1,11 +1,12 @@
 """How the model does for a new customer, before and after they grade a few of their own incidents.
 
-v3 has seen nearly every organisation in GUIDE, so its recipe is trained again here without a fifth of them. Those play
-the new customers. Each grades a few of its first 50 incidents (one uploaded file) or has graded them all before, with
+The models have seen nearly every organisation in GUIDE, so the recipe is trained again here without a fifth of them. Those
+play the new customers. Each grades a few of its first 50 incidents (one uploaded file) or has graded them all before, with
 GUIDE's own grades; the model learns from them the way it does in the app (Scorer.with_history) and is measured on the
 organisation's next 100.
 
-  python -m scripts.new_customer      # about 6 min -> results/phase4/new_customer.json, then scripts/write_results.py
+  python -m scripts.new_customer --version v4    # its recipe; about 6 min -> its part of results/phase4/new_customer.json,
+                                                 # then scripts/write_results.py
 """
 
 import argparse
@@ -17,31 +18,22 @@ import polars as pl
 
 from triagecrew.crew.store import LEARN_AT
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
-from triagecrew.features.encoding import apply_target_encoder, by_value, fit_target_encoder, oof_target_encode
+from triagecrew.features.encoding import by_value
 from triagecrew.features.incident import build_incident_features, fit_vocabs
 from triagecrew.model.metrics import evaluate
-from triagecrew.model.train import feature_matrix, predict_proba, split_train_valid, train_models
-from triagecrew.pipeline import CAP_CONFIDENCE, ENCODED, MAX_TP_AUTOCLOSED
+from triagecrew.model.train import feature_matrix, predict_proba
+from triagecrew.pipeline import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED, train_recipe
 from triagecrew.router.threshold import choose_threshold
 from triagecrew.score import Scorer
 
 FILE, AFTER = 50, 100  # incidents of each organisation that it grades from, and the ones after them that are measured
-PARTS = 8  # GUIDE is read in parts: all of it at once needs more memory than a laptop has
 
 
-def train_without(train: pl.LazyFrame, new: list[int]) -> Scorer:
-    """The pipeline's recipe on every organisation but `new`."""
-    train = train.filter(~pl.col("OrgId").is_in(new))
-    vocabs = fit_vocabs(train)
-    feats = pl.concat([build_incident_features(train.filter(pl.col("OrgId") % PARTS == i), vocabs)[0]
-                       for i in range(PARTS)]).sort(INCIDENT_KEY)  # splits and folds go by position
-    fit, valid = split_train_valid(feats)
-    encoders = {}
-    for col in ENCODED:
-        enc = fit_target_encoder(fit, col)
-        fit, valid = oof_target_encode(fit, col), apply_target_encoder(valid, col, enc)
-        encoders[col] = enc | {"table": by_value(enc["table"], col)}
-    models = train_models(fit, valid)
+def train_scorer(evidence: pl.LazyFrame) -> Scorer:
+    """The pipeline's recipe on these incidents, as the app would use it."""
+    vocabs = fit_vocabs(evidence)
+    models, encoders, _, valid = train_recipe(build_incident_features(evidence, vocabs)[0])
+    encoders = {col: enc | {"table": by_value(enc["table"], col)} for col, enc in encoders.items()}
     X, y = feature_matrix(valid, models["features"])
     p = predict_proba(models["lgbm"], X)
     threshold = choose_threshold(p[:, 0], y == TP, p.argmax(1) == LABELS.index(TP), MAX_TP_AUTOCLOSED, CAP_CONFIDENCE)
@@ -87,12 +79,15 @@ def report(scorer: Scorer, evidence: pl.LazyFrame, file: int = FILE, after: int 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
+    ap.add_argument("--version", required=True, help="the model that this recipe trains")
     ap.add_argument("--train", type=Path, default=Path("data/processed/train.parquet"))
     ap.add_argument("--test", type=Path, default=Path("data/processed/test.parquet"))
     a = ap.parse_args()
     train = pl.scan_parquet(a.train)
     both = pl.concat([train, pl.scan_parquet(a.test)], how="diagonal_relaxed")  # the model learns from neither for `new`
     new = [o for o in both.select(pl.col("OrgId").unique()).collect()["OrgId"] if crc32(str(o).encode()) % 5 == 0]
-    out = report(train_without(train, new), both.filter(pl.col("OrgId").is_in(new)))
-    Path("results/phase4/new_customer.json").write_text(json.dumps(out, indent=2))
+    file = Path("results/phase4/new_customer.json")
+    scorer = train_scorer(train.filter(~pl.col("OrgId").is_in(new)))
+    out = json.loads(file.read_text()) | {a.version: report(scorer, both.filter(pl.col("OrgId").is_in(new)))}
+    file.write_text(json.dumps(out, indent=2))
     print(json.dumps(out, indent=2))

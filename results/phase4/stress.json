@@ -1,6 +1,6 @@
 {
   "models": {
-    "production": {
+    "v1": {
       "closed": {
         "threshold_only": 0.5104,
         "in_use": 0.5065
@@ -30,16 +30,16 @@
       },
       "noise": {
         "5": {
-          "threshold_only": 0.513,
+          "threshold_only": 0.5115,
           "in_use": 0.0
         },
         "50": {
-          "threshold_only": 0.5625,
+          "threshold_only": 0.545,
           "in_use": 0.0
         }
       }
     },
-    "candidate": {
+    "v3": {
       "closed": {
         "threshold_only": 0.618,
         "in_use": 0.6148
@@ -69,11 +69,50 @@
       },
       "noise": {
         "5": {
-          "threshold_only": 0.5975,
+          "threshold_only": 0.5915,
           "in_use": 0.0
         },
         "50": {
-          "threshold_only": 0.8875,
+          "threshold_only": 0.868,
+          "in_use": 0.0
+        }
+      }
+    },
+    "v4": {
+      "closed": {
+        "threshold_only": 0.6139,
+        "in_use": 0.6112
+      },
+      "attacks": 62540,
+      "attacks_closed": {
+        "threshold_only": 524,
+        "in_use": 509
+      },
+      "by_organisation": {
+        "organisations": 363,
+        "above_10_percent": 3,
+        "most": {
+          "attacks": 279,
+          "closed": 121
+        }
+      },
+      "shared_alerts": {
+        "sharing": {
+          "incidents": 86662,
+          "macro_f1": 0.9002
+        },
+        "not_sharing": {
+          "incidents": 216558,
+          "macro_f1": 0.9303
+        }
+      },
+      "noise": {
+        "5": {
+          "threshold_only": 0.578,
+          "in_use": 0.0
+        },
+        "50": {
+          "threshold_only": 0.7185,
           "in_use": 0.0
         }
       }
@@ -81,15 +120,19 @@
   },
   "noise_attacks": 2000,
   "later_days": {
-    "train_incidents": 76452,
+    "train_incidents": 306980,
     "test_incidents": 170476,
     "earlier_days": {
-      "macro_f1": 0.8774,
-      "tp_missed_rate": 0.131
+      "macro_f1": 0.8897,
+      "tp_missed_rate": 0.1797,
+      "closed": 0.5722,
+      "attacks_closed": 0.0182
     },
     "all_days": {
-      "macro_f1": 0.8982,
-      "tp_missed_rate": 0.0993
+      "macro_f1": 0.9187,
+      "tp_missed_rate": 0.1424,
+      "closed": 0.6286,
+      "attacks_closed": 0.0091
     }
   }
 }

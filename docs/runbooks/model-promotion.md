@@ -7,14 +7,14 @@ Everything else here is read-only and anyone can look (Model page).
 1. Optional, people's labels: `python scripts/export_labels.py --out data/labels.parquet` with `DATABASE_URL` set
    in your own shell (the live store). Only labels from analysts and above on GUIDE incidents count; uploads are
    left out.
-2. `python -m scripts.retrain --version v3 [--labels data/labels.parquet]` (about 8 min on the 25% sample), or the
-   Colab notebook `notebooks/colab_full_run.ipynb` for all of GUIDE's training data. It writes `models/v3/` and
-   `results/phase4/v3/candidate_metrics.json`, and compares the new model with production (`--production`,
-   default `models/phase1`) on the same test incidents. Use the current production model's folder there, or the
-   first check below fails.
+2. `python -m scripts.retrain --version v4 --train data/processed/train.parquet --production models/v3
+   [--labels data/labels.parquet]`: all of GUIDE's training data, about 16 min on a laptop (v3 was trained with the Colab
+   notebook `notebooks/colab_full_run.ipynb`, which does the same). It writes `models/v4/` and
+   `results/phase4/v4/candidate_metrics.json`, and compares the new model with production on the same test incidents.
+   `--production` has to be the current production model's folder, or the first check below fails.
 3. Read `candidate_metrics.json`: `gates` must all be true before shipping it. Keep at most three model folders in
-   the repo (production, candidate, previous; about 48 MB each); delete older ones in the same commit.
-4. Commit `models/v3/` and `results/phase4/v3/`, push. After the deploy, the status line shows `Shadow: v3`.
+   the repo (production, candidate, previous; up to 64 MB each); delete older ones in the same commit.
+4. Commit `models/v4/` and `results/phase4/v4/`, push. After the deploy, the status line shows `Shadow: v4`.
 
 ## 2. Shadow run
 - The worker scores every new incident with the candidate too; the candidate never routes, closes or audits
@@ -33,13 +33,13 @@ Everything else here is read-only and anyone can look (Model page).
    - the router auto-closes at most 1% of real attacks at 95% confidence (Clopper-Pearson upper bound);
    - golden scores and version lock present;
    - at least 200 live incidents shadow-scored.
-2. "Promote v3", then confirm. It is refused unless every check passes, and only for the candidate that was on
+2. "Promote v4", then confirm. It is refused unless every check passes, and only for the candidate that was on
    screen. The audit trail records `model_promoted` under `model:<version>` with who and the checks. Older
    candidates are marked `superseded` (they were compared with the old production); delete their folders.
-3. Within 30 s the status line shows `Model: v3`. Restarted workers load it too (the registry is in Postgres).
+3. Within 30 s the status line shows `Model: v4`. Restarted workers load it too (the registry is in Postgres).
 
 ## 4. Roll back
-1. Model page: "Go back to v2" names the model production replaced last. Click it, then confirm.
+1. Model page: "Go back to v3" names the model production replaced last. Click it, then confirm.
 2. The model rolled back from is marked `rolled_back`: it is never restored, shadowed or promoted again. A fixed
    model ships as a new version (step 1).
 3. Within 30 s the status line shows the restored version; `model_rolled_back` is in the audit trail.

@@ -13,7 +13,8 @@ A fixed cut-off such as 5% was the first idea. Instead it is calculated on valid
 closed, with 95% confidence. An earlier version without that safety margin went over the limit on the test data.
 An incident with several detectors is closed only if each detector's alerts, scored alone, would be closed too: otherwise a few
 noisy alerts hide a real attack ([results.md](results.md#next-model-and-drift)).
-**Cost:** fewer incidents are closed, and the limit can still be exceeded on unusual stretches of traffic.
+**Cost:** fewer incidents are closed, and the limit can still be exceeded, on unusual stretches of traffic and on days later than the
+training data.
 
 ### 3. Approvals are written down before anything runs
 A decision goes into its own table first, and only that table is counted. A crash, a lost database connection or two people
@@ -47,6 +48,11 @@ replaced, by what the customer's own people graded. Five grades already help a l
 affect another customer ([model card](model-card.md#results)). The app picks the incidents to grade at random, because from
 harmless ones alone the model learns to overlook attacks. The threshold for closing incidents does not keep its limit there, so the
 agents look at every uploaded incident. **Cost:** more LLM calls, and people have to grade before the model is of much use.
+
+From v4 on, training prepares the model for this. Nearly all training incidents come with a long history, so v3 never learned to do
+without one. v4 also sees light copies of them, encoded as if their organisation had graded none, 5, 20 or 50 incidents so far. A
+second model only for new customers did about as well in tests, but one model is simpler to ship, check and roll back. **Cost:** the
+copies must not count too much: at full weight the model did worse at the organisations it knows.
 
 A file can also bring the grades that the team gave before, such as the classifications in Microsoft Defender. Those count at
 once, and the agents skip these incidents. Such grades can be one-sided. Ignoring files without a single attack was tried: it

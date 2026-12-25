@@ -1,26 +1,25 @@
-"""Where the models break, measured on the test split: production and the candidate side by side.
+"""Where the models break, measured on the test split: every shipped model side by side.
 
-  python -m scripts.stress      # about 5 min -> results/phase4/stress.json, then scripts/write_results.py
+  python -m scripts.stress      # about 20 min -> results/phase4/stress.json, then scripts/write_results.py
 
 - noise: alerts of a detector that is usually a false alarm, added to real attacks so that the router closes them
 - by_organisation: whether the router's 1% limit also holds inside single organisations
 - shared_alerts: whether test incidents that share an alert with a training incident flatter the score
-- later_days: GUIDE's two files cover the same weeks; the same recipe when it may only learn from earlier days
+- later_days: GUIDE's two files cover the same weeks; the same recipe when it may only learn from earlier days, and what its
+  threshold closes then (on all the training data: a model from the 25% sample closes less and hides the problem)
 """
 
 import argparse
 import json
 from pathlib import Path
 
-import lightgbm as lgb
 import numpy as np
 import polars as pl
 
+from scripts.new_customer import train_scorer
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP, TS_FORMAT
-from triagecrew.features.encoding import apply_target_encoder, fit_target_encoder, oof_target_encode
-from triagecrew.features.incident import build_incident_features, fit_vocabs
 from triagecrew.model.metrics import evaluate
-from triagecrew.model.train import feature_columns, feature_matrix, predict_proba
+from triagecrew.model.train import predict_proba
 from triagecrew.router.threshold import route
 from triagecrew.score import Scorer, load_bundle
 
@@ -68,50 +67,42 @@ def later_days(train: pl.LazyFrame, test: pl.LazyFrame) -> dict:
     """Two models of one recipe and size, tested on the same later incidents: one knows only earlier days."""
     ts = pl.col("Timestamp").cast(pl.String).str.to_datetime(TS_FORMAT, strict=False)
 
-    def features(f: pl.LazyFrame) -> pl.DataFrame:
-        span = f.group_by(INCIDENT_KEY).agg(ts.min().alias("_first"), ts.max().alias("_last")).collect()
-        return build_incident_features(f, vocabs)[0].filter(pl.col("label").is_not_null()).join(
-            span, on=INCIDENT_KEY).sort(INCIDENT_KEY)  # folds and samples go by position
+    def graded(f: pl.LazyFrame) -> pl.DataFrame:
+        return f.filter(pl.col("IncidentGrade").is_not_null()).group_by(INCIDENT_KEY).agg(
+            first=ts.min(), last=ts.max()).sort(INCIDENT_KEY).collect()  # the sample goes by position
 
-    vocabs = fit_vocabs(train)
-    known = features(train)
-    later = features(test).filter(pl.col("_first") >= CUT).drop("_first", "_last")
-    past = known.filter(pl.col("_last") < CUT).drop("_first", "_last")
+    known, later = graded(train), graded(test).filter(pl.col("first") >= CUT)
+    past = known.filter(pl.col("last") < CUT)
     out = {"train_incidents": past.height, "test_incidents": later.height}
-    for name, tr in (("earlier_days", past), ("all_days", known.drop("_first", "_last").sample(past.height, seed=1))):
-        te = later
-        for col in ("OrgId", "top_detector"):
-            enc = fit_target_encoder(tr, col)
-            tr, te = oof_target_encode(tr, col), apply_target_encoder(te, col, enc)
-        cols = feature_columns(tr)
-        model = lgb.LGBMClassifier(objective="multiclass", n_estimators=300, num_leaves=63, learning_rate=0.05,
-                                   class_weight="balanced", random_state=42, verbose=-1).fit(*feature_matrix(tr, cols))
-        X, y = feature_matrix(te, cols)
-        m = evaluate(y, predict_proba(model, X), list(LABELS))
-        out[name] = {"macro_f1": round(m["macro_f1"], 4), "tp_missed_rate": round(m["tp_missed_rate"], 4)}
+    for name, keys in (("earlier_days", past), ("all_days", known.sample(past.height, seed=1))):
+        scorer = train_scorer(train.join(keys.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY))
+        df, proba = closed(scorer, test.join(later.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY))
+        m = evaluate(df["label"].to_numpy(), proba, list(LABELS))
+        out[name] = {"macro_f1": round(m["macro_f1"], 4), "tp_missed_rate": round(m["tp_missed_rate"], 4),
+                     "closed": round(df["in_use"].mean(), 4),
+                     "attacks_closed": round(df.filter(pl.col("label") == TP)["in_use"].mean(), 4)}
     return out
 
 
-def main(data: Path, bundles: dict[str, Path], out: Path) -> dict:
+def main(data: Path, bundles: list[Path], out: Path) -> dict:
     test, train = pl.scan_parquet(data / "test.parquet"), pl.scan_parquet(data / "train.parquet")
     alerts = ["OrgId", "AlertId"]
     shared = test.select(*INCIDENT_KEY, "AlertId").unique().join(
         train.select(alerts).unique(), on=alerts).select(INCIDENT_KEY).unique().collect()
-    scorers = {name: load_bundle(folder) for name, folder in bundles.items()}
-    models, frames = {}, []
+    scorers = {json.loads((folder / "model.json").read_text())["version"]: load_bundle(folder) for folder in bundles}
+    models, open_attacks = {}, None  # the real attacks that every model sends to the agents today
     for name, scorer in scorers.items():
         models[name], df = model_report(scorer, test, shared)
-        frames.append(df.filter((pl.col("label") == TP) & ~pl.col("threshold_only")).select(INCIDENT_KEY))
-    # real attacks that every model sends to the agents today
-    pick = frames[0].join(frames[1], on=INCIDENT_KEY).sort(INCIDENT_KEY).sample(ATTACKS, seed=7)
+        found = df.filter((pl.col("label") == TP) & ~pl.col("threshold_only")).select(INCIDENT_KEY)
+        open_attacks = found if open_attacks is None else open_attacks.join(found, on=INCIDENT_KEY)
+    pick = open_attacks.sort(INCIDENT_KEY).sample(ATTACKS, seed=7)
     base = test.join(pick.lazy(), on=INCIDENT_KEY).collect()
     for name, scorer in scorers.items():
         table = scorer.encoders["top_detector"]["table"]
         noisy = int(max(table, key=lambda d: table[d]["te_top_detector_FP"]))
         models[name]["noise"] = {str(n): {k: round(df[k].mean(), 4) for k in ("threshold_only", "in_use")}
                                  for n in NOISE for df in [closed(scorer, with_noise(base, n, noisy).lazy())[0]]}
-    report = {"models": models, "noise_attacks": ATTACKS,
-              "later_days": later_days(pl.scan_parquet(data / "train_sample25.parquet"), test)}
+    report = {"models": models, "noise_attacks": ATTACKS, "later_days": later_days(train, test)}
     out.write_text(json.dumps(report, indent=2))
     return report
 
@@ -119,8 +110,7 @@ def main(data: Path, bundles: dict[str, Path], out: Path) -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, default=Path("data/processed"))
-    ap.add_argument("--production", type=Path, default=Path("models/phase1"))
-    ap.add_argument("--candidate", type=Path, default=Path("models/v3"))
+    ap.add_argument("--models", type=Path, nargs="+", default=[Path("models/phase1"), Path("models/v3"), Path("models/v4")])
     ap.add_argument("--out", type=Path, default=Path("results/phase4/stress.json"))
     a = ap.parse_args()
-    print(json.dumps(main(a.data, {"production": a.production, "candidate": a.candidate}, a.out), indent=2))
+    print(json.dumps(main(a.data, a.models, a.out), indent=2))

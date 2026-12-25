@@ -1,10 +1,11 @@
 import json
 
 import numpy as np
+import polars as pl
 import pytest
 
 from triagecrew.data.columns import BP, FP, TP
-from triagecrew.pipeline import run
+from triagecrew.pipeline import NEW_CUSTOMER_WEIGHT, run
 
 
 def _evidence_rows(n_incidents, seed):
@@ -79,3 +80,25 @@ def test_pipeline_weights_the_given_incidents(make_evidence, tmp_path):
     m = run(train, test, tmp_path / "out", mlflow_uri=f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}",
             artifact_dir=tmp_path / "art", sample_weight=weights)
     assert m["weighted_incidents"] == m["train_incidents"]
+
+
+def test_training_also_shows_the_model_incidents_as_if_from_new_customers(make_evidence, tmp_path, monkeypatch):
+    import triagecrew.pipeline as pipeline
+
+    seen, real = {}, pipeline.train_models
+
+    def spy(train, valid, weights):
+        seen.update(train=train, valid=valid, weights=weights)
+        return real(train, valid, weights)
+    monkeypatch.setattr(pipeline, "train_models", spy)
+    train, test = tmp_path / "train.parquet", tmp_path / "test.parquet"
+    make_evidence(_evidence_rows(450, 0)).write_parquet(train)
+    make_evidence(_evidence_rows(150, 1)).write_parquet(test)
+    m = run(train, test, tmp_path / "out", mlflow_uri=f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}",
+            artifact_dir=tmp_path / "art")
+    copies = seen["weights"] == NEW_CUSTOMER_WEIGHT
+    assert set(seen["weights"][~copies]) == {1.0}
+    assert (seen["train"]["top_detector"].str.contains("/").to_numpy() == copies).all()  # each weight at its own row
+    assert (~copies).sum() == m["train_incidents"] and copies.sum() == m["new_customer_copies"] > 0
+    keys = [seen[k].select(pl.struct("OrgId", "IncidentId")).to_series() for k in ("train", "valid")]
+    assert not keys[0].is_in(keys[1].implode()).any()  # no copy of a validation incident

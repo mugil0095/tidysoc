@@ -1,0 +1,542 @@
+[
+  {
+    "OrgId": "0",
+    "IncidentId": "68",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.7012088486745873
+      ],
+      [
+        "n_detectors",
+        0.5456412232790623
+      ],
+      [
+        "te_OrgId_FP",
+        0.42395840746521263
+      ],
+      [
+        "n_alerts",
+        0.3893104979703677
+      ],
+      [
+        "cat_CredentialAccess",
+        0.3620739188885832
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "85",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.705765465212791
+      ],
+      [
+        "te_OrgId_FP",
+        0.4327135431037311
+      ],
+      [
+        "ent_CloudLogonRequest",
+        0.40599391965104425
+      ],
+      [
+        "n_alerts",
+        0.37630245987048866
+      ],
+      [
+        "cat_CredentialAccess",
+        0.3686560565998227
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "86",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.685933800063179
+      ],
+      [
+        "te_OrgId_FP",
+        0.43249429536167094
+      ],
+      [
+        "ent_CloudLogonRequest",
+        0.40599391965104425
+      ],
+      [
+        "n_alerts",
+        0.39208566989684684
+      ],
+      [
+        "te_top_detector_FP",
+        -0.3427905503006612
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "91",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.731111817644948
+      ],
+      [
+        "n_detectors",
+        0.5781267010653409
+      ],
+      [
+        "te_OrgId_BP",
+        0.37791920983858923
+      ],
+      [
+        "n_alerts",
+        0.377748714187701
+      ],
+      [
+        "te_top_detector_FP",
+        -0.334114570782598
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "93",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.5050477490929257
+      ],
+      [
+        "te_top_detector_TP",
+        1.1176279195127017
+      ],
+      [
+        "cat_CredentialAccess",
+        0.493079550927214
+      ],
+      [
+        "te_OrgId_BP",
+        0.4395672666582452
+      ],
+      [
+        "n_alerts",
+        0.4028281015006931
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "101",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.619853335994388
+      ],
+      [
+        "n_detectors",
+        0.5521950588524485
+      ],
+      [
+        "n_alerts",
+        0.3691680828863044
+      ],
+      [
+        "cat_CredentialAccess",
+        0.34178831581998564
+      ],
+      [
+        "te_top_detector_FP",
+        -0.3372277833577685
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "102",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.738566390898051
+      ],
+      [
+        "n_detectors",
+        0.5336297046058669
+      ],
+      [
+        "n_alerts",
+        0.3976555890021307
+      ],
+      [
+        "te_OrgId_BP",
+        0.37395402758945967
+      ],
+      [
+        "ent_Ip",
+        0.34099392873842654
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "119",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.7505253790515694
+      ],
+      [
+        "n_detectors",
+        0.9022899628251067
+      ],
+      [
+        "te_OrgId_FP",
+        0.3543432308535733
+      ],
+      [
+        "te_top_detector_FP",
+        -0.3529904957432015
+      ],
+      [
+        "n_alerts",
+        0.35204841719315977
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "121",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.701369104996111
+      ],
+      [
+        "n_detectors",
+        0.5723106570482137
+      ],
+      [
+        "cat_CredentialAccess",
+        0.5035797465776453
+      ],
+      [
+        "te_OrgId_FP",
+        0.41454123676556726
+      ],
+      [
+        "n_alerts",
+        0.36953269770872244
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "132",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.4771276275134704
+      ],
+      [
+        "te_top_detector_TP",
+        1.1182248921354971
+      ],
+      [
+        "cat_CredentialAccess",
+        0.4930815705749614
+      ],
+      [
+        "te_OrgId_BP",
+        0.45244385115889285
+      ],
+      [
+        "n_alerts",
+        0.40226246973711915
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "133",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.7103931874839415
+      ],
+      [
+        "n_detectors",
+        0.5508150526603225
+      ],
+      [
+        "cat_CredentialAccess",
+        0.4290425458169563
+      ],
+      [
+        "te_OrgId_BP",
+        0.41470581115163746
+      ],
+      [
+        "n_alerts",
+        0.3688971522167642
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "149",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.705233812845161
+      ],
+      [
+        "te_OrgId_FP",
+        0.4327333405591826
+      ],
+      [
+        "ent_CloudLogonRequest",
+        0.40599391965104425
+      ],
+      [
+        "n_alerts",
+        0.3763153330225994
+      ],
+      [
+        "te_top_detector_FP",
+        -0.34394127587810275
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "151",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.5183252546635124
+      ],
+      [
+        "te_OrgId_BP",
+        0.6191518492844243
+      ],
+      [
+        "n_detectors",
+        0.6047363257575485
+      ],
+      [
+        "cat_CredentialAccess",
+        0.562455206575682
+      ],
+      [
+        "te_top_detector_FP",
+        -0.449707076192185
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "170",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.7628739597910217
+      ],
+      [
+        "n_detectors",
+        0.8874583213911301
+      ],
+      [
+        "te_OrgId_BP",
+        0.5446884609780085
+      ],
+      [
+        "te_top_detector_FP",
+        -0.4117705585340987
+      ],
+      [
+        "cat_CredentialAccess",
+        0.39919844907277385
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "200",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.5766670369509552
+      ],
+      [
+        "cat_CredentialAccess",
+        0.42683053540264604
+      ],
+      [
+        "n_alerts",
+        0.3769684437835773
+      ],
+      [
+        "te_OrgId_FP",
+        0.34544268240572357
+      ],
+      [
+        "te_top_detector_FP",
+        -0.3360834766901775
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "220",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.711707268238461
+      ],
+      [
+        "te_OrgId_FP",
+        0.4315839415750829
+      ],
+      [
+        "ent_CloudLogonRequest",
+        0.406141476654899
+      ],
+      [
+        "n_alerts",
+        0.37646351746066353
+      ],
+      [
+        "te_top_detector_FP",
+        -0.3392565977314777
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "222",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.4812476783630513
+      ],
+      [
+        "te_top_detector_TP",
+        1.164449141174666
+      ],
+      [
+        "te_OrgId_BP",
+        0.4232602812282872
+      ],
+      [
+        "n_alerts",
+        0.4066756308633116
+      ],
+      [
+        "cat_CredentialAccess",
+        0.40149649666928283
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "224",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.766474946128869
+      ],
+      [
+        "n_detectors",
+        0.5781921860275294
+      ],
+      [
+        "te_OrgId_FP",
+        0.4335781736791594
+      ],
+      [
+        "n_alerts",
+        0.3942990112935708
+      ],
+      [
+        "te_top_detector_FP",
+        -0.349052515957317
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "233",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.666209383925946
+      ],
+      [
+        "te_OrgId_BP",
+        0.6251286405730233
+      ],
+      [
+        "n_detectors",
+        0.5851309953233657
+      ],
+      [
+        "cat_CredentialAccess",
+        0.5201412848697141
+      ],
+      [
+        "n_alerts",
+        0.3985550979621145
+      ]
+    ]
+  },
+  {
+    "OrgId": "0",
+    "IncidentId": "235",
+    "label": "TruePositive",
+    "top_features": [
+      [
+        "te_OrgId_TP",
+        3.7082198100697674
+      ],
+      [
+        "cat_CredentialAccess",
+        0.47974313647317207
+      ],
+      [
+        "te_OrgId_FP",
+        0.41131134830845517
+      ],
+      [
+        "ent_CloudLogonRequest",
+        0.39298227999085217
+      ],
+      [
+        "n_alerts",
+        0.37218285275642043
+      ]
+    ]
+  }
+]

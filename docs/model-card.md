@@ -4,14 +4,15 @@
 real but harmless activity (BenignPositive), and false alarm (FalsePositive). A router then closes the incident or passes it
 to the agents.
 
-**Type.** LightGBM with calibrated (isotonic) probabilities. Inputs are 120 numbers per incident: counts of alert categories,
+**Type.** LightGBM with calibrated (isotonic) probabilities. Inputs are 122 numbers per incident (v1: 120): counts of alert categories,
 entity types, verdicts and MITRE ATT&CK techniques, the duration, and how the organisation's and the main detector's past
 incidents were graded. For an organisation that uploads its own alerts, that history is what its own people graded,
 in the app or before.
 
 **Versions.** v3 (`models/v3`) has been in production on the live demo since December 2026. It replaced v1 (`models/phase1`), which a
-fresh install starts with and an admin can roll back to. A candidate first runs in shadow: it scores the same incidents and
-decides nothing.
+fresh install starts with and an admin can roll back to. v4 (`models/v4`) is the candidate: v3's data and settings, plus light copies
+of the training incidents that look as if a new customer had sent them. A candidate first runs in shadow: it scores the same incidents
+and decides nothing.
 
 ## Use
 - **Meant for:** a first sorting of incidents in GUIDE's format, from organisations it was trained on,
@@ -21,18 +22,18 @@ decides nothing.
 
 ## Results
 <!-- card:start -->
-| On the GUIDE test split | v1 | v3 |
-|---|---|---|
-| Trained on (incidents) | 150,014 | 601,041 |
-| Validation incidents | 26,474 | 106,067 |
-| Test incidents | 303,220 | 303,220 |
-| Macro-F1 | **0.909** | **0.921** |
-| Real attacks: precision / recall | 0.904 / 0.844 | 0.910 / 0.869 |
-| Benign positives: precision / recall | 0.929 / 0.955 | 0.943 / 0.958 |
-| False positives: precision / recall | 0.911 / 0.910 | 0.921 / 0.925 |
-| Real attacks graded as harmless | 15.6% | 13.1% |
-| Incidents closed automatically | 51.0% | 61.8% |
-| Real attacks closed automatically | 0.78% | 0.90% |
+| On the GUIDE test split | v1 | v3 | v4 |
+|---|---|---|---|
+| Trained on (incidents) | 150,014 | 601,041 | 601,041 |
+| Validation incidents | 26,474 | 106,067 | 106,067 |
+| Test incidents | 303,220 | 303,220 | 303,220 |
+| Macro-F1 | **0.909** | **0.921** | **0.922** |
+| Real attacks: precision / recall | 0.904 / 0.844 | 0.910 / 0.869 | 0.916 / 0.867 |
+| Benign positives: precision / recall | 0.929 / 0.955 | 0.943 / 0.958 | 0.941 / 0.961 |
+| False positives: precision / recall | 0.911 / 0.910 | 0.921 / 0.925 | 0.923 / 0.925 |
+| Real attacks graded as harmless | 15.6% | 13.1% | 13.3% |
+| Incidents closed automatically | 51.0% | 61.8% | 61.4% |
+| Real attacks closed automatically | 0.78% | 0.90% | 0.84% |
 
 **Organisations it knows, and organisations it has never seen** (v1, the same test split; `python -m scripts.new_orgs`):
 
@@ -45,15 +46,18 @@ decides nothing.
 | Incidents closed automatically | 51.3% | 4.4% |
 | Real attacks closed automatically | 0.77% of 62,227 | 1.60% of 313 |
 
-**A new customer, before and after it grades some of its own incidents** (v3's recipe, trained without a fifth of GUIDE's organisations; measured on 20,681 later incidents of the 285 of them that have enough; `python -m scripts.new_customer`):
+**A new customer, before and after it grades some of its own incidents** (the recipe of v3 and v4, trained without a fifth of GUIDE's organisations; measured on 20,681 later incidents of the 285 of them that have enough; `python -m scripts.new_customer`):
 
 | Own incidents graded | 0 | 5 | 20 | 50 |
 |---|---|---|---|---|
-| Macro-F1 | **0.322** | **0.777** | **0.833** | **0.839** |
-| Real attacks graded as harmless | 79.8% | 36.4% | 27.1% | 21.7% |
-| Real attacks the threshold alone would close | 0.69% of 4,063 | 1.72% of 4,063 | 1.65% of 4,063 | 2.09% of 4,063 |
+| Macro-F1, v3 | **0.322** | **0.777** | **0.833** | **0.839** |
+| Macro-F1, v4 | **0.509** | **0.822** | **0.844** | **0.854** |
+| Real attacks graded as harmless, v3 | 79.8% | 36.4% | 27.1% | 21.7% |
+| Real attacks graded as harmless, v4 | 63.9% | 25.1% | 21.7% | 18.8% |
+| Real attacks the threshold alone would close, v3 | 0.69% of 4,063 | 1.72% of 4,063 | 1.65% of 4,063 | 2.09% of 4,063 |
+| Real attacks the threshold alone would close, v4 | 0.22% of 4,063 | 1.55% of 4,063 | 1.99% of 4,063 | 2.31% of 4,063 |
 
-It starts lower than in the table above. Most new organisations there have one or two incidents, from detectors the model knows. Here the detectors are new to it as well, as they are in the app. The incidents to grade were picked at random. With harmless ones alone it would miss 96.0% of the real attacks after 5 grades and 97.7% after 20, so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. The threshold would go over its 1% limit, so for uploads the app does not use it.
+It starts lower than in the table above. Most new organisations there have one or two incidents, from detectors the model knows. Here the detectors are new to it as well, as they are in the app. The incidents to grade were picked at random. With harmless ones alone it would miss nearly all real attacks after 5 and 20 grades (v3: 96.0% and 97.7%; v4: 91.7% and 91.6%), so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. The threshold would go over its 1% limit, so for uploads the app does not use it.
 
 **Microsoft Defender's own format** carries what the model needs: 20,000 test incidents written in it and read back by the importer got the same grade in 100.00% of the cases (v3; macro-F1 0.926 before, 0.926 after; `python -m scripts.defender_format`). The importer follows Microsoft's documentation; an export from a real Defender tenant has not been tried.
 <!-- card:end -->
@@ -75,8 +79,9 @@ its limits are in the [data card](data-card.md).
   by itself.
 - **It does worse on some stretches of traffic** than on the test split as a whole, and then closes more real attacks than the
   1% limit: see the replay table in [results.md](results.md#next-model-and-drift).
-- **The 1% limit is an average.** Inside single organisations the model can close far more of the real attacks, and on later
-  days it scores lower than on the test split: see the stress tests in [results.md](results.md#next-model-and-drift).
+- **The 1% limit is an average.** Inside single organisations the model can close far more of the real attacks. On days later than
+  its training data it scores lower and goes over the limit, so in real use the threshold has to be chosen again on recent incidents
+  that people graded: see the stress tests in [results.md](results.md#next-model-and-drift).
 - **The explanations (SHAP) describe the model before calibration,** so they show direction and rank, not exact probabilities.
 - **The data covers a few weeks of 2024.** Attacks change; the Model page shows how far recent incidents have drifted from the
   training data.

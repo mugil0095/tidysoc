@@ -109,7 +109,7 @@ def test_redteam_line_names_models_and_guard_stops(tmp_path):
     assert "27 stopped by the input guard" in text and "gemini:a, gemini:b" in text
 
 
-def _card(folder, version, f1, train_file, train_incidents, labels=0, upper=0.0096):
+def _card(folder, version, f1, train_file, train_incidents, labels=0, upper=0.0096, **trained):
     folder.mkdir(parents=True)
     (folder / "candidate_metrics.json").write_text(json.dumps({
         "version": version, "labels": {"used": labels},
@@ -118,7 +118,7 @@ def _card(folder, version, f1, train_file, train_incidents, labels=0, upper=0.00
                     "router": {"autoclosed_share": 0.618, "tp_autoclosed_upper": upper}},
         "compared_with": {"version": "v1", "test_macro_f1": 0.9085, "test_tp_missed_rate": 0.156},
         "gates": {"macro_f1_not_below_production": True, "router_cap_holds": upper <= 0.01, "golden_and_lock": True}}))
-    (folder / "metrics.json").write_text(json.dumps({"train_incidents": train_incidents}))
+    (folder / "metrics.json").write_text(json.dumps({"train_incidents": train_incidents} | trained))
 
 
 def test_phase4_block_from_candidates_and_the_replay(tmp_path):
@@ -126,17 +126,23 @@ def test_phase4_block_from_candidates_and_the_replay(tmp_path):
 
     _card(tmp_path / "v3", "v3", 0.9207, "data/processed/train.parquet", 601041)
     _card(tmp_path / "v2", "v2", 0.9085, "data/processed/train_sample25.parquet", 150014)
+    _card(tmp_path / "v10", "v10", 0.921, "data/processed/train.parquet", 601041, new_customer_copies=250000)
     window = {"first": 2000, "production": "v1", "candidate": "v3",
               "drift": {"level": "drift", "worst_features": [{"feature": "cat_Impact", "psi": 1.5447}]},
               "shadow": {"n": 2000, "agreement": 0.9595, "accuracy": {"production": 0.876, "candidate": 0.89},
                          "fast_path_share": {"production": 0.6415, "candidate": 0.6565},
                          "real_attacks": {"n": 399, "auto_closed_production": 18, "auto_closed_candidate": 20,
                                           "newly_auto_closed": 7}}}
-    (tmp_path / "replay.json").write_text(json.dumps({"stream": "evidence_live.parquet", "windows": [window]}))
+    later = window | {"production": "v3", "candidate": "v10"}
+    later["shadow"] = window["shadow"] | {"real_attacks": {"n": 399, "auto_closed_production": 20, "auto_closed_candidate": 3,
+                                                          "newly_auto_closed": 0}}
+    (tmp_path / "replay.json").write_text(json.dumps({"stream": "evidence_live.parquet", "windows": [window, later]}))
     text = render_phase4(tmp_path)
-    assert text.index("| v2 |") < text.index("| v3 |")  # in version order
+    assert text.index("| v2 |") < text.index("| v3 |") < text.index("| v10 |")  # in version order
+    assert text.count("copies") == 1 and "250,000 light copies" in text
     assert "601,041" in text and "0.9207 (v1: 0.9085)" in text and "0.96%" in text and "0 people's labels" in text
-    assert "| 2,000 | drift (cat_Impact 1.54) | 87.6% / 89.0% | 18 of 399 (4.51%) | 20 (5.01%) |" in text
+    assert "| 2,000 (v1 / v3) | drift (cat_Impact 1.54) | 87.6% / 89.0% | 18 of 399 (4.51%) | 20 (5.01%) |" in text
+    assert "| 2,000 (v3 / v10) |" in text
     assert "above the 1% cap** (first 2,000: v1 4.51%, v3 5.01%)" in text  # where the cap does not hold, and whose
 
 

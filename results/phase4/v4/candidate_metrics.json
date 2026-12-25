@@ -1,0 +1,40 @@
+{
+  "version": "v4",
+  "source": "results/phase4/v4, MLflow run 9a3e03c39b5c493b82a0ef99fb6495de",
+  "metrics": {
+    "test_macro_f1": 0.9219115420933978,
+    "test_tp_missed_rate": 0.13289094979213303,
+    "router": {
+      "max_tp_autoclosed": 0.01,
+      "confidence": 0.95,
+      "threshold": 0.016890964066136608,
+      "autoclosed_share": 0.6138546270034958,
+      "tp_autoclosed_rate": 0.008378637671889991,
+      "tp_autoclosed_upper": 0.00900337636062723
+    },
+    "train_file": "data/processed/train.parquet",
+    "test_incidents": 303220
+  },
+  "labels": {
+    "labels_in_file": 0,
+    "used": 0,
+    "weight": 5.0,
+    "incidents": [],
+    "left_out": {
+      "uploads": 0,
+      "below_analyst": 0,
+      "not_in_test_split": 0
+    }
+  },
+  "compared_with": {
+    "version": "v3",
+    "test_macro_f1": 0.9207450884598657,
+    "test_tp_missed_rate": 0.13076431084106171,
+    "test_incidents": 303220
+  },
+  "gates": {
+    "macro_f1_not_below_production": true,
+    "router_cap_holds": true,
+    "golden_and_lock": true
+  }
+}

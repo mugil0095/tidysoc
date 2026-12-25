@@ -9,8 +9,9 @@ from triagecrew.score import load_scorer
 
 def test_saved_model_reproduces_pipeline_scores(make_evidence, tmp_path):
     train, test = tmp_path / "train.parquet", tmp_path / "test.parquet"
-    make_evidence(_evidence_rows(450, 0)).write_parquet(train)
-    make_evidence(_evidence_rows(150, 1)).write_parquet(test)
+    for file, n, seed in ((train, 450, 0), (test, 150, 1)):  # only the organisation tells the grades apart: its history counts
+        make_evidence([r | {"OrgId": r["IncidentId"] % 3, "Category": "Discovery"} for r in _evidence_rows(n, seed)]
+                      ).write_parquet(file)
     uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
     out = tmp_path / "out"
     metrics = run(train, test, out, mlflow_uri=uri, artifact_dir=tmp_path / "art")

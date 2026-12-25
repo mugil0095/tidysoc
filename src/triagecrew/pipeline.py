@@ -13,7 +13,13 @@ import polars as pl
 
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.data.contract import check_evidence
-from triagecrew.features.encoding import apply_target_encoder, by_value, fit_target_encoder, oof_target_encode
+from triagecrew.features.encoding import (
+    apply_target_encoder,
+    as_new_customers,
+    by_value,
+    fit_target_encoder,
+    oof_target_encode,
+)
 from triagecrew.features.incident import build_incident_features, fit_vocabs
 from triagecrew.model.explain import top_shap_features
 from triagecrew.model.metrics import evaluate
@@ -21,6 +27,9 @@ from triagecrew.model.train import feature_matrix, predict_proba, split_train_va
 from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED, choose_threshold, router_report
 
 ENCODED = ("OrgId", "top_detector")
+# What each copy of a training incident "from a new customer" counts. Together about 5% of the training weight: enough to do
+# better at new customers, with no loss at the known ones (docs/model-card.md).
+NEW_CUSTOMER_WEIGHT = 0.15
 MODEL_REQUIREMENTS = ["scikit-learn", "lightgbm", "numpy"]  # skips slow dependency inference
 # our own model classes, listed so MLflow's safe (skops) format can load them back
 TRUSTED_TYPES = [
@@ -63,6 +72,23 @@ def _start_mlflow(uri: str | None, artifact_dir: Path | None, name: str = "triag
     mlflow.set_experiment(name)
 
 
+def train_recipe(
+    feats: pl.DataFrame, sample_weight: dict[tuple[str, str], float] | None = None
+) -> tuple[dict, dict, np.ndarray, pl.DataFrame]:
+    """Split, encode and train: (models, encoders, the weights of the training incidents, the validation split encoded)."""
+    train, valid = split_train_valid(feats)
+    copies = as_new_customers(train, ENCODED)
+    encoders = {}
+    for col in ENCODED:
+        encoders[col] = fit_target_encoder(train, col)
+        train, valid = oof_target_encode(train, col), apply_target_encoder(valid, col, encoders[col])
+    keys = zip(train["OrgId"].cast(pl.String), train["IncidentId"].cast(pl.String))
+    weights = np.array([(sample_weight or {}).get(k, 1.0) for k in keys])
+    models = train_models(pl.concat([train, copies]), valid,
+                          np.append(weights, np.full(copies.height, NEW_CUSTOMER_WEIGHT)))
+    return models | {"new_customer_copies": copies.height}, encoders, weights, valid
+
+
 def run(
     train_path: Path,
     test_path: Path,
@@ -81,18 +107,9 @@ def run(
     test, rep_test = build_incident_features(pl.scan_parquet(test_path), vocabs)
     test = test.filter(pl.col("label").is_not_null())
 
-    train, valid = split_train_valid(feats)
-    encoders = {}
-    for col in ENCODED:
-        enc = encoders[col] = fit_target_encoder(train, col)
-        train = oof_target_encode(train, col)
-        valid, test = apply_target_encoder(valid, col, enc), apply_target_encoder(test, col, enc)
-
-    weights = None
-    if sample_weight:
-        keys = zip(train["OrgId"].cast(pl.String), train["IncidentId"].cast(pl.String))
-        weights = np.array([sample_weight.get(k, 1.0) for k in keys])
-    models = train_models(train, valid, weights)
+    models, encoders, weights, valid = train_recipe(feats, sample_weight)
+    for col, enc in encoders.items():
+        test = apply_target_encoder(test, col, enc)
     cols = models["features"]
     data = {"valid": feature_matrix(valid, cols), "test": feature_matrix(test, cols)}
     metrics = {
@@ -102,13 +119,14 @@ def run(
     metrics |= {
         "grid": models["grid"],
         "n_features": len(cols),
-        "train_incidents": train.height,
+        "train_incidents": len(weights),
+        "new_customer_copies": models["new_customer_copies"],
         "valid_incidents": valid.height,
         "test_incidents": test.height,
         "train_file": train_path.as_posix(),
         "test_file": test_path.as_posix(),
         "train_file_incidents": rep_train["incidents"],
-        "weighted_incidents": 0 if weights is None else int((weights != 1.0).sum()),
+        "weighted_incidents": int((weights != 1.0).sum()),
     }
 
     probs = {}
