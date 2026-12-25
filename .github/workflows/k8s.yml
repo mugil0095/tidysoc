@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Terraform, Helm, k3d and kubeconform (pinned, SHA-256 checked)
         working-directory: ${{ runner.temp }}
         run: |
@@ -88,14 +88,14 @@ jobs:
         run: bash deploy/k8s_smoke.sh
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: k8s_ci
           path: results/phase5/k8s_ci.json
           if-no-files-found: warn
       - name: Upload the Terraform lock files (commit them after the first green run)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: terraform-locks
           path: |
