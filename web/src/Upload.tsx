@@ -73,6 +73,7 @@ export function Upload({ session }: { session: Session }) {
             <section className="sec">
               <h2>What the file needs</h2>
               <p>Required columns: {f.required.join(", ")}. The other columns of Microsoft’s GUIDE dataset are optional.</p>
+              <p>Give every alert its own AlertId. When you find that an incident was a real attack, closed ones that share an alert with it come back to you.</p>
               <p>Later you can upload your next export as it is. Rows you sent before count once. A finished incident with new alerts is checked again, unless a person has already decided it.</p>
               <pre tabIndex={0} role="region" aria-label="Example file">{f.template}</pre>
               <a className="btn" download="tidysoc-example.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(f.template)}`}>Download this example</a>

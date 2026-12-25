@@ -20,7 +20,7 @@ from langgraph.types import Command, interrupt
 from triagecrew.agents.analyst import analyse
 from triagecrew.agents.investigator import investigate
 from triagecrew.agents.responder import respond
-from triagecrew.agents.schemas import ActionProposal, EvidencePack, Verdict
+from triagecrew.agents.schemas import ActionProposal, EvidenceItem, EvidencePack, Verdict
 from triagecrew.crew.store import CaseStore
 from triagecrew.guardrails.input import PromptGuard, guard_case
 from triagecrew.guardrails.output import PolicyViolation, check_citations, required_approvers
@@ -92,6 +92,9 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
     def pack_of(s: CaseState) -> EvidencePack:
         return EvidencePack.model_validate(s["pack"])
 
+    def persons_grade(s: CaseState) -> str | None:
+        return next((lb["grade"] for lb in reversed(cases.labels(s["case_id"]))), None)
+
     @guarded
     def input_guard(s: CaseState) -> dict:
         key = tuple(s["key"])
@@ -101,6 +104,8 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
                     item=result.field, reason=result.reason)
         if result.flagged:
             return {"pack": pack.model_dump(), **escalate(s, f"input_guard:{result.reason}", item=result.field)}
+        if grade := persons_grade(s):  # so that the agents know why they are looking
+            pack.items.append(EvidenceItem(evidence_id="person:grade", source="person", facts={"grade": grade}))
         return {"pack": pack.model_dump()}
 
     @guarded
@@ -115,11 +120,12 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
         b = budget(s)
         pack = pack_of(s)
         verdict = once_more_on_schema_error(lambda: analyse(pack, llm, b))
-        model_pred = pack.model.get("pred")
-        override = bool(model_pred) and verdict.grade != model_pred
+        person = persons_grade(s)  # stands, whatever the model or the agents think
+        known = person or pack.model.get("pred")
+        override = bool(known) and verdict.grade != known
         own_evidence = any(c.split("|", 1)[0].strip() != "model:phase1" for c in verdict.cited_evidence)
-        confident = override and verdict.confidence >= OVERRIDE_CONFIDENCE and own_evidence
-        final = model_pred if override else verdict.grade
+        confident = override and not person and verdict.confidence >= OVERRIDE_CONFIDENCE and own_evidence
+        final = known if override else verdict.grade
         result = verdict.model_dump() | {"llm_grade": verdict.grade, "grade": final, "overrode_model": False}
         cases.update(s["case_id"], verdict_json=json.dumps(result))
         cases.audit(s["case_id"], "verdict", grade=final, llm_grade=verdict.grade, confidence=verdict.confidence)
@@ -181,6 +187,7 @@ def build_crew(store, cases: CaseStore, llm, guard: PromptGuard | None, model_in
         cases.update(cid, status="actioned")
         cases.audit(cid, "action_simulated", action=done[0]["action"], approved_by=done[0]["approved_by"].split(","),
                     **({} if new else {"note": "recorded at an earlier try"}))
+        cases.attack_found(cid)
         return {"status": "actioned"}
 
     def finish(s: CaseState) -> dict:

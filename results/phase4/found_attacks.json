@@ -1,0 +1,19 @@
+{
+  "model": "v3",
+  "attacks": 62540,
+  "closed": {
+    "cases": 243484,
+    "attacks": 8178,
+    "attacks_by_model": 543
+  },
+  "spot_checks": {
+    "checks": 4844,
+    "found": 1058,
+    "found_at_random": 163
+  },
+  "linked": {
+    "cases": 1119,
+    "attacks": 1079,
+    "most_in_one_organisation": 566
+  }
+}

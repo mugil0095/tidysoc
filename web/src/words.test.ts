@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, grading, kindOf, outcome, plain, remember, steps, topReasons, unsettled } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, outcome, plain, remember, steps, topReasons, unsettled } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -93,6 +93,28 @@ test("a real attack that no action fits is told as one, and waits for a person",
   assert.match(s[2].text, /real attack/);
   assert.deepEqual(["no_action", "schema", null].map(unsettled), ["Real attack, no action fits", "No verdict yet", "No verdict yet"]);
   assert.equal(outcome("closed_by_person", null), "A person closed it");
+});
+
+test("an attack that a person finds among the closed cases goes back to the agents", () => {
+  const found = [ev("auto_closed", { p_TP: 0.02 }), ev("spot_check", { grade: "TruePositive" }), ev("reopened")];
+  const back = ["Back to the agents", "They look for an action against it"];
+  assert.deepEqual([steps(found, "investigating", 0, 1).at(-1)!].map((x) => [x.title, x.text]), [back]);
+  const s = steps([...found, ev("routed_to_crew", { pred: "BenignPositive", p_TP: 0.02 }), ev("retried"), ev("proposal")], "awaiting_approval", 0, 1);
+  assert.deepEqual(s.slice(2, 4).map((x) => x.title), [back[0], "Agents proposed an action"]); // the model's old grade is no news
+  assert.equal(evidenceName("person:grade"), "A person's grade");
+});
+
+test("the page says which cases the grade real attack sends back to the agents", () => {
+  const cases = [["auto_closed", null], ["closed_no_action", null], ["escalated", "linked_attack"], ["closed_by_person", "disagrees_with_model"],
+    ["escalated", "no_action"], ["closed_by_person", "no_action"], ["actioned", null]] as const;
+  assert.deepEqual(cases.map(([status, reason]) => goesBack({ status, reason })), [true, true, true, true, false, false, false]);
+});
+
+test("a closed case that shares an alert with a found attack says why it is back", () => {
+  const s = steps([ev("auto_closed", { p_TP: 0.02 }), ev("escalated", { reason: "linked_attack", attack: "288:1" })], "escalated", 0, 1);
+  assert.deepEqual(s.map((x) => x.title), ["Closed automatically", "Handed to a person", "Waiting for a person"]);
+  assert.match(s[1].text, /shares an alert with a real attack/);
+  assert.equal(unsettled("linked_attack"), "Linked to a real attack");
 });
 
 test("without names (the public demo) a decision is still told", () => {

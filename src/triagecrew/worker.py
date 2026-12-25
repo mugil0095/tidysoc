@@ -14,10 +14,22 @@ import traceback
 import uuid
 from pathlib import Path
 
-from triagecrew.crew.graph import TP, kept_status, run_case
-from triagecrew.crew.store import ACTIVITY, DB_ERRORS, GRADINGS, NEW_ALERTS, OWN_GRADES, CaseStore, learned
+from triagecrew.crew.graph import TP, kept_status, no_proposal_yet, run_case
+from triagecrew.crew.store import (
+    ACTIVITY,
+    DB_ERRORS,
+    FIRST_UPLOAD_ORG,
+    FOUND,
+    GRADINGS,
+    NEW_ALERTS,
+    OWN_GRADES,
+    CaseStore,
+    learned,
+)
 
-SPOT_CHECK_RATE = 0.02
+# People check 2% of the cases that close without them. Half at random: only that finds mistakes the model is sure of. Half
+# where it was least sure: together they find 6 times as many real attacks as random checks alone (scripts/found_attacks.py).
+SPOT_CHECK_RATE, LEAST_SURE_OF = 0.01, 100
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
 IDLE_MAX_S = 1800  # longest wait between looks for a job: Neon's free database sleeps after 5 idle minutes
 DECIDING_S = 30  # a person is deciding on the case: look again then
@@ -105,9 +117,10 @@ def start_over(cases: CaseStore, case_id: str, info: dict, reason: str) -> bool:
     """A finished case was scored again (`info`), with its organisation's own grades or with new alerts: True if it has
     to be investigated again, and is the worker's. Own grades: only if the grade changed. New alerts: always, except that
     harmless ones never take a case away from the person it waits for: anybody could send those.
-    What a person decided or graded stands, and so does a stop by the safety check."""
+    What a person decided or graded stands, and so does a stop by the safety check. So an attack that people found is
+    investigated only if the store reopened it, or if the agents have not looked at it yet."""
     case = cases.get(case_id)
-    if case["status"] == "investigating":  # cut off after it had started over
+    if not case or no_proposal_yet(case):  # also one that was cut off after it had started over
         return True
     if (case["status"] in ("actioned", "rejected", "deciding") or (case["reason"] or "").startswith("input_guard")
             or cases.labels(case_id) or cases.approvals(case_id)):
@@ -137,18 +150,33 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
     def alerts() -> int:
         return sum(e["event"] == "new_alerts" for e in cases.audit_log(case_id))
 
+    def spot_check() -> None:
+        """The case has just closed without a person."""
+        if int(key[0]) < FIRST_UPLOAD_ORG:
+            for pick in {case_id if rng.random() < spot_rate else None, cases.least_sure(LEAST_SURE_OF)} - {None}:
+                cases.add_spot_check(pick)
+
     def done(status: str) -> str:
+        found = cases.attacks_found([case_id, *linked])
+        if case_id in found:
+            for other in linked:
+                cases.hand_over_linked(other, case_id)
+        elif found and cases.hand_over_linked(case_id, found[0]):
+            status = "escalated"
         cases.finish_job(job["job_id"], "done", status)
-        # what came in meanwhile: add_alerts() and grade_again() pass over a case that is being worked on
+        # what came in meanwhile: add_alerts(), grade_again() and attack_found() pass over a job that is being worked on
         if alerts() > seen:
             cases.run_again(case_id, NEW_ALERTS)
         elif learned(len(cases.history(key).get("grades", ()))) > learned(info.get("own_grades", 0)):
             cases.run_again(case_id, OWN_GRADES)
+        elif cases.attacks_found([case_id]) and (cases.reopen(case_id) or cases.get(case_id)["status"] == "investigating"):
+            cases.run_again(case_id, FOUND)
         return status
 
     try:
         seen = alerts()  # before any evidence is read
         info = model_info(key, features=True)
+        linked = info.pop("linked")  # the organisation's other incidents with an alert of this one; not for the audit
         # for drift, tagged with the model that scored it; the features stay out of the audit
         cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
         if shadow is not None and shadow.info is not None:
@@ -159,9 +187,9 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
                 raise
             except Exception as e:
                 shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
-        if job["reason"] in (OWN_GRADES, NEW_ALERTS) and not start_over(cases, case_id, info, job["reason"]):
+        if job["reason"] in (OWN_GRADES, NEW_ALERTS, FOUND) and not start_over(cases, case_id, info, job["reason"]):
             return done(cases.get(case_id)["status"])
-        if info["route"] == "fast_path":
+        if info["route"] == "fast_path" and not cases.attacks_found([case_id]):
             existing = cases.get(case_id)
             # a case left by an LLM outage or by a worker that died mid-investigation has no proposal a person
             # could have decided on, so the model's routing can still close it
@@ -176,8 +204,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
                              verdict_json=json.dumps({"grade": info["pred"], "source": "phase1_model"} | info,
                                                      default=str))
                 cases.audit(case_id, "auto_closed", **info)
-                if rng.random() < spot_rate:
-                    cases.add_spot_check(case_id)
+                spot_check()
             return done("auto_closed")
         cases.audit(case_id, "routed_to_crew", **info)
         status = run_case(crew, cases, key)
@@ -187,15 +214,19 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         if status == "escalated" and cases.get(case_id)["reason"] == "llm_unavailable":
             cases.defer_job(job["job_id"], "llm_unavailable", defer_s)  # quota/outage: try again later
             return "deferred"
+        if status == "closed_no_action":
+            spot_check()
         return done(status)
     except DB_ERRORS:  # not this incident's fault
         raise
     except Exception as e:  # one bad incident must not stop the queue
-        if not cases.get(case_id):
+        case = cases.get(case_id)
+        if not case:
             cases.create(case_id, *key)
-        cases.update(case_id, status="escalated", reason="worker_error")
-        cases.audit(case_id, "escalated", reason="worker_error", error=type(e).__name__,
-                    trace=traceback.format_exc(limit=3))
+        if job["reason"] != FOUND or not case or no_proposal_yet(case):  # else a person has decided it
+            cases.update(case_id, status="escalated", reason="worker_error")
+            cases.audit(case_id, "escalated", reason="worker_error", error=type(e).__name__,
+                        trace=traceback.format_exc(limit=3))
         cases.finish_job(job["job_id"], "failed", type(e).__name__)
         return "failed"
 

@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
-from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide
+from triagecrew.crew.graph import TP, NotCounted, build_crew, case_summary, decide
 from triagecrew.crew.store import ACTIVITY, DB_ERRORS, FIRST_UPLOAD_ORG, LABEL_ROLES, LEARN_AT, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import LABEL_COLS, MAX_ROWS, REQUIRED, STRING_COLS, TEMPLATE, parse_upload, save, typed_ids
@@ -36,7 +36,7 @@ UPLOADS_A_DAY, INCIDENTS_A_FILE = 5, 50
 GUEST = "public:guest"  # every visitor of the public demo; ":" is never in a Hugging Face user name
 PUBLIC_DETAIL = {"pred", "p_TP", "top_features", "route", "own_grades", "flagged", "evidence_items", "grade", "llm_grade",
                  "confidence", "action", "target", "approvers_needed", "approve", "reason", "status", "because", "rows",
-                 "decided"}
+                 "decided", "attack"}
 DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 
@@ -252,6 +252,17 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
                                      "Open the case and decide again: that is safe, nobody is counted twice. If the "
                                      "case shows 'deciding', wait 5 minutes first.") from None
 
+    def record_grade(case_id: str, grade: str, user: User, source: str, event: str) -> None:
+        """A person's grade of a case (the latest one per case counts) is a label for retraining. If it says real attack,
+        the agents look for an action, unless they have done so. Any other grade closes a case that was handed to a person,
+        and so does this one if the agents cannot go on; after an LLM outage they try again by themselves."""
+        cases.add_label(case_id, grade, user.sub, user.role, source)
+        cases.audit(case_id, event, analyst=user.sub, grade=grade)
+        if grade == TP:
+            cases.attack_found(case_id)
+        if (case := cases.get(case_id)) and case["reason"] != "llm_unavailable":
+            cases.claim(case_id, "escalated", "closed_by_person")
+
     @app.get("/spot-checks")
     def spot_checks(user: User = Depends(require("analyst"))):
         owners = cases.org_owners()
@@ -263,24 +274,19 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(404, "no such case")
         if not cases.record_spot_check(case_id, user.sub, body.grade):
             raise HTTPException(409, "no open spot-check for this case")
-        cases.add_label(case_id, body.grade, user.sub, user.role, "spot_check")
-        cases.audit(case_id, "spot_check", analyst=user.sub, grade=body.grade)
+        record_grade(case_id, body.grade, user, "spot_check", "spot_check")
         return {"ok": True}
 
     @app.post("/cases/{case_id}/grade")
     def grade(case_id: str, body: Grade, user: User = Depends(require("uploader"))):
-        """A person's grade of a case (the latest one per case counts): a label for retraining or, for an uploaded
-        incident, part of the history its organisation's other cases are scored with. It closes a case the agents
-        handed to a person, except after an LLM outage: then they try again by themselves."""
+        """For an uploaded incident, the grade is also part of the history its organisation's other cases are scored
+        with."""
         rate_limited(user)
         if case_id not in cases.incidents(own_org(user)):  # one's own may be graded before the worker gets to it
             existing(case_id, user)
             if user.role == "uploader":
                 raise HTTPException(403, "you can grade only the incidents you uploaded")
-        cases.add_label(case_id, body.grade, user.sub, user.role, "correction")
-        cases.audit(case_id, "graded", analyst=user.sub, grade=body.grade)
-        if (case := cases.get(case_id)) and case["reason"] != "llm_unavailable":
-            cases.claim(case_id, "escalated", "closed_by_person")
+        record_grade(case_id, body.grade, user, "correction", "graded")
         if (org := int(case_id.split(":")[0])) >= FIRST_UPLOAD_ORG:
             cases.grade_again(org)
         return {"ok": True}

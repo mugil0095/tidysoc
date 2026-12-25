@@ -3,9 +3,9 @@ import { percent } from "./words.ts";
 
 const STEPS = [
   ["A model grades it", "It reads each alert and gives the chance that it is a real attack."],
-  ["Clear noise is closed", "Only when that chance is very low. People check a random 2% of these."],
+  ["Clear noise is closed", "Only when that chance is very low."],
   ["Agents investigate the rest", "They gather evidence, write down what they found and propose an action."],
-  ["A person decides", "Nothing happens without an approval. Two people are needed when many others would be affected."],
+  ["A person decides", "Nothing happens without an approval. Two people are needed when many others would be affected. People also check 2% of the cases that closed without them."],
 ];
 
 export function About() {

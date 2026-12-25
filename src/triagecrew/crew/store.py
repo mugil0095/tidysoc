@@ -50,6 +50,8 @@ LABEL_ROLES = ("analyst", "approver", "admin")  # whose labels count for trainin
 LEARN_AT = (5, 20)  # own graded incidents at which an uploader's other cases are graded again (scripts/new_customer.py)
 OWN_GRADES = "own grades"  # a job's reason: score the finished case again with them
 NEW_ALERTS = "new alerts"  # a job's reason: a later file added some to the incident, so investigate it again
+FOUND = "attack found"  # a job's reason: a person called the case a real attack, or approved an action on it
+LINKED = "linked_attack"  # why a closed case waits for a person after all: it shares an alert with a found attack
 GRADINGS = ("routed_to_crew", "auto_closed", "graded_again")  # the audit events that carry the model's grade
 
 
@@ -252,6 +254,44 @@ class CaseStore:
             self.audit(case_id, "escalated", reason="no_action")
         return len(old)
 
+    def reopen(self, case_id: str) -> bool:
+        """A case that a person called a real attack goes back to the agents, unless they have looked for an action
+        already or must not (it was stopped by the safety check). True if it did."""
+        again = self._x("UPDATE cases SET status = 'investigating', reason = NULL, verdict_json = NULL, "
+                        "proposal_json = NULL, updated_at = ? WHERE case_id = ? AND (status IN ('auto_closed', "
+                        "'closed_no_action') OR (status IN ('escalated', 'closed_by_person') "
+                        "AND reason IN (?, 'disagrees_with_model')))",
+                        (time.time(), case_id, LINKED)) == 1
+        if again:
+            self.audit(case_id, "reopened")
+        return again
+
+    def attack_found(self, case_id: str) -> None:
+        """After a person called the case a real attack, or approved an action on it. Its job runs whatever its status:
+        the worker also looks for closed cases that share an alert with it."""
+        self.run_again(case_id, FOUND)  # first: should this process die here, the worker reopens the case
+        self.reopen(case_id)
+
+    def attacks_found(self, case_ids: list[str]) -> list[str]:
+        """Those among them that people found to be real attacks: by their latest grade, else by an approved action."""
+        if not case_ids:
+            return []
+        some = f"case_id IN ({', '.join('?' * len(case_ids))})"
+        grades = {r["case_id"]: "TruePositive" for r in self._rows(f"SELECT case_id FROM actions WHERE {some}", tuple(case_ids))}
+        grades |= {r["case_id"]: r["grade"] for r in self._rows(
+            f"SELECT case_id, grade FROM labels WHERE {some} ORDER BY seq", tuple(case_ids))}
+        return [c for c in case_ids if grades.get(c) == "TruePositive"]
+
+    def hand_over_linked(self, case_id: str, attack: str) -> bool:
+        """A case that closed without a person ever looking at it waits for one now, as it shares an alert with
+        `attack`. True if it did close that way."""
+        handed = self._x("UPDATE cases SET status = 'escalated', reason = ?, updated_at = ? WHERE case_id = ? AND status "
+                         "IN ('auto_closed', 'closed_no_action') AND case_id NOT IN (SELECT case_id FROM labels)",
+                         (LINKED, time.time(), case_id)) == 1
+        if handed:
+            self.audit(case_id, "escalated", reason=LINKED, attack=attack)
+        return handed
+
     def requeue_own(self, worker: str) -> int:
         """After a database error: jobs this worker was running, or claimed without hearing back, are free again at
         once instead of after their lease. Only for the worker itself, which runs one job at a time."""
@@ -292,9 +332,21 @@ class CaseStore:
         return {r["reason"]: r["n"] for r in self._rows(
             "SELECT reason, COUNT(*) AS n FROM cases WHERE status = 'escalated' GROUP BY reason")}
 
-    # ---------- spot-checks (a sample of auto-closed cases for a human) ----------
+    # ---------- spot-checks (a sample of the cases that closed without a person, for a person) ----------
     def add_spot_check(self, case_id: str) -> None:
         self._x("INSERT OR IGNORE INTO spot_checks (case_id, created_at) VALUES (?, ?)", (case_id, time.time()))
+
+    def least_sure(self, every: int) -> str | None:
+        """Asked after each case that closed without a person: every `every` such cases, the one of the last ones that the
+        model gave the highest chance of being an attack. Uploads do not count: nobody else gets to see them.
+        shortcut: a case that is opened again takes one off the count, and two workers can both miss the turn: a batch is
+        then a little shorter or longer; keep a counter of its own if that ever matters."""
+        closed = ("FROM cases JOIN scored USING (case_id) WHERE status IN ('auto_closed', 'closed_no_action') "
+                  "AND CAST(org_id AS BIGINT) < ?")
+        if self._rows(f"SELECT COUNT(*) AS n {closed}", (FIRST_UPLOAD_ORG,))[0]["n"] % every:
+            return None
+        last = self._rows(f"SELECT case_id, p_tp {closed} ORDER BY updated_at DESC LIMIT ?", (FIRST_UPLOAD_ORG, every))
+        return max(last, key=lambda c: c["p_tp"], default={"case_id": None})["case_id"]
 
     def spot_checks(self, open_only: bool = True) -> list[dict]:
         where = " WHERE grade IS NULL" if open_only else ""
@@ -357,15 +409,16 @@ class CaseStore:
         if not rows:
             return []
         now = time.time()
-        begun = f"(status NOT IN ('queued', 'deferred') OR reason = ?) AND case_key IN ({', '.join('?' * len(rows))})"
+        begun = ("(status NOT IN ('queued', 'deferred') OR reason = ? OR (reason = ? AND case_key IN (SELECT case_id "
+                 f"FROM cases WHERE status <> 'investigating'))) AND case_key IN ({', '.join('?' * len(rows))})")
         decided = sorted(r["case_key"] for r in self._rows(
             f"SELECT case_key FROM jobs WHERE {begun} AND (case_key IN (SELECT case_id FROM labels) "
-            "OR case_key IN (SELECT case_id FROM approvals))", (OWN_GRADES, *rows)))
+            "OR case_key IN (SELECT case_id FROM approvals))", (OWN_GRADES, FOUND, *rows)))
         self._x(f"INSERT INTO audit (case_id, ts, event, detail_json) VALUES {', '.join(['(?, ?, ?, ?)'] * len(rows))}",
                 tuple(v for case, n in rows.items()
                       for v in (case, now, "new_alerts", json.dumps({"rows": n, "decided": case in decided}))))
         self._x("UPDATE jobs SET status = 'queued', reason = ?, not_before = 0, updated_at = ? "
-                f"WHERE status <> 'running' AND {begun}", (NEW_ALERTS, now, OWN_GRADES, *rows))
+                f"WHERE status <> 'running' AND {begun}", (NEW_ALERTS, now, OWN_GRADES, FOUND, *rows))
         return decided
 
     # ---------- scored incidents (router inputs and prediction, for drift) ----------

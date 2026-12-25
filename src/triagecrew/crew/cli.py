@@ -43,7 +43,8 @@ def _model_info(bundle: Path | None = None):
         scorer = load_bundle(bundle or default)
 
     def info(key, features=False, grades=None):
-        """`features`: also the model's inputs (for drift); kept out of the crew's evidence pack.
+        """`features`: also what only the worker needs: the model's inputs (for drift) and `linked`, the organisation's
+        other incidents that share an alert with this one. Both stay out of the crew's evidence pack.
         `grades`: {incident: grade} of an organisation the model was not trained on (CaseStore.history). They are its
         history, and the agents look at every incident there: even with 20 of them the model alone would close more
         real attacks than the router's 1% limit (scripts/new_customer.py)."""
@@ -59,8 +60,14 @@ def _model_info(bundle: Path | None = None):
         row = model.score(org.filter(incident == key[1]), shap_k=5, features=features).row(0, named=True)
         if own:
             row["route"] = "crew"
-        return {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features", "route")} | {
-            "note": "LightGBM score; route: " + row["route"]} | own | ({"features": row["features"]} if features else {})
+        out = {k: row[k] for k in ("p_TP", "p_BP", "p_FP", "pred", "top_features", "route")} | {
+            "note": "LightGBM score; route: " + row["route"]} | own
+        if features:
+            alert = ["AlertId", "DetectorId"]  # an uploader's own alert ids may be unique for one detector only
+            linked = org.filter(incident != key[1]).join(org.filter(incident == key[1]).select(alert), on=alert, how="semi")
+            out |= {"features": row["features"], "linked": [
+                f"{key[0]}:{i}" for i in linked.select(incident.unique().sort()).collect()["IncidentId"]]}
+        return out
     return info
 
 

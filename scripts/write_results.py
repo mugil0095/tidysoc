@@ -216,6 +216,9 @@ def render_phase4(results: Path = R4) -> str:
     stress = results / "stress.json"
     if stress.exists():
         out += ["", *render_stress(json.loads(stress.read_text()))]
+    found = results / "found_attacks.json"
+    if found.exists():
+        out += ["", render_found(json.loads(found.read_text()))]
     return "\n".join(out)
 
 
@@ -250,6 +253,20 @@ def render_stress(s: dict) -> list[str]:
         f"GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores "
         f"{late['earlier_days']['macro_f1']:.3f} on later incidents instead of {late['all_days']['macro_f1']:.3f} "
         f"({late['train_incidents']:,} training incidents in both cases), so expect less than the scores above on new alerts."]
+
+
+def render_found(f: dict) -> str:
+    """What people find among the cases that closed without them (scripts/found_attacks.py)."""
+    c, s, linked = f["closed"], f["spot_checks"], f["linked"]
+    return (
+        f"**Attacks among the closed cases** (`python -m scripts.found_attacks`, with {f['model']}). {c['attacks']:,} of the "
+        f"{f['attacks']:,} real attacks are in cases that close without a person: {c['attacks_by_model']:,} closed by the model, "
+        f"the others by the agents, which keep its grade. People check {100 * s['checks'] / c['cases']:.0f}% of those cases, half "
+        f"at random and half where the model was least sure. These {s['checks']:,} checks find {s['found']:,} of the attacks; as "
+        f"many random ones would find {s['found_at_random']:,}. Closed cases that share an alert with an attack people know of "
+        f"come back to a person too: {linked['cases']:,} cases, {linked['attacks']:,} of them real attacks "
+        f"({linked['most_in_one_organisation']:,} of the cases are at one organisation). Both numbers assume that the agents "
+        "never question the model's grade, the second one also that people confirm every attack they get to see.")
 
 
 R5 = Path("results/phase5")

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ApiError, atLeast, call, type CaseDetail, type Grade, type Session } from "./api.ts";
 import { Loaded, useAction, useData } from "./ui.tsx";
-import { actionName, caseName, chance, escalation, evidenceName, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, unsettled, uploaded, when } from "./words.ts";
+import { actionName, caseName, chance, detailOf, escalation, evidenceName, goesBack, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, unsettled, uploaded, when } from "./words.ts";
 
 export function GradeForm({ path, button, done }: { path: string; button: string; done: () => void }) {
   const [grade, setGrade] = useState<Grade | "">("");
@@ -52,14 +52,17 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
 
   if (c.status === "escalated") {
     const mayClose = atLeast(session.role, uploaded(c) ? "uploader" : "analyst");
+    const attack = c.audit.map((e) => detailOf(e).attack).filter((id) => typeof id === "string").at(-1);
     return (
       <section className="panel act">
         <span className="flag"><i />Needs a person</span>
         <h2>{unsettled(c.reason)}</h2>
         <p>{escalation(c.reason)}</p>
         {c.reason === "no_action" && c.proposal && <p>{plain(c.proposal.reason)}</p>}
+        {c.reason === "linked_attack" && attack && <p><a href={`#/case/${attack}`}>Open that attack, case {caseName(attack)}</a></p>}
+        {goesBack(c) && mayClose && <p>If it is a real attack, the agents look for an action. Any other grade closes the case.</p>}
         {c.reason !== "llm_unavailable" && (mayClose
-          ? <GradeForm path={`/cases/${c.case_id}/grade`} button="Close the case" done={reload} />
+          ? <GradeForm path={`/cases/${c.case_id}/grade`} button={goesBack(c) ? "Save" : "Close the case"} done={reload} />
           : <p className="fine">{session.name ? "Your role cannot close it. An analyst can." : "Analysts can close it after signing in."}</p>)}
       </section>
     );
@@ -141,7 +144,7 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
         {(c.status !== "escalated" || c.reason === "llm_unavailable") && (uploaded(c) ? label : atLeast(session.role, "analyst")) && (
           <section>
             <h2>{uploaded(c) ? "Graded it by mistake?" : "Is the grade wrong?"}</h2>
-            <p className="soft">{uploaded(c) ? "The model learns this organisation from your grades, so save the right one." : "Your correction helps train the next model."}</p>
+            <p className="soft">{uploaded(c) ? "The model learns this organisation from your grades, so save the right one." : "Your correction helps train the next model."}{goesBack(c) && " If it was a real attack, the agents look for an action."}</p>
             <GradeForm path={`/cases/${c.case_id}/grade`} button="Save" done={reload} />
           </section>
         )}

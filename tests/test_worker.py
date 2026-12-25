@@ -15,32 +15,55 @@ from tests.fakes import FakeGuardClient, FakeStore, decide
 from tests.test_crew_graph import BP, CONTAIN, FINISH, TP
 from triagecrew.crew.graph import NotCounted, case_summary, run_case
 from triagecrew.crew.graph import decide as graph_decide
-from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, LEARN_AT, NEW_ALERTS, OWN_GRADES, CaseStore
+from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, FOUND, LEARN_AT, LINKED, NEW_ALERTS, OWN_GRADES, CaseStore
 from triagecrew.llm.client import LLMUnavailable
 from triagecrew.worker import ProductionModel, ShadowModel, process, run
 
 
-def info_for(fast_keys):
+def info_for(fast_keys, linked=()):
+    """`linked`: cases that share an alert; each is told the others."""
     def info(key, features=False):
-        fast = f"{key[0]}:{key[1]}" in fast_keys
+        case = f"{key[0]}:{key[1]}"
+        fast = case in fast_keys
         return {"pred": "BenignPositive" if fast else "TruePositive", "p_TP": 0.01 if fast else 0.9,
-                "route": "fast_path" if fast else "crew"} | ({"features": [1.0, 2.0]} if features else {})
+                "route": "fast_path" if fast else "crew"} | (
+            {"features": [1.0, 2.0], "linked": [c for c in linked if case in linked and c != case]} if features else {})
     return info
 
 
-def test_fast_path_never_calls_the_llm_and_samples_spot_checks(env):
+def test_fast_path_never_calls_the_llm(env):
     graph, cases, llm = env([])
-    rng = random.Random(0)
-    keys = {f"1:{i}" for i in range(1000)}
-    for k in sorted(keys):
+    keys = {f"1:{i}" for i in range(20)}
+    for k in keys:
         cases.enqueue(tuple(k.split(":")), "replay")
     while (job := cases.claim_job("w")):
-        assert process(job, cases, info_for(keys), graph, rng=rng) == "auto_closed"
-    assert llm.calls == 0
-    assert len(cases.list_cases("auto_closed")) == 1000 and not cases.jobs("queued")
-    r = random.Random(0)
-    assert len(cases.spot_checks()) == sum(r.random() < 0.02 for _ in range(1000))
+        assert process(job, cases, info_for(keys), graph, rng=random.Random(0)) == "auto_closed"
+    assert llm.calls == 0 and len(cases.list_cases("auto_closed")) == 20 and not cases.jobs("queued")
 
+
+def test_people_check_2_percent_of_what_closes_without_them(env):
+    graph, cases, _ = env([step for i in range(0, 300, 3) for step in (
+        FINISH, BP.model_copy(update={"cited_evidence": [f"ev:1:{i}:7"]}))])
+    keys, rng = [f"1:{i}" for i in range(300)], random.Random(0)
+    p = {k: random.Random(k).random() / (2 if i % 3 == 0 else 100) for i, k in enumerate(keys)}
+    by_model = info_for({k for i, k in enumerate(keys) if i % 3})  # every third goes to the agents, who close it
+    for k in keys:
+        cases.enqueue(tuple(k.split(":")), "replay")
+        process(cases.claim_job("w"), cases, lambda key, features=False: by_model(key, features) | {
+            "pred": BP.grade, "p_TP": p[":".join(key)]}, graph, rng=rng)
+    assert {s: len(cases.list_cases(s)) for s in ("auto_closed", "closed_no_action")} == {
+        "auto_closed": 200, "closed_no_action": 100}
+    r = random.Random(0)
+    at_random = {k for k in keys if r.random() < 0.01}
+    least_sure = {max(keys[i:i + 100], key=p.get) for i in (0, 100, 200)}
+    assert {c["case_id"] for c in cases.spot_checks()} == at_random | least_sure and at_random - least_sure
+
+
+def test_uploaded_cases_are_not_spot_checked(env):  # nobody but the uploader sees them, and they grade some anyway
+    graph, cases, _ = env([FINISH, BP9])
+    cases.enqueue((NEW, "9"), "upload:alice")
+    assert process(cases.claim_job("w"), cases, says(BP.grade), graph, random.Random(0), spot_rate=1) == "closed_no_action"
+    assert cases.spot_checks() == []
 
 
 def test_quota_defers_crew_job_fast_path_keeps_flowing_and_retry_works(env):
@@ -139,7 +162,7 @@ TP9, BP9, CONTAIN9 = (x.model_copy(update=CITED) for x in (TP, BP, CONTAIN))
 
 def says(pred, own_grades=LEARN_AT[0]):
     return lambda key, features=False: {"pred": pred, "p_TP": 0.9 if pred == TP.grade else 0.1, "route": "crew",
-                                        "own_grades": own_grades} | ({"features": [1.0]} if features else {})
+                                        "own_grades": own_grades} | ({"features": [1.0], "linked": []} if features else {})
 
 
 def work(cases, graph, model, reason=None):
@@ -294,6 +317,92 @@ def test_both_models_get_an_uploaders_own_grades_but_never_the_cases_own_or_for_
         cases.enqueue(key, "x")
         process(cases.claim_job("w"), cases, model, graph, rng=random.Random(0), shadow=shadow)
     assert asked[:2] == [((NEW, "9"), {"grades": {"8": "FalsePositive"}})] * 2 and asked[-2:] == [(("1", "3"), {})] * 2
+
+
+def take(cases, graph, model, key=("1", "2")):
+    """The worker takes the case, queued by a replay or again since."""
+    cases.enqueue(key, "replay")
+    return process(cases.claim_job("w"), cases, model, graph, rng=random.Random(0))
+
+
+def test_an_attack_a_person_finds_among_the_closed_cases_gets_an_action_to_approve(env):
+    graph, cases, llm = env([FINISH, BP, CONTAIN])  # the agents would close it too
+    model = info_for({"1:2"})
+    assert take(cases, graph, model) == "auto_closed" and llm.calls == 0
+    cases.add_label("1:2", TP.grade, "carol", "analyst", "spot_check")
+    cases.attack_found("1:2")
+    assert take(cases, graph, model) == "awaiting_approval" and not cases.jobs("queued")
+    assert decide(graph, cases, "1:2", "alice", approve=True) == "actioned"
+    before = cases.get("1:2"), cases.audit_log("1:2")
+    assert take(cases, graph, model) == "actioned" and llm.calls == 3  # this time only for its linked cases
+    assert (cases.get("1:2"), cases.audit_log("1:2")) == before and not cases.jobs("queued")
+
+
+@pytest.mark.parametrize("waits", ["for the worker", "for the LLM"])
+def test_a_person_can_call_an_incident_an_attack_before_the_agents_have_looked(env, waits):
+    graph, cases, llm = env([LLMUnavailable("quota")] * (waits == "for the LLM") + [FINISH, BP, CONTAIN])
+    if waits == "for the LLM":
+        assert take(cases, graph, info_for(set())) == "deferred"
+    cases.add_label("1:2", TP.grade, "carol", "analyst", "correction")
+    cases.attack_found("1:2")
+    assert take(cases, graph, info_for({"1:2"})) == "awaiting_approval" and not cases.jobs("queued")
+
+
+@pytest.mark.parametrize("answers, model", [([FINISH, BP], info_for(set())), ([], info_for({"1:2"}))])
+def test_a_persons_grade_that_arrives_while_the_worker_closes_the_case_is_not_lost(env, answers, model):
+    graph, cases, _ = env(answers + [FINISH, TP, CONTAIN])
+    finish = cases.finish_job
+
+    def meanwhile(*a):
+        cases.finish_job = finish
+        cases.add_label("1:2", TP.grade, "carol", "analyst", "correction")
+        cases.attack_found("1:2")
+        assert not cases.jobs("queued")  # the worker still has it
+        finish(*a)
+    cases.finish_job = meanwhile
+    take(cases, graph, model)
+    assert [j["reason"] for j in cases.jobs("queued")] == [FOUND] and cases.get("1:2")["status"] == "investigating"
+    assert take(cases, graph, model) == "awaiting_approval" and not cases.jobs("queued")
+
+
+def test_closed_cases_that_share_an_alert_with_a_found_attack_are_handed_to_a_person(env):
+    graph, cases, llm = env([])
+    model = info_for({"1:2", "1:3", "1:4", "1:5"}, linked=["1:2", "1:3", "1:4"])
+    for i in "2345":
+        assert take(cases, graph, model, ("1", i)) == "auto_closed"
+    cases.add_label("1:4", BP.grade, "carol", "analyst", "spot_check")  # a person has looked at this one
+    cases.add_action("1:2", "contain_account", "AccountUpn", "A", "alice")
+    cases.update("1:2", status="actioned")
+    cases.attack_found("1:2")
+    assert take(cases, graph, model) == "actioned" and llm.calls == 0
+    assert {c["case_id"]: (c["status"], c["reason"]) for c in cases.list_cases()} == {
+        "1:2": ("actioned", f"model:{BP.grade}"), "1:3": ("escalated", LINKED),
+        "1:4": ("auto_closed", f"model:{BP.grade}"), "1:5": ("auto_closed", f"model:{BP.grade}")}
+    assert json.loads(cases.audit_log("1:3")[-1]["detail_json"])["attack"] == "1:2"
+    assert not cases.jobs("queued") and all("linked\"" not in e["detail_json"] for e in cases.audit_log("1:2"))
+
+
+@pytest.mark.parametrize("answers", [[], [FINISH, BP]])
+def test_an_incident_that_shares_an_alert_with_a_found_attack_does_not_close_by_itself(env, answers):
+    graph, cases, llm = env(answers)
+    cases.add_label("1:3", TP.grade, "carol", "analyst", "correction")
+    route = info_for({"1:2"}, linked=["1:2", "1:3"])
+    model = (lambda key, features=False: route(key, features) | {"route": "crew"}) if answers else route
+    assert take(cases, graph, model) == "escalated" and llm.calls == len(answers)
+    assert cases.get("1:2")["reason"] == LINKED and cases.jobs()[0]["reason"] == "escalated"
+    assert all("linked" not in user for _, user, _ in llm.prompts)  # the agents are not told
+
+
+def test_an_error_while_linked_cases_are_looked_for_leaves_a_persons_decision_alone(env):
+    graph, cases, _ = env([])
+    cases.create("1:2", "1", "2")
+    cases.update("1:2", status="closed_by_person")
+    cases.add_label("1:2", TP.grade, "carol", "analyst", "correction")
+    cases.attack_found("1:2")
+
+    def broken(key, features=False):
+        raise RuntimeError("scorer down")
+    assert take(cases, graph, broken) == "failed" and cases.get("1:2")["status"] == "closed_by_person"
 
 
 def test_a_case_left_investigating_is_closed_when_its_reclaimed_job_takes_the_fast_path(env):

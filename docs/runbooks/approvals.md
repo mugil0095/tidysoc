@@ -10,10 +10,18 @@ the proposed action, then approve or reject. Rejecting ends the case with no act
 proposal that was on screen: API clients send the case's `proposal_id` with it, the command line takes `--proposal`.
 
 **Cases handed to a person (`escalated`):** open the case, read why, and grade it: that closes it (`closed_by_person`).
-Analysts, approvers and admins can do that, and whoever uploaded the alerts for their own cases. Two reasons are special:
+Analysts, approvers and admins can do that, and whoever uploaded the alerts for their own cases. Four reasons are special:
 - `no_action`: it looks like a real attack, but none of the agents' actions fits it, for example because hundreds of addresses
   are involved and there is no single target. Deal with it in your own tools before you close it.
+- `linked_attack`: it had closed without a person, but shares an alert with an attack that people know of. Open that one first
+  (`attack` in the audit trail). Graded as a real attack, the case goes back to the agents, who look for an action.
+- `disagrees_with_model`: the agents are confident that the model is wrong. Graded as a real attack, it goes back to them too.
 - `llm_unavailable`: the agents try again by themselves (see `llm-quota.md`). A grade is kept, but does not close the case.
+
+**A closed case was a real attack after all:** grade it as one, on its page or under Spot-checks. The agents investigate it
+again (`reopened` in the audit trail). They cannot change a person's grade, only propose an action that fits it, which then needs
+the usual approval. Closed cases of the same organisation that share an alert with it are handed to a person (`linked_attack`),
+unless a person has graded them.
 
 **"Your decision was not recorded" or "came too late":** it has no effect, whatever the case does next. The message says why:
 - The case was not waiting (already decided, rejected, or another decision was being recorded at that moment). The

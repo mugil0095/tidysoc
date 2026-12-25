@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from triagecrew.crew.store import ACTIVITY, LEARN_AT, NEW_ALERTS, CaseStore
+from triagecrew.crew.store import ACTIVITY, FOUND, LEARN_AT, LINKED, NEW_ALERTS, CaseStore
 
 
 @pytest.fixture
@@ -345,3 +345,73 @@ def test_an_action_is_recorded_once_and_never_after_a_rejection(url):
     assert [(a["action"], a["target_value"], a["approved_by"]) for a in s.actions("1:1")] == [
         ("contain_account", None, "alice")]
     assert s.add_action("1:2", "contain_account", "AccountUpn", "A", "alice") is False and s.actions("1:2") == []
+
+
+@pytest.mark.parametrize("status, reason, after", [
+    ("auto_closed", "model:BenignPositive", "investigating"), ("closed_no_action", None, "investigating"),
+    ("escalated", LINKED, "investigating"), ("escalated", "disagrees_with_model", "investigating"),
+    ("closed_by_person", LINKED, "investigating"),  # they have changed their mind
+    ("closed_by_person", "no_action", "closed_by_person"),
+    ("escalated", "no_action", "escalated"), ("escalated", "input_guard:injection", "escalated"),
+    ("awaiting_approval", None, "awaiting_approval"), ("actioned", None, "actioned")])
+def test_a_found_attack_goes_back_to_the_agents_unless_they_already_looked_for_an_action(url, status, reason, after):
+    s = CaseStore(url)
+    s.enqueue(("1", "2"), "replay")
+    s.finish_job(s.claim_job("w")["job_id"], "done")
+    s.create("1:2", "1", "2")
+    s.update("1:2", status=status, reason=reason, verdict_json='{"grade": "BenignPositive"}')
+    s.attack_found("1:2")
+    again, case = after == "investigating", s.get("1:2")
+    assert case["status"] == after and (case["verdict_json"] is None) == again
+    assert [e["event"] for e in s.audit_log("1:2")] == ["reopened"] * again
+    assert [j["reason"] for j in s.jobs("queued")] == [FOUND]  # whatever its status: the worker looks for linked cases
+
+
+def test_only_cases_that_closed_without_a_person_are_handed_over_for_a_linked_attack(url):
+    s, attack = CaseStore(url), "1:1"
+    for i, status in enumerate(("auto_closed", "closed_no_action", "auto_closed", "closed_by_person", "investigating",
+                                "awaiting_approval")):
+        s.create(f"1:{i + 2}", "1", str(i + 2))
+        s.update(f"1:{i + 2}", status=status)
+    s.add_label("1:4", "BenignPositive", "carol", "analyst", "spot_check")  # a person looked at this one
+    for _ in range(2):  # a second time changes nothing
+        handed = [s.hand_over_linked(f"1:{i}", attack) for i in range(2, 9)]
+    assert handed == [False] * 7 and [c["case_id"] for c in s.list_cases("escalated")] == ["1:2", "1:3"]
+    assert {c["reason"] for c in s.list_cases("escalated")} == {LINKED}
+    [entry] = s.audit_log("1:2")
+    assert entry["event"] == "escalated" and json.loads(entry["detail_json"]) == {"reason": LINKED, "attack": attack}
+
+
+def test_new_alerts_say_whether_a_case_with_a_found_attack_will_be_checked_again(url):
+    s = CaseStore(url)
+    for i, status in ((2, "actioned"), (3, "closed_no_action")):  # the first only waits for its linked cases
+        s.create(f"1:{i}", "1", str(i))
+        s.update(f"1:{i}", status=status)
+        s.add_label(f"1:{i}", "TruePositive", "alice", "uploader", "correction")
+        s.attack_found(f"1:{i}")
+    assert s.add_alerts({"1:2": 1, "1:3": 1}) == ["1:2"]
+
+
+def test_people_find_an_attack_with_their_latest_grade_or_an_approved_action(url):
+    s, attack, harmless = CaseStore(url), "TruePositive", "BenignPositive"
+    for case, grades in {"1:1": [attack], "1:2": [attack, harmless], "1:3": [harmless, attack], "1:5": [harmless]}.items():
+        for g in grades:
+            s.add_label(case, g, "carol", "analyst", "correction")
+    for case in ("1:4", "1:5"):
+        s.add_action(case, "contain_account", "AccountUpn", "A", "alice")
+    assert s.attacks_found([f"1:{i}" for i in range(1, 7)]) == ["1:1", "1:3", "1:4"] and s.attacks_found([]) == []
+
+
+def test_the_least_sure_of_every_few_cases_that_closed_without_a_person(url):
+    s, picked = CaseStore(url), []
+    closed = (("1:1", "auto_closed", .01), ("1000000:1", "closed_no_action", .9), ("1:2", "closed_by_person", .8),
+              ("1:3", "closed_no_action", .4), ("1:4", "auto_closed", .02), ("1:5", "closed_no_action", .3),
+              ("1:6", "awaiting_approval", .7), ("1:7", "auto_closed", .03))
+    for case, status, p in closed:
+        s.create(case, *case.split(":"))
+        s.add_scored(case, "BenignPositive", p, [1.0], "v1")
+        s.update(case, status=status)
+        picked.append(s.least_sure(every=3))
+        time.sleep(.002)  # the Windows clock moves in ~1 ms steps
+    # after 1:4 the first three have closed; 1:5 and 1:7 are not three more yet
+    assert picked == [None] * 4 + ["1:3"] + [None] * 3

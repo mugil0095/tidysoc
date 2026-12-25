@@ -47,13 +47,19 @@ const REASONS: Record<string, string> = {
   policy: "The agents proposed an action that is not allowed for this target.",
   disagrees_with_model: "The agents are confident that the model's grade is wrong.",
   no_action: "This looks like a real attack, but none of the actions the agents can propose fits it.",
+  linked_attack: "It was closed as harmless, but it shares an alert with a real attack that people found.",
   worker_error: "Something went wrong while this case was processed.",
   "input_guard:injection": "The alert contains text that looks like hidden instructions for the agents.",
   "input_guard:guard_unavailable": "The safety check was not available.",
 };
 export const escalation = (reason: string | null | undefined) => REASONS[reason ?? ""] ?? "The agents handed this case over.";
 /** The headline of a case that was handed over. */
-export const unsettled = (reason: string | null | undefined) => (reason === "no_action" ? "Real attack, no action fits" : "No verdict yet");
+export const unsettled = (reason: string | null | undefined) =>
+  reason === "no_action" ? "Real attack, no action fits" : reason === "linked_attack" ? "Linked to a real attack" : "No verdict yet";
+
+/** Whether the grade "real attack" sends the case back to the agents: reopen() in crew/store.py. */
+export const goesBack = (c: { status: string; reason: string | null }) => ["auto_closed", "closed_no_action"].includes(c.status)
+  || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "disagrees_with_model"].includes(c.reason ?? ""));
 
 /** The agents use the grades' technical names in their text. */
 export const plain = (text: string) =>
@@ -83,6 +89,7 @@ export const outcome = (status: string, p: Proposal | null): string => ({
 export function evidenceName(id: string): string {
   const parts = id.split("|")[0].trim().split(":");
   if (parts[0] === "model") return "The model's grade";
+  if (parts[0] === "person") return "A person's grade";
   if (parts[0] === "ev") return parts[3] === "summary" ? "Summary of the incident" : `Alert evidence ${parts[3] ?? ""}`.trim();
   if (parts[0] === "hist") return `History of ${/Account/.test(parts[1]) ? "account" : /Device/.test(parts[1]) ? "device" : TARGETS[parts[1]] ?? parts[1]} ${parts.slice(2).join(":")}`;
   if (parts[0] === "sim") return "Similar past incidents";
@@ -140,12 +147,13 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
     const who = (name: unknown) => (typeof name === "string" ? name : "A person");
     const step = (title: string, text = ""): Step[] => [{ title, text, ts: e.ts }];
     switch (e.event) {
-      case "routed_to_crew": return audit[i - 1]?.event === "graded_again" ? []
+      case "routed_to_crew": return ["graded_again", "reopened"].includes(audit[i - 1]?.event) ? []
         : step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack${d.own_grades == null ? ", so it went to the agents" : ". The agents check every uploaded incident"}`);
       case "graded_again": return step(`Model graded it again: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, ${d.because === "new alerts" ? `with the new alerts${audit[i + 1]?.event === "routed_to_crew" ? "" : ". It still waits for a person"}` : `now that it knows ${d.own_grades} grades of this organisation`}`);
       case "new_alerts": return step("New alerts came in", d.decided ? "Not checked again, because a person had already decided" : `${d.rows} more ${d.rows === 1 ? "row" : "rows"} of evidence`);
       case "auto_closed": return step("Closed automatically", `${chance(d.p_TP as number)} chance of a real attack`);
-      case "retried": return step("Investigated again", audit[i - 2]?.event !== "graded_again" ? "The first try was cut off" : detailOf(audit[i - 2]).because === "new alerts" ? "Because of the new alerts" : "Its grade had changed");
+      case "reopened": return step("Back to the agents", "They look for an action against it");
+      case "retried": return audit[i - 2]?.event === "reopened" ? [] : step("Investigated again", audit[i - 2]?.event !== "graded_again" ? "The first try was cut off" : detailOf(audit[i - 2]).because === "new alerts" ? "Because of the new alerts" : "Its grade had changed");
       case "input_guard": return d.flagged ? step("Safety check stopped it", "Possible hidden instructions in the alert") : step("Safety check passed", "No hidden instructions found");
       case "investigated": return step("Agents gathered evidence", d.evidence_items ? `${d.evidence_items} pieces` : "");
       case "verdict": return step(`Agents' verdict: ${gradeName(d.grade as string).toLowerCase()}`, d.confidence != null ? `${percent(d.confidence as number)} confident` : "");

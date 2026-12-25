@@ -103,7 +103,7 @@ def test_shipped_bundles_are_registered_once_and_the_bootstrap_becomes_productio
         register_bundles(s, tmp_path, bootstrap=tmp_path / "phase1")
 
 
-def test_model_info_returns_the_features_only_when_asked(tmp_path, monkeypatch):
+def test_model_info_returns_the_features_and_linked_incidents_only_when_asked(tmp_path, monkeypatch):
     import triagecrew.crew.cli as cli
     import triagecrew.ingest as ingest
     import triagecrew.score as score
@@ -113,13 +113,18 @@ def test_model_info_returns_the_features_only_when_asked(tmp_path, monkeypatch):
             row = {"p_TP": 0.9, "p_BP": 0.05, "p_FP": 0.05, "pred": "TruePositive", "top_features": ["x (+1.00)"],
                    "route": "crew"}
             return pl.DataFrame([row | ({"features": [1.0, 2.0]} if features else {})])
-    pl.DataFrame({"OrgId": [1], "IncidentId": [2]}).write_parquet(tmp_path / "evidence_live.parquet")
+    # incident 2 has alerts 10, 11 and one without a number; 4 has another detector's alert 10, organisation 9 its own
+    rows = [(1, 2, 10, 7), (1, 2, 11, 7), (1, 2, None, 7), (1, 3, 11, 7), (1, 3, 10, 7), (1, 4, 10, 8), (1, 5, 12, 7),
+            (1, 6, None, 7), (9, 3, 10, 7)]
+    pl.DataFrame(rows, orient="row", schema=["OrgId", "IncidentId", "AlertId", "DetectorId"]).write_parquet(
+        tmp_path / "evidence_live.parquet")
     monkeypatch.setattr(cli, "PROCESSED", tmp_path)
     monkeypatch.setattr(ingest, "UPLOADS", tmp_path / "uploads")
     monkeypatch.setattr(score, "load_bundle", lambda bundle: Scorer())
     info = cli._model_info(tmp_path)
-    assert info(("1", "2"), features=True)["features"] == [1.0, 2.0]  # the worker stores these for drift
-    assert "features" not in info(("1", "2"))  # the crew's evidence pack gets no feature vector
+    asked = info(("1", "2"), features=True)
+    assert asked["features"] == [1.0, 2.0] and asked["linked"] == ["1:3"]  # for the worker: drift, and linked cases
+    assert not {"features", "linked"} & set(info(("1", "2")))  # the crew's evidence pack gets neither
 
 
 def test_an_upload_is_scored_with_its_organisations_grades_and_never_closed_by_the_model(tmp_path, monkeypatch):

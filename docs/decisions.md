@@ -47,3 +47,12 @@ replaced, by what the customer's own people graded. Five grades already help a l
 affect another customer ([model card](model-card.md#results)). The app picks the incidents to grade at random, because from
 harmless ones alone the model learns to overlook attacks. The threshold for closing incidents does not keep its limit there, so the
 agents look at every uploaded incident. **Cost:** more LLM calls, and people have to grade before the model is of much use.
+
+### 9. Half of the spot-checks go where the model was least sure
+People check 2% of the cases that closed without them. Picked at random, these checks show how much slips through, but they catch
+little of it: 163 of 8,178 attacks in the test data. With half of them spent on the cases the model was least sure about, the same
+work catches 1,058 ([results.md](results.md#next-model-and-drift)). The random half stays, because only that finds mistakes the
+model is sure of.
+An attack that people find also brings back the closed cases that share an alert with it. The first idea was the other way round:
+to copy the grade to every later incident with the same alert. But the next one usually comes within hours, before anybody has
+graded the first. **Cost:** with fewer random checks, the estimate of what slips through is less exact.

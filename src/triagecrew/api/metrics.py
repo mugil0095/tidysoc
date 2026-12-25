@@ -12,7 +12,7 @@ DRIFT_LEVELS = {"too_few": -1, "ok": 0, "watch": 1, "drift": 2}
 STAGES = ("starting", "downloading data", "no data", "loading models", "running", "database error", "stopped",
           "failed")
 ESCALATIONS = ("budget", "llm_unavailable", "llm_error", "schema", "policy", "citations", "disagrees_with_model",
-               "no_action", "input_guard:injection", "input_guard:guard_unavailable", "worker_error")
+               "no_action", "linked_attack", "input_guard:injection", "input_guard:guard_unavailable", "worker_error")
 
 
 class Latency:

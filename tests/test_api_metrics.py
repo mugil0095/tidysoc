@@ -8,7 +8,7 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from triagecrew.api.app import create_app
 from triagecrew.api.metrics import Latency
-from triagecrew.crew.store import ACTIVITY, CaseStore
+from triagecrew.crew.store import ACTIVITY, LINKED, CaseStore
 from triagecrew.drift import profile
 
 TOKEN = {"Authorization": "Bearer scrape-secret"}
@@ -99,7 +99,7 @@ def test_every_stage_and_reason_the_code_writes_has_its_own_label():
         "serve.py", "crew/graph.py", "worker.py", "guardrails/input.py"))
     assert set(re.findall(stage, serve + worker)) == set(STAGES) and "database error" in STAGES
     reasons = set(re.findall(r'escalate\(s, "(\w+)"', graph)) | set(re.findall(r'"escalated", reason="(\w+)"', worker))
-    reasons |= {f"input_guard:{r}" for r in re.findall(r'reason="(\w+)"', guard)}
+    reasons |= {f"input_guard:{r}" for r in re.findall(r'reason="(\w+)"', guard)} | {LINKED}
     assert reasons == set(ESCALATIONS)
 
 

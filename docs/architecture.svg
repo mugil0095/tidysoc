@@ -51,7 +51,7 @@
 <rect x="1219" y="306" width="340" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
 <text x="1237" y="338" class="t">Closed automatically</text>
 <text x="1237" y="366" class="s">clear noise, no LLM call</text>
-<text x="1237" y="389" class="s">people spot-check 2%</text>
+<text x="1237" y="389" class="s">people check a sample</text>
 <path d="M1420,218 V256 H1050 V304" class="ar"/>
 <text x="1062" y="280" class="lbl">production model and threshold</text>
 <path d="M996,410 V440 H150 V470" class="ar"/>

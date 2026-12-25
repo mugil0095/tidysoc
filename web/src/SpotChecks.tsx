@@ -9,7 +9,7 @@ export function SpotChecks() {
   return (
     <>
       <h1>Spot-checks</h1>
-      <p className="lead">The model closes many alerts by itself. A random 2% of those are put here, so a person can catch its mistakes.</p>
+      <p className="lead">Most cases are closed without a person, by the model or by the agents. People check 2% of those: half are picked at random, half are the ones the model was least sure about. If one was a real attack, the agents look for an action.</p>
       <Loaded error={error} ready={!!data} reload={reload}>
         <p className="soft">{open ? `${open} waiting for a check.` : "Nothing to check right now."}</p>
         <ul className="checks">{data?.map((c) => (

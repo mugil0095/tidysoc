@@ -95,6 +95,8 @@ The router's 1% cap is measured on the whole test split. On parts of the replay 
 | Macro-F1 on incidents that share an alert with a training incident / on the others | 0.885 / 0.918 | 0.899 / 0.929 |
 
 GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores 0.877 on later incidents instead of 0.898 (76,452 training incidents in both cases), so expect less than the scores above on new alerts.
+
+**Attacks among the closed cases** (`python -m scripts.found_attacks`, with v3). 8,178 of the 62,540 real attacks are in cases that close without a person: 543 closed by the model, the others by the agents, which keep its grade. People check 2% of those cases, half at random and half where the model was least sure. These 4,844 checks find 1,058 of the attacks; as many random ones would find 163. Closed cases that share an alert with an attack people know of come back to a person too: 1,119 cases, 1,079 of them real attacks (566 of the cases are at one organisation). Both numbers assume that the agents never question the model's grade, the second one also that people confirm every attack they get to see.
 <!-- phase4:end -->
 
 ## Kubernetes: upgrade, rollback, recovery
@@ -122,5 +124,6 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.retrain --version v4 [--labels data\labels.parquet]   # a candidate model
 .venv\Scripts\python -m scripts.replay_compare --candidate models\v4   # it next to production on the replay stream
 .venv\Scripts\python -m scripts.stress --candidate models\v4   # noise attacks, single organisations, later days
+.venv\Scripts\python -m scripts.found_attacks   # the real attacks that people find among the closed cases
 .venv\Scripts\python -m scripts.new_customer   # organisations left out of training, before and after they grade some incidents
 ```

@@ -226,6 +226,19 @@ def test_override_citing_only_the_model_is_not_accepted(env_model):
     assert run_case(graph, cases, KEY) == "closed_no_action"
 
 
+@pytest.mark.parametrize("person, model, status, calls", [("TruePositive", "BenignPositive", "awaiting_approval", 3),
+                                                           ("BenignPositive", "TruePositive", "closed_no_action", 2)])
+def test_a_persons_grade_stands_and_the_agents_are_told(env_model, person, model, status, calls):
+    other = TP.model_copy(update={"grade": model, "confidence": 0.99})  # sure that the person is wrong
+    graph, cases, llm = env_model([FINISH, other, CONTAIN], pred=model)
+    cases.add_label(CASE, model, "carol", "analyst", "correction")
+    cases.add_label(CASE, person, "carol", "analyst", "correction")
+    assert run_case(graph, cases, KEY) == status and llm.calls == calls
+    v = json.loads(cases.get(CASE)["verdict_json"])
+    assert (v["grade"], v["llm_grade"]) == (person, model)
+    assert all(f"person:grade | person | grade={person}" in user and "carol" not in user for _, user, _ in llm.prompts)
+
+
 def test_concurrent_decision_is_ignored_while_another_is_in_progress(env):
     graph, cases, _ = env([FINISH, TP, CONTAIN])
     run_case(graph, cases, KEY)
@@ -296,7 +309,7 @@ def work(graph, cases, route="crew"):
     """The worker's next job, as run() hands it to process()."""
     job = cases.claim_job("w")
     return process(job, cases, lambda key, features=False: {"pred": "TruePositive", "p_TP": 0.9, "route": route}
-                   | ({"features": [1.0]} if features else {}), graph, rng=random.Random(1)) if job else None
+                   | ({"features": [1.0], "linked": []} if features else {}), graph, rng=random.Random(1)) if job else None
 
 
 def events(cases):

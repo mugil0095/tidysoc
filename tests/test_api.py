@@ -6,10 +6,10 @@ from fastapi.testclient import TestClient
 
 from tests.fakes import FakeStore
 from tests.test_crew_graph import CASE, CONTAIN, DOWN, FINISH, KEY, TP, by_schema, events, fails_once, lost_state, work
-from triagecrew.api.app import create_app
+from triagecrew.api.app import GUEST, create_app
 from triagecrew.api.auth import issue_token
 from triagecrew.crew.graph import run_case
-from triagecrew.crew.store import ACTIVITY, CaseStore
+from triagecrew.crew.store import ACTIVITY, FOUND, CaseStore
 
 JWT = "j" * 40
 
@@ -308,7 +308,7 @@ def test_a_stranger_who_signed_in_may_upload_a_little_and_nothing_else(api, tmp_
         head, row = CSV.split(b"\n")[:2]
         rows = [row.replace(b"INC-9", b"INC-%d" % i) for i in range(incidents)]
         return client.post("/alerts", content=b"\n".join([head, *rows]), headers=who | {"Content-Type": "text/csv"}).status_code
-    assert send(stranger, 51) == 422 and cases.jobs() == []
+    assert send(stranger, 51) == 422 and [j["case_key"] for j in cases.jobs()] == [CASE]  # alice's approval
     assert [send(stranger) for _ in range(6)] == [200] * 5 + [429]
     assert send(tok("bob", "uploader")) == 200  # per person
     assert [send(tok("carol", "analyst"), 51) for _ in range(6)] == [200] * 6  # people with a role are trusted
@@ -393,12 +393,15 @@ def test_analyst_corrects_a_grade_and_can_correct_it_again(api):
     assert cases.audit_log(CASE)[-1]["event"] == "graded"
 
 
-@pytest.mark.parametrize("reason, status", [("no_action", "closed_by_person"), ("llm_unavailable", "escalated")])
-def test_a_grade_closes_a_case_handed_to_a_person_unless_the_agents_will_try_again(api, reason, status):
+@pytest.mark.parametrize("reason, given, status", [
+    ("no_action", "TruePositive", "closed_by_person"), ("llm_unavailable", "TruePositive", "escalated"),
+    ("disagrees_with_model", "TruePositive", "investigating"), ("linked_attack", "TruePositive", "investigating"),
+    ("linked_attack", "BenignPositive", "closed_by_person")])
+def test_a_grade_closes_a_case_handed_to_a_person_unless_the_agents_go_on_with_it(api, reason, given, status):
     client, cases = api()
 
     def grade(who, role):
-        r = client.post(f"/cases/{CASE}/grade", json={"grade": "TruePositive"}, headers=tok(who, role))
+        r = client.post(f"/cases/{CASE}/grade", json={"grade": given}, headers=tok(who, role))
         return r.status_code, cases.get(CASE)["status"]
     assert grade("carol", "analyst") == (200, "awaiting_approval")  # an action still needs its approval
     cases.update(CASE, status="escalated", reason=reason)
@@ -422,6 +425,35 @@ def test_spot_check_grade_is_also_a_label(api):
     cases.add_spot_check("5:6")
     client.post("/spot-checks/5:6", json={"grade": "FalsePositive"}, headers=tok("carol", "analyst"))
     assert [(r["case_id"], r["source"]) for r in cases.latest_labels()] == [("5:6", "spot_check")]
+
+
+@pytest.mark.parametrize("url", ["/spot-checks/{}", "/cases/{}/grade"])
+def test_a_grade_opens_a_closed_attack_again_and_closes_a_case_that_waits_for_one(api, url):
+    client, cases = api()
+    for case, was, given, status in (("5:6", "auto_closed", "TruePositive", "investigating"),
+                                     ("5:7", "auto_closed", "FalsePositive", "auto_closed"),
+                                     ("5:8", "escalated", "FalsePositive", "closed_by_person")):
+        cases.create(case, *case.split(":"))
+        cases.update(case, status=was)
+        cases.add_spot_check(case)
+        assert client.post(url.format(case), json={"grade": given}, headers=tok("carol", "analyst")).json() == {"ok": True}
+        assert cases.get(case)["status"] == status
+    assert {j["case_key"]: j["reason"] for j in cases.jobs("queued")} == {"5:6": FOUND}
+
+
+def test_an_approved_action_has_the_worker_look_for_linked_cases(api):
+    client, cases = api()
+    assert choose(client, "alice", True).json() == {"status": "actioned"}
+    assert {j["case_key"]: j["reason"] for j in cases.jobs("queued")} == {CASE: FOUND}
+
+
+def test_visitors_see_which_case_a_linked_one_was_handed_over_for(api):
+    client, cases = api()
+    cases.create("5:6", "5", "6")
+    cases.update("5:6", status="auto_closed")
+    assert cases.hand_over_linked("5:6", "5:7")
+    audit = client.get("/cases/5:6", headers=tok(GUEST, "viewer")).json()["audit"]
+    assert json.loads(audit[-1]["detail_json"]) == {"reason": "linked_attack", "attack": "5:7"}
 
 
 def test_nobody_grades_someone_elses_upload(api):
