@@ -1,0 +1,10 @@
+{
+  "incidents": 20000,
+  "rows": 213158,
+  "same_grade": 1.0,
+  "same_route": 0.9999,
+  "macro_f1": {
+    "before": 0.9256,
+    "after": 0.9256
+  }
+}

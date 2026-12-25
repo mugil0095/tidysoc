@@ -5,7 +5,7 @@ import pytest
 
 from triagecrew.crew.store import LEARN_AT
 from triagecrew.data.columns import GUIDE_COLUMNS, MISSING_IDS
-from triagecrew.ingest import SCHEMA, TEMPLATE, parse_upload, typed_ids
+from triagecrew.ingest import SCHEMA, TEMPLATE, grades_in, parse_upload, typed_ids
 
 GOOD = (b"IncidentId,AlertId,Timestamp,DetectorId,Category,EntityType,EvidenceRole,AccountUpn,IncidentGrade\n"
         b"5,1,2024-06-04T06:05:15.000Z,7,InitialAccess,User,Impacted,alice@corp.com,TruePositive\n"
@@ -16,7 +16,7 @@ def test_upload_becomes_guide_rows_for_the_uploaders_org():
     df = parse_upload(GOOD, org_id=1_000_001)
     assert df.columns == GUIDE_COLUMNS and df.height == 2
     assert df["OrgId"].to_list() == [1_000_001, 1_000_001]
-    assert df["IncidentGrade"].null_count() == 2  # analyst labels are never taken from uploads
+    assert df["IncidentGrade"].null_count() == 2  # the agents read the evidence: a grade must not be in it
     upn = df["AccountUpn"].to_list()
     assert upn[0] > 10**12 and upn[0] == parse_upload(GOOD, org_id=1_000_001)["AccountUpn"][0]  # stable pseudonym
     assert upn[1] == int(MISSING_IDS["AccountUpn"])  # empty -> GUIDE's "missing" placeholder
@@ -36,7 +36,9 @@ def test_schema_matches_the_evidence_file():
     (GOOD.replace(b"2024-06-04T06:05:15.000Z", b"yesterday"), "Timestamp"),
     (GOOD.split(b"\n")[0] + b"\n", "no rows"),
     (GOOD.replace(b"\n5,2,", b"\n ,2,"), "IncidentId"),
-    (b"\xff\xfe not csv", "CSV"),
+    (GOOD.replace(b"TruePositive", b"tp"), "IncidentGrade"),
+    (b"\x80 not csv", "CSV"),
+    (b'\n"a\n",' + b"a," * 500_000 + b"b\n1\n", "at most 1000 columns"),  # polars needs seconds for these
 ])
 def test_bad_uploads_are_refused_with_a_reason(body, msg):
     with pytest.raises(ValueError, match=msg):
@@ -48,6 +50,18 @@ def test_the_uploader_gets_back_which_number_is_which_incident():
     typed = typed_ids(body)
     assert typed["5"] == "5" and set(typed.values()) == {"5", "INC-7"}
     assert set(typed) == {str(i) for i in parse_upload(body, org_id=1)["IncidentId"]}
+
+
+def test_an_incident_with_a_grade_on_every_row_is_graded():
+    assert grades_in(GOOD) == grades_in(TEMPLATE.encode()) == {}
+    whole = GOOD.replace(b"Related,,", b"Related,,FalsePositive")
+    assert grades_in(whole) == {"5": "TruePositive"}  # one real attack in it is enough
+    assert grades_in(whole.replace(b"True", b"Benign")) == {"5": "BenignPositive"}
+
+
+def test_a_quoted_empty_cell_is_empty():  # PowerShell's Export-Csv writes them so
+    quoted = GOOD.replace(b"Related,,", b'Related,"",""')
+    assert parse_upload(quoted, org_id=1).equals(parse_upload(GOOD, org_id=1)) and grades_in(quoted) == {}
 
 
 def test_row_limit():
@@ -99,6 +113,41 @@ def test_only_known_incidents_with_new_alerts_are_checked_again(tmp_path, monkey
         "INC-1001": NEW_ALERTS, "INC-2001": None}
     ids = [i for u in store.uploads(org) for i in pl.read_parquet(u["data"])["Id"]]
     assert len(ids) == len(set(ids)) == len(rows) + 2  # the agents cite evidence by them
+
+
+def test_grades_in_a_file_are_there_before_its_incidents_and_count_for_earlier_ones(tmp_path, monkeypatch):
+    from triagecrew.crew.store import OWN_GRADES, CaseStore
+    from triagecrew.ingest import save
+
+    monkeypatch.chdir(tmp_path)
+    store = CaseStore(":memory:")
+    org, queue, graded = store.tenant_org("alice"), store.enqueue_all, []
+    store.enqueue((str(org), "99"), "upload:alice")
+    store.finish_job(store.claim_job("w")["job_id"], "done")
+    store.create(f"{org}:99", str(org), "99", "closed_no_action")
+    monkeypatch.setattr(store, "enqueue_all", lambda *args, **kw: graded.append(store.own_grades(org)) or queue(*args, **kw))
+    head, row, _ = GOOD.split(b"\n", 2)
+    body = b"\n".join([head, *(b"%d%s" % (i, row[1:]) for i in range(LEARN_AT[0]))])
+    save(store, parse_upload(body, org), org, "alice", "uploader", grades_in(body))
+    assert len(graded) == 1 and len(graded[0]) == LEARN_AT[0]  # else the worker could give them to the agents
+    assert {j["case_key"]: j["reason"] for j in store.jobs("queued")}[f"{org}:99"] == OWN_GRADES
+
+
+def test_a_large_file_takes_no_more_statements_than_a_small_one(tmp_path, monkeypatch):
+    from triagecrew.crew.store import ACTIVITY, CaseStore
+    from triagecrew.ingest import save
+
+    monkeypatch.chdir(tmp_path)
+
+    def statements(incidents):  # each takes 20 ms on the live app, which answers nobody meanwhile
+        store = CaseStore(":memory:")
+        org, (head, row, _) = store.tenant_org("alice"), GOOD.split(b"\n", 2)
+        body = b"\n".join([head, *(b"%d%s" % (i, row[1:]) for i in range(incidents)), b"999,9" + row[3:].replace(b"True", b"False")])
+        before = ACTIVITY.uses
+        save(store, parse_upload(body, org), org, "alice", "uploader", grades_in(body))
+        assert len(store.jobs("queued")) == len(store.own_grades(org)) == incidents + 1
+        return ACTIVITY.uses - before
+    assert statements(40) == statements(LEARN_AT[0])
 
 
 def test_restore_rewrites_upload_files_after_a_restart(tmp_path, monkeypatch):

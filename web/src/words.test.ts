@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, outcome, plain, remember, steps, topReasons, unsettled } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, outcome, plain, received, remember, steps, topReasons, unsettled } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -106,8 +106,8 @@ test("an attack that a person finds among the closed cases goes back to the agen
 
 test("the page says which cases the grade real attack sends back to the agents", () => {
   const cases = [["auto_closed", null], ["closed_no_action", null], ["escalated", "linked_attack"], ["closed_by_person", "disagrees_with_model"],
-    ["escalated", "no_action"], ["closed_by_person", "no_action"], ["actioned", null]] as const;
-  assert.deepEqual(cases.map(([status, reason]) => goesBack({ status, reason })), [true, true, true, true, false, false, false]);
+    ["closed_by_person", "graded_in_file"], ["escalated", "no_action"], ["closed_by_person", "no_action"], ["actioned", null]] as const;
+  assert.deepEqual(cases.map(([status, reason]) => goesBack({ status, reason })), [true, true, true, true, true, false, false, false]);
 });
 
 test("a closed case that shares an alert with a found attack says why it is back", () => {
@@ -115,6 +115,22 @@ test("a closed case that shares an alert with a found attack says why it is back
   assert.deepEqual(s.map((x) => x.title), ["Closed automatically", "Handed to a person", "Waiting for a person"]);
   assert.match(s[1].text, /shares an alert with a real attack/);
   assert.equal(unsettled("linked_attack"), "Linked to a real attack");
+});
+
+test("an incident that came with a person's grade says why the agents did not look at it", () => {
+  const audit = [ev("graded", { analyst: "alice", grade: "TruePositive" }), ev("graded_before", { pred: "BenignPositive", p_TP: 0.12, own_grades: 6 })];
+  assert.deepEqual(steps(audit, "closed_by_person", 0, 1).map((x) => [x.title, x.text]), [
+    ["alice graded it", "Real attack"], ["Model graded it too: harmless", "12% chance of a real attack. The person's grade counts"]]);
+  assert.equal(grading(audit).pred, "BenignPositive");
+  assert.match(escalation("graded_in_file"), /agents did not look/);
+});
+
+test("the uploader is told what happens with the graded incidents, and warned if no attack is among them", () => {
+  const got = { rows: 1200, incidents: ["1", "2", "3"], graded: {}, decided: [] };
+  assert.equal(received(got), "1,200 rows received, 3 incidents found. They show up under Cases as they are processed.");
+  assert.match(received({ ...got, graded: { TruePositive: 1 } }), /1 came with a grade: the model learns from it, and the agents check the others\.$/);
+  assert.match(received({ ...got, graded: { BenignPositive: 2, FalsePositive: 1 } }), /3 came with a grade: the model learns from them\. None of them was a real attack\./);
+  assert.match(received({ ...got, decided: ["1000000:7"] }), /not checked: .*7\.$/);
 });
 
 test("without names (the public demo) a decision is still told", () => {

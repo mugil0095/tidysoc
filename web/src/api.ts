@@ -58,7 +58,7 @@ export async function call<T>(path: string, body?: object | File): Promise<T> {
     method: body ? "POST" : "GET",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body ? { "Content-Type": body instanceof File ? "text/csv" : "application/json" } : {}),
+      ...(body ? { "Content-Type": body instanceof File ? body.type || "text/csv" : "application/json" } : {}),
     },
     body: body instanceof File ? body : body && JSON.stringify(body),
   });

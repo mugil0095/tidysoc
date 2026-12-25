@@ -1,5 +1,5 @@
 // Turns what the server stores into words a person can read. No React here, so `npm test` can check it.
-import type { AuditEvent, CaseRow, Proposal } from "./api.ts";
+import type { AuditEvent, CaseRow, Grade, Proposal } from "./api.ts";
 
 // The incident ids as typed in this person's files, by case id. The server has only numbers for them, so this browser
 // keeps them; where it may not, they are known until the page is closed.
@@ -48,6 +48,7 @@ const REASONS: Record<string, string> = {
   disagrees_with_model: "The agents are confident that the model's grade is wrong.",
   no_action: "This looks like a real attack, but none of the actions the agents can propose fits it.",
   linked_attack: "It was closed as harmless, but it shares an alert with a real attack that people found.",
+  graded_in_file: "It came with a person's grade, so the agents did not look at it. The model learns from it.",
   worker_error: "Something went wrong while this case was processed.",
   "input_guard:injection": "The alert contains text that looks like hidden instructions for the agents.",
   "input_guard:guard_unavailable": "The safety check was not available.",
@@ -59,7 +60,7 @@ export const unsettled = (reason: string | null | undefined) =>
 
 /** Whether the grade "real attack" sends the case back to the agents: reopen() in crew/store.py. */
 export const goesBack = (c: { status: string; reason: string | null }) => ["auto_closed", "closed_no_action"].includes(c.status)
-  || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "disagrees_with_model"].includes(c.reason ?? ""));
+  || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "disagrees_with_model", "graded_in_file"].includes(c.reason ?? ""));
 
 /** The agents use the grades' technical names in their text. */
 export const plain = (text: string) =>
@@ -133,9 +134,23 @@ export const detailOf = (e: AuditEvent): Detail => {
   }
 };
 
-/** The model's latest grading: a case can be graded again, after an outage or with its organisation's own grades. */
+export interface Received { rows: number; incidents: string[]; graded: Partial<Record<Grade, number>>; decided: string[] }
+
+/** What the uploader is told about their file. */
+export function received(got: Received): string {
+  const found = got.incidents.length, graded = Object.values(got.graded).reduce((a, b) => a + b, 0);
+  return [
+    `${got.rows.toLocaleString()} rows received, ${found} ${found === 1 ? "incident" : "incidents"} found. They show up under Cases as they are processed.`,
+    graded && `${graded} came with a grade: the model learns from ${graded === 1 ? "it" : "them"}${graded < found ? ", and the agents check the others" : ""}.`,
+    graded && !got.graded.TruePositive && "None of them was a real attack. If your team has found any, upload those too: from harmless ones alone the model learns to miss attacks.",
+    got.decided.length && `A person has already decided these, so their new alerts are not checked: ${got.decided.map(caseName).join(", ")}.`,
+  ].filter(Boolean).join(" ");
+}
+
+/** The model's latest grading: a case can be graded again, after an outage or with its organisation's own grades. The
+ * events are GRADINGS in crew/store.py. */
 export function grading(audit: AuditEvent[]): { pred?: string; p_TP?: number; top_features?: unknown } {
-  const last = audit.filter((e) => ["routed_to_crew", "auto_closed", "graded_again"].includes(e.event)).at(-1);
+  const last = audit.filter((e) => ["routed_to_crew", "auto_closed", "graded_again", "graded_before"].includes(e.event)).at(-1);
   return last ? detailOf(last) : {};
 }
 
@@ -150,6 +165,7 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
       case "routed_to_crew": return ["graded_again", "reopened"].includes(audit[i - 1]?.event) ? []
         : step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack${d.own_grades == null ? ", so it went to the agents" : ". The agents check every uploaded incident"}`);
       case "graded_again": return step(`Model graded it again: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, ${d.because === "new alerts" ? `with the new alerts${audit[i + 1]?.event === "routed_to_crew" ? "" : ". It still waits for a person"}` : `now that it knows ${d.own_grades} grades of this organisation`}`);
+      case "graded_before": return step(`Model graded it too: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack. The person's grade counts`);
       case "new_alerts": return step("New alerts came in", d.decided ? "Not checked again, because a person had already decided" : `${d.rows} more ${d.rows === 1 ? "row" : "rows"} of evidence`);
       case "auto_closed": return step("Closed automatically", `${chance(d.p_TP as number)} chance of a real attack`);
       case "reopened": return step("Back to the agents", "They look for an action against it");

@@ -48,6 +48,11 @@ affect another customer ([model card](model-card.md#results)). The app picks the
 harmless ones alone the model learns to overlook attacks. The threshold for closing incidents does not keep its limit there, so the
 agents look at every uploaded incident. **Cost:** more LLM calls, and people have to grade before the model is of much use.
 
+A file can also bring the grades that the team gave before, such as the classifications in Microsoft Defender. Those count at
+once, and the agents skip these incidents. Such grades can be one-sided. Ignoring files without a single attack was tried: it
+found hardly more attacks and made the grades much worse, as many organisations really have none among their first 50 incidents.
+So the app uses them all, and warns whoever sends harmless ones only.
+
 ### 9. Half of the spot-checks go where the model was least sure
 People check 2% of the cases that closed without them. Picked at random, these checks show how much slips through, but they catch
 little of it: 163 of 8,178 attacks in the test data. With half of them spent on the cases the model was least sure about, the same

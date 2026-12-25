@@ -1,0 +1,754 @@
+{
+ "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#security/incidents(alerts())",
+ "value": [
+  {
+   "id": "4100",
+   "status": "resolved",
+   "severity": "medium",
+   "displayName": "Sign-in from a new country involving one user",
+   "classification": "informationalExpectedActivity",
+   "determination": "confirmedUserActivity",
+   "createdDateTime": "2026-12-01T07:42:10.4166667Z",
+   "assignedTo": "soc@example.com",
+   "alerts": [
+    {
+     "id": "da15bb482a74415492b3_1",
+     "incidentId": "4100",
+     "status": "resolved",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "azureAdIdentityProtection",
+     "detectorId": "bd2e073d-9fa4-53b4-8602-867c2a6bb490",
+     "title": "Sign-in from a new country",
+     "category": "InitialAccess",
+     "mitreTechniques": [
+      "T1078",
+      "T1078.004"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-01T07:42:10.4166667Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-01T07:42:10.4166667Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "userAccount": {
+        "accountName": "alice",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-510",
+        "azureAdUserId": "a98f4955-8926-5bb8-b8d2-191118ad0bd4",
+        "userPrincipalName": "alice@example.com",
+        "displayName": "Alice"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.ipEvidence",
+       "createdDateTime": "2026-12-01T07:42:10.4166667Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "ipAddress": "198.51.100.24",
+       "countryLetterCode": "PT"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4107",
+   "status": "resolved",
+   "severity": "medium",
+   "displayName": "Password spray involving multiple users",
+   "classification": "truePositive",
+   "determination": "multiStagedAttack",
+   "createdDateTime": "2026-12-01T13:05:51.1033333Z",
+   "assignedTo": "soc@example.com",
+   "alerts": [
+    {
+     "id": "dae60933c9afa953709c_1",
+     "incidentId": "4107",
+     "status": "resolved",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "microsoftDefenderForIdentity",
+     "detectorId": "f17a5267-64d2-56b4-ab40-c0447822fb56",
+     "title": "Password spray",
+     "category": "CredentialAccess",
+     "mitreTechniques": [
+      "T1110.003"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-01T13:05:51.1033333Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-01T13:05:51.1033333Z",
+       "verdict": "suspicious",
+       "remediationStatus": "none",
+       "roles": [
+        "compromised"
+       ],
+       "tags": [],
+       "userAccount": {
+        "accountName": "bob",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-307",
+        "azureAdUserId": "dc4bfdea-8506-5792-b0f2-c38b679ae37f",
+        "userPrincipalName": "bob@example.com",
+        "displayName": "Bob"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-01T13:05:51.1033333Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "userAccount": {
+        "accountName": "carol",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-529",
+        "azureAdUserId": "cc516efa-4010-5fb7-a443-05c07aa2f4eb",
+        "userPrincipalName": "carol@example.com",
+        "displayName": "Carol"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.ipEvidence",
+       "createdDateTime": "2026-12-01T13:05:51.1033333Z",
+       "verdict": "malicious",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "ipAddress": "203.0.113.77",
+       "countryLetterCode": "NL"
+      }
+     ]
+    },
+    {
+     "id": "daa19845de07945a16a7_1",
+     "incidentId": "4107",
+     "status": "resolved",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "azureAdIdentityProtection",
+     "detectorId": "bd2e073d-9fa4-53b4-8602-867c2a6bb490",
+     "title": "Sign-in from a new country",
+     "category": "InitialAccess",
+     "mitreTechniques": [
+      "T1078",
+      "T1078.004"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-01T13:20:03.7Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-01T13:05:51.1033333Z",
+       "verdict": "suspicious",
+       "remediationStatus": "none",
+       "roles": [
+        "compromised"
+       ],
+       "tags": [],
+       "userAccount": {
+        "accountName": "bob",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-307",
+        "azureAdUserId": "dc4bfdea-8506-5792-b0f2-c38b679ae37f",
+        "userPrincipalName": "bob@example.com",
+        "displayName": "Bob"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.ipEvidence",
+       "createdDateTime": "2026-12-01T13:05:51.1033333Z",
+       "verdict": "malicious",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "ipAddress": "203.0.113.77",
+       "countryLetterCode": "NL"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4114",
+   "status": "resolved",
+   "severity": "medium",
+   "displayName": "Sign-in from a new country involving one user",
+   "classification": "falsePositive",
+   "determination": "notEnoughDataToValidate",
+   "createdDateTime": "2026-12-02T06:11:37.25Z",
+   "assignedTo": "soc@example.com",
+   "alerts": [
+    {
+     "id": "dae9a3da0638c6596ebc_1",
+     "incidentId": "4114",
+     "status": "resolved",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "azureAdIdentityProtection",
+     "detectorId": "bd2e073d-9fa4-53b4-8602-867c2a6bb490",
+     "title": "Sign-in from a new country",
+     "category": "InitialAccess",
+     "mitreTechniques": [
+      "T1078",
+      "T1078.004"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-02T06:11:37.25Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-02T06:11:37.25Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "userAccount": {
+        "accountName": "dave",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-416",
+        "azureAdUserId": "87a9679b-db9a-5b12-a174-0180f1de1e53",
+        "userPrincipalName": "dave@example.com",
+        "displayName": "Dave"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.ipEvidence",
+       "createdDateTime": "2026-12-02T06:11:37.25Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "ipAddress": "198.51.100.90",
+       "countryLetterCode": "ES"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4121",
+   "status": "resolved",
+   "severity": "medium",
+   "displayName": "Suspicious PowerShell command line on one endpoint",
+   "classification": "truePositive",
+   "determination": "malware",
+   "createdDateTime": "2026-12-02T15:48:29.6833333Z",
+   "assignedTo": "soc@example.com",
+   "alerts": [
+    {
+     "id": "dabb33ca0373ec5df580_1",
+     "incidentId": "4121",
+     "status": "resolved",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "microsoftDefenderForEndpoint",
+     "detectorId": "1a342524-26db-5366-b516-a2cfb5d4b4d4",
+     "title": "Suspicious PowerShell command line",
+     "category": "Execution",
+     "mitreTechniques": [
+      "T1059.001"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-02T15:48:29.6833333Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.deviceEvidence",
+       "createdDateTime": "2026-12-02T15:48:29.6833333Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "mdeDeviceId": "d6370aca006d54d3b3c4be337bf2f301",
+       "azureAdDeviceId": "b9ebccf9-a60e-5d17-b93f-296a3f2b0fa6",
+       "deviceDnsName": "laptop-14.example.com",
+       "hostName": "laptop-14",
+       "osPlatform": "Windows11"
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.processEvidence",
+       "createdDateTime": "2026-12-02T15:48:29.6833333Z",
+       "verdict": "suspicious",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "processId": 4124,
+       "processCommandLine": "powershell.exe -w hidden -enc SQBFAFgA",
+       "userAccount": {
+        "accountName": "erin",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-430",
+        "azureAdUserId": "e67d5fb9-416a-50fe-a3dc-bdd4afb40c30",
+        "userPrincipalName": "erin@example.com",
+        "displayName": "Erin"
+       },
+       "imageFile": {
+        "sha1": null,
+        "sha256": "646f3d3b8ba75d0fa4c81e3ed8466307646f3d3b8ba75d0fa4c81e3ed8466307",
+        "fileName": "powershell.exe",
+        "filePath": "C:\\Windows\\System32"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-02T15:48:29.6833333Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "userAccount": {
+        "accountName": "erin",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-430",
+        "azureAdUserId": "e67d5fb9-416a-50fe-a3dc-bdd4afb40c30",
+        "userPrincipalName": "erin@example.com",
+        "displayName": "Erin"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4128",
+   "status": "resolved",
+   "severity": "medium",
+   "displayName": "Email reported by user as phish",
+   "classification": "informationalExpectedActivity",
+   "determination": "securityTesting",
+   "createdDateTime": "2026-12-03T08:30:00.93Z",
+   "assignedTo": "soc@example.com",
+   "alerts": [
+    {
+     "id": "da04fb9ca6f06259c49b_1",
+     "incidentId": "4128",
+     "status": "resolved",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "microsoftDefenderForOffice365",
+     "detectorId": "2dbbfbbb-eabf-5948-a75c-905cc53b3423",
+     "title": "Email reported by user as phish",
+     "category": "InitialAccess",
+     "mitreTechniques": [
+      "T1566.002"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-03T08:30:00.93Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.analyzedMessageEvidence",
+       "createdDateTime": "2026-12-03T08:30:00.93Z",
+       "verdict": "noThreatsFound",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "networkMessageId": "9ce9c3fd-af0a-5ff7-95c4-cbe94c647a94",
+       "subject": "Phishing drill, December",
+       "recipientEmailAddress": "frank@example.com",
+       "antiSpamDirection": "inbound",
+       "senderIp": "192.0.2.15"
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.mailboxEvidence",
+       "createdDateTime": "2026-12-03T08:30:00.93Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "primaryAddress": "frank@example.com",
+       "displayName": "Frank",
+       "upn": "frank@example.com",
+       "userAccount": {
+        "accountName": "frank",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-530",
+        "azureAdUserId": "831fe7ec-be68-5630-9168-1a9ffee47e22",
+        "userPrincipalName": "frank@example.com",
+        "displayName": "Frank"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.urlEvidence",
+       "createdDateTime": "2026-12-03T08:30:00.93Z",
+       "verdict": "noThreatsFound",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "url": "https://drill.example.com/login"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4135",
+   "status": "resolved",
+   "severity": "medium",
+   "displayName": "Unusual volume of file downloads by one user",
+   "classification": "falsePositive",
+   "determination": "lineOfBusinessApplication",
+   "createdDateTime": "2026-12-03T17:22:45.5Z",
+   "assignedTo": "soc@example.com",
+   "alerts": [
+    {
+     "id": "dae2c709d862f15a8c90_1",
+     "incidentId": "4135",
+     "status": "resolved",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "microsoftDefenderForCloudApps",
+     "detectorId": "b9374391-b6ba-5582-9dc8-ba1091dc12cc",
+     "title": "Unusual volume of file downloads",
+     "category": "Exfiltration",
+     "mitreTechniques": [
+      "T1567"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-03T17:22:45.5Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-03T17:22:45.5Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "userAccount": {
+        "accountName": "grace",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-514",
+        "azureAdUserId": "57259ae5-7a6d-5880-b2fd-0f501375fd69",
+        "userPrincipalName": "grace@example.com",
+        "displayName": "Grace"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.cloudApplicationEvidence",
+       "createdDateTime": "2026-12-03T17:22:45.5Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "appId": 20892,
+       "displayName": "Microsoft SharePoint Online",
+       "instanceId": 0
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.ipEvidence",
+       "createdDateTime": "2026-12-03T17:22:45.5Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "ipAddress": "192.0.2.40",
+       "countryLetterCode": "IN"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4142",
+   "status": "active",
+   "severity": "medium",
+   "displayName": "Sign-in from a new country involving one user",
+   "classification": "unknown",
+   "determination": "unknown",
+   "createdDateTime": "2026-12-04T02:14:08.36Z",
+   "assignedTo": null,
+   "alerts": [
+    {
+     "id": "da72484b06236e5ad8bc_1",
+     "incidentId": "4142",
+     "status": "new",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "azureAdIdentityProtection",
+     "detectorId": "bd2e073d-9fa4-53b4-8602-867c2a6bb490",
+     "title": "Sign-in from a new country",
+     "category": "InitialAccess",
+     "mitreTechniques": [
+      "T1078",
+      "T1078.004"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-04T02:14:08.36Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-04T02:14:08.36Z",
+       "verdict": "suspicious",
+       "remediationStatus": "none",
+       "roles": [
+        "compromised"
+       ],
+       "tags": [],
+       "userAccount": {
+        "accountName": "carol",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-529",
+        "azureAdUserId": "cc516efa-4010-5fb7-a443-05c07aa2f4eb",
+        "userPrincipalName": "carol@example.com",
+        "displayName": "Carol"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.ipEvidence",
+       "createdDateTime": "2026-12-04T02:14:08.36Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "ipAddress": "203.0.113.77",
+       "countryLetterCode": "NL"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4149",
+   "status": "active",
+   "severity": "medium",
+   "displayName": "Suspicious PowerShell command line on one endpoint",
+   "classification": "unknown",
+   "determination": "unknown",
+   "createdDateTime": "2026-12-04T09:03:55.8266667Z",
+   "assignedTo": null,
+   "alerts": [
+    {
+     "id": "dafc235a3acd2454c78c_1",
+     "incidentId": "4149",
+     "status": "new",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "microsoftDefenderForEndpoint",
+     "detectorId": "1a342524-26db-5366-b516-a2cfb5d4b4d4",
+     "title": "Suspicious PowerShell command line",
+     "category": "Execution",
+     "mitreTechniques": [
+      "T1059.001"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-04T09:03:55.8266667Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.deviceEvidence",
+       "createdDateTime": "2026-12-04T09:03:55.8266667Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "mdeDeviceId": "3acf0439d6b1566d8efc1f9d1990827e",
+       "azureAdDeviceId": "16ca24f0-a5f6-530a-bbbf-ea4e22f611f5",
+       "deviceDnsName": "laptop-20.example.com",
+       "hostName": "laptop-20",
+       "osPlatform": "Windows11"
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.processEvidence",
+       "createdDateTime": "2026-12-04T09:03:55.8266667Z",
+       "verdict": "suspicious",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "processId": 4124,
+       "processCommandLine": "powershell.exe -w hidden -enc SQBFAFgA",
+       "userAccount": {
+        "accountName": "heidi",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-515",
+        "azureAdUserId": "4d1f992a-267b-533f-9fb7-140226759de0",
+        "userPrincipalName": "heidi@example.com",
+        "displayName": "Heidi"
+       },
+       "imageFile": {
+        "sha1": null,
+        "sha256": "646f3d3b8ba75d0fa4c81e3ed8466307646f3d3b8ba75d0fa4c81e3ed8466307",
+        "fileName": "powershell.exe",
+        "filePath": "C:\\Windows\\System32"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-04T09:03:55.8266667Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "userAccount": {
+        "accountName": "heidi",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-515",
+        "azureAdUserId": "4d1f992a-267b-533f-9fb7-140226759de0",
+        "userPrincipalName": "heidi@example.com",
+        "displayName": "Heidi"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4156",
+   "status": "active",
+   "severity": "medium",
+   "displayName": "Ransomware behavior detected on one endpoint",
+   "classification": "unknown",
+   "determination": "unknown",
+   "createdDateTime": "2026-12-04T11:40:12.0066667Z",
+   "assignedTo": null,
+   "alerts": [
+    {
+     "id": "daa3a8068895ce53bb85_1",
+     "incidentId": "4156",
+     "status": "new",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "microsoftDefenderForEndpoint",
+     "detectorId": "67601b6a-9e92-5c41-a1e8-bb0a9a295851",
+     "title": "Ransomware behavior detected in the file system",
+     "category": "Ransomware",
+     "mitreTechniques": [
+      "T1486"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-04T11:40:12.0066667Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.deviceEvidence",
+       "createdDateTime": "2026-12-04T11:40:12.0066667Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "mdeDeviceId": "f8bfd597c5b654f791e5575ab6a0a420",
+       "azureAdDeviceId": "6ffd90a1-401c-57d5-a52a-5445f9ecb9a5",
+       "deviceDnsName": "server-02.example.com",
+       "hostName": "server-02",
+       "osPlatform": "Windows11"
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.fileEvidence",
+       "createdDateTime": "2026-12-04T11:40:12.0066667Z",
+       "verdict": "malicious",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "detectionStatus": "detected",
+       "mdeDeviceId": "f8bfd597c5b654f791e5575ab6a0a420",
+       "fileDetails": {
+        "sha1": null,
+        "sha256": "d963e610a7ee5340907e428580212c38d963e610a7ee5340907e428580212c38",
+        "fileName": "update-helper.exe",
+        "filePath": "C:\\Users\\Public"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.processEvidence",
+       "createdDateTime": "2026-12-04T11:40:12.0066667Z",
+       "verdict": "suspicious",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "processId": 4124,
+       "processCommandLine": "vssadmin.exe delete shadows /all /quiet",
+       "userAccount": {
+        "accountName": "svc-backup",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-1007",
+        "azureAdUserId": "56be57a1-bdb7-51cc-bca6-f41c7d1c6bbd",
+        "userPrincipalName": "svc-backup@example.com",
+        "displayName": "Svc-Backup"
+       },
+       "imageFile": {
+        "sha1": null,
+        "sha256": "d7a450e3b677534cabc6c892827fbfb5d7a450e3b677534cabc6c892827fbfb5",
+        "fileName": "vssadmin.exe",
+        "filePath": "C:\\Windows\\System32"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4163",
+   "status": "active",
+   "severity": "medium",
+   "displayName": "Sign-in from a new country involving one user",
+   "classification": "unknown",
+   "determination": "unknown",
+   "createdDateTime": "2026-12-04T12:25:31.2Z",
+   "assignedTo": null,
+   "alerts": [
+    {
+     "id": "da8d768e3092715225bc_1",
+     "incidentId": "4163",
+     "status": "new",
+     "severity": "medium",
+     "classification": null,
+     "determination": null,
+     "serviceSource": "azureAdIdentityProtection",
+     "detectorId": "bd2e073d-9fa4-53b4-8602-867c2a6bb490",
+     "title": "Sign-in from a new country",
+     "category": "InitialAccess",
+     "mitreTechniques": [
+      "T1078",
+      "T1078.004"
+     ],
+     "threatFamilyName": null,
+     "createdDateTime": "2026-12-04T12:25:31.2Z",
+     "evidence": [
+      {
+       "@odata.type": "#microsoft.graph.security.userEvidence",
+       "createdDateTime": "2026-12-04T12:25:31.2Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "userAccount": {
+        "accountName": "ivan",
+        "domainName": "example",
+        "userSid": "S-1-5-21-1004336348-430",
+        "azureAdUserId": "98be2073-2a1f-55f9-beec-0be9b64acd84",
+        "userPrincipalName": "ivan@example.com",
+        "displayName": "Ivan"
+       }
+      },
+      {
+       "@odata.type": "#microsoft.graph.security.ipEvidence",
+       "createdDateTime": "2026-12-04T12:25:31.2Z",
+       "verdict": "unknown",
+       "remediationStatus": "none",
+       "roles": [],
+       "tags": [],
+       "ipAddress": "198.51.100.61",
+       "countryLetterCode": "PT"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -52,7 +52,8 @@ OWN_GRADES = "own grades"  # a job's reason: score the finished case again with 
 NEW_ALERTS = "new alerts"  # a job's reason: a later file added some to the incident, so investigate it again
 FOUND = "attack found"  # a job's reason: a person called the case a real attack, or approved an action on it
 LINKED = "linked_attack"  # why a closed case waits for a person after all: it shares an alert with a found attack
-GRADINGS = ("routed_to_crew", "auto_closed", "graded_again")  # the audit events that carry the model's grade
+GRADED = "graded_in_file"  # why a person has closed a case from the start: it came with their grade
+GRADINGS = ("routed_to_crew", "auto_closed", "graded_again", "graded_before")  # the audit events that carry the model's grade
 
 
 def learned(grades: int) -> int:
@@ -134,16 +135,22 @@ class CaseStore:
         ACTIVITY.count(wrote=n > 0)  # after the commit: whoever sees the new count finds the row
         return n
 
+    def _insert(self, into: str, rows: list[tuple]) -> None:
+        """Many rows in one statement, as each is a round trip to the database."""
+        row = f"({', '.join('?' * len(rows[0]))})"
+        self._x(f"INSERT {into} VALUES {', '.join([row] * len(rows))}", tuple(value for r in rows for value in r))
+
     def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
         rows = self._run(sql, args, fetch=True)
         ACTIVITY.count()
         return rows
 
     # ---------- cases ----------
-    def create(self, case_id: str, org_id: str, incident_id: str) -> None:
+    def create(self, case_id: str, org_id: str, incident_id: str, status: str = "investigating",
+               reason: str | None = None) -> None:
         now = time.time()
-        self._x("INSERT OR IGNORE INTO cases (case_id, org_id, incident_id, status, created_at, updated_at) "
-                "VALUES (?, ?, ?, 'investigating', ?, ?)", (case_id, org_id, incident_id, now, now))
+        self._x("INSERT OR IGNORE INTO cases (case_id, org_id, incident_id, status, reason, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)", (case_id, org_id, incident_id, status, reason, now, now))
 
     def update(self, case_id: str, **fields) -> None:
         fields["updated_at"] = time.time()
@@ -207,10 +214,13 @@ class CaseStore:
     # ---------- job queue ----------
     def enqueue(self, key: tuple[str, str], source: str) -> str:
         """Queues an incident once; returns its job id (the existing one if already queued)."""
-        case_key, now = f"{key[0]}:{key[1]}", time.time()
-        self._x("INSERT OR IGNORE INTO jobs (job_id, case_key, source, status, attempts, not_before, created_at, "
-                "updated_at) VALUES (?, ?, ?, 'queued', 0, 0, ?, ?)", (uuid.uuid4().hex, case_key, source, now, now))
-        return self._rows("SELECT job_id FROM jobs WHERE case_key = ?", (case_key,))[0]["job_id"]
+        self.enqueue_all([key], source)
+        return self._rows("SELECT job_id FROM jobs WHERE case_key = ?", (f"{key[0]}:{key[1]}",))[0]["job_id"]
+
+    def enqueue_all(self, keys: list[tuple[str, str]], source: str) -> None:
+        now = time.time()
+        self._insert("OR IGNORE INTO jobs (job_id, case_key, source, status, attempts, not_before, created_at, updated_at)",
+                     [(uuid.uuid4().hex, f"{org}:{incident}", source, "queued", 0, 0, now, now) for org, incident in keys])
 
     def claim_job(self, worker: str, lease_s: float = 1800) -> dict | None:
         """Hands the oldest ready job to exactly one worker. A job still 'running' after `lease_s` belonged to a
@@ -256,12 +266,14 @@ class CaseStore:
 
     def reopen(self, case_id: str) -> bool:
         """A case that a person called a real attack goes back to the agents, unless they have looked for an action
-        already or must not (it was stopped by the safety check). True if it did."""
+        already or must not (it was stopped by the safety check), or the team knew of it (the grade is their file's).
+        True if it did."""
         again = self._x("UPDATE cases SET status = 'investigating', reason = NULL, verdict_json = NULL, "
                         "proposal_json = NULL, updated_at = ? WHERE case_id = ? AND (status IN ('auto_closed', "
                         "'closed_no_action') OR (status IN ('escalated', 'closed_by_person') "
-                        "AND reason IN (?, 'disagrees_with_model')))",
-                        (time.time(), case_id, LINKED)) == 1
+                        "AND reason IN (?, 'disagrees_with_model')) OR (reason = ? AND 'upload' <> (SELECT source "
+                        "FROM labels WHERE labels.case_id = cases.case_id ORDER BY seq DESC LIMIT 1)))",
+                        (time.time(), case_id, LINKED, GRADED)) == 1
         if again:
             self.audit(case_id, "reopened")
         return again
@@ -360,6 +372,21 @@ class CaseStore:
     def add_label(self, case_id: str, grade: str, analyst: str, role: str, source: str) -> None:
         self._x("INSERT INTO labels (case_id, grade, analyst, role, source, ts) VALUES (?, ?, ?, ?, ?, ?)",
                 (case_id, grade, analyst, role, source, time.time()))
+
+    def record_grades(self, grades: dict[str, str], analyst: str, role: str, source: str, event: str = "graded") -> None:
+        """A person's grades, {case: grade} (the latest one per case counts), are labels for retraining. If one says real
+        attack, the agents look for an action, unless they have done so. Any other grade closes a case that was handed to a
+        person, and so does this one if the agents cannot go on; after an LLM outage they try again by themselves."""
+        now, some = time.time(), f"case_id IN ({', '.join('?' * len(grades))})"
+        self._insert("INTO labels (case_id, grade, analyst, role, source, ts)",
+                     [(case, grade, analyst, role, source, now) for case, grade in grades.items()])
+        self._insert("INTO audit (case_id, ts, event, detail_json)",
+                     [(case, now, event, json.dumps({"analyst": analyst, "grade": g})) for case, g in grades.items()])
+        for case in self._rows(f"SELECT case_id FROM cases WHERE {some}", tuple(grades)):  # the worker sees to the others
+            if grades[case["case_id"]] == "TruePositive":
+                self.attack_found(case["case_id"])
+        self._x("UPDATE cases SET status = 'closed_by_person', updated_at = ? WHERE status = 'escalated' "
+                f"AND COALESCE(reason, '') <> 'llm_unavailable' AND {some}", (now, *grades))
 
     def labels(self, case_id: str | None = None) -> list[dict]:
         where, args = (" WHERE case_id = ?", (case_id,)) if case_id else ("", ())

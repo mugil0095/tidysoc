@@ -20,6 +20,7 @@ from triagecrew.crew.store import (
     DB_ERRORS,
     FIRST_UPLOAD_ORG,
     FOUND,
+    GRADED,
     GRADINGS,
     NEW_ALERTS,
     OWN_GRADES,
@@ -187,6 +188,11 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
                 raise
             except Exception as e:
                 shadow.error = f"shadow scoring failed: {type(e).__name__}: {e}"[:300]
+        if not cases.get(case_id) and any(lb["source"] == "upload" for lb in cases.labels(case_id)):
+            # graded before it came here: the model learns from it, and the agents need not look
+            cases.create(case_id, *key, status="closed_by_person", reason=GRADED)
+            cases.audit(case_id, "graded_before", **info)
+            return done("closed_by_person")
         if job["reason"] in (OWN_GRADES, NEW_ALERTS, FOUND) and not start_over(cases, case_id, info, job["reason"]):
             return done(cases.get(case_id)["status"])
         if info["route"] == "fast_path" and not cases.attacks_found([case_id]):

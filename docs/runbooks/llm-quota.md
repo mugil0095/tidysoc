@@ -10,7 +10,7 @@ proposal existed, so nothing was approved). Fast-path incidents keep flowing, be
 1. Which limit: Gemini free tier = 500 requests/day per Flash-Lite model, about 20/day for `gemini-3.5-flash`;
    a 429 with `generate_content_free_tier_requests` means the daily quota, a 503 means Google is overloaded.
 2. `GET /cases?status=escalated` and look at `reason`.
-3. Uploads: every uploaded incident goes to the agents (about 4 requests each), again when a later file adds alerts to it,
+3. Uploads: every uploaded incident without a grade goes to the agents (about 4 requests each), again when a later file adds alerts to it,
    and again when its grade changes after the uploader's 5th or 20th grade. One person's daily limit (5 files of 50
    incidents) takes about 1,000 requests.
 

@@ -126,4 +126,5 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.stress --candidate models\v4   # noise attacks, single organisations, later days
 .venv\Scripts\python -m scripts.found_attacks   # the real attacks that people find among the closed cases
 .venv\Scripts\python -m scripts.new_customer   # organisations left out of training, before and after they grade some incidents
+.venv\Scripts\python -m scripts.defender_format   # test incidents written in Microsoft Defender's format, read back and graded
 ```

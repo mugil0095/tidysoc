@@ -36,7 +36,7 @@
 <rect x="40" y="306" width="340" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
 <text x="58" y="338" class="t">Alerts come in</text>
 <text x="58" y="366" class="s">test incidents replayed, or your</text>
-<text x="58" y="389" class="s">own CSV with names replaced</text>
+<text x="58" y="389" class="s">own files, with names replaced</text>
 <path d="M380,358 H431" class="ar"/>
 <rect x="433" y="306" width="340" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
 <text x="451" y="338" class="t">Case store and queue</text>

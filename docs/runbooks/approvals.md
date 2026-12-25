@@ -23,6 +23,9 @@ again (`reopened` in the audit trail). They cannot change a person's grade, only
 the usual approval. Closed cases of the same organisation that share an alert with it are handed to a person (`linked_attack`),
 unless a person has graded them.
 
+**A case that came with its grade (`closed_by_person`, reason `graded_in_file`):** the agents left it alone, so it has no
+verdict and no action. Grade it as a real attack on its page if they should look for one after all.
+
 **"Your decision was not recorded" or "came too late":** it has no effect, whatever the case does next. The message says why:
 - The case was not waiting (already decided, rejected, or another decision was being recorded at that moment). The
   audit trail shows `decision_ignored` with the status at that time.

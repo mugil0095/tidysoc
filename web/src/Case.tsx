@@ -104,7 +104,7 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
   return (
     <div className="case">
       <div>
-        <h1>{gradeName(v?.grade ?? model.pred)}{target}</h1>
+        <h1>{gradeName(v?.grade ?? (c.reason === "graded_in_file" ? label?.grade : model.pred))}{target}</h1>
         <p className="soft">Case <span className="mono">{caseName(c.case_id)}</span> from organisation {c.case_id.split(":")[0]}</p>
         <p className="lead">{lead}</p>
         {v?.summary && <p className="soft">Written by the agents{v.confidence != null && `, who are ${percent(v.confidence)} confident`}. The model gives it a {chance(model.p_TP)} chance of being a real attack.</p>}

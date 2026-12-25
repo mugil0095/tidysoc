@@ -15,7 +15,17 @@ from tests.fakes import FakeGuardClient, FakeStore, decide
 from tests.test_crew_graph import BP, CONTAIN, FINISH, TP
 from triagecrew.crew.graph import NotCounted, case_summary, run_case
 from triagecrew.crew.graph import decide as graph_decide
-from triagecrew.crew.store import ACTIVITY, FIRST_UPLOAD_ORG, FOUND, LEARN_AT, LINKED, NEW_ALERTS, OWN_GRADES, CaseStore
+from triagecrew.crew.store import (
+    ACTIVITY,
+    FIRST_UPLOAD_ORG,
+    FOUND,
+    GRADED,
+    LEARN_AT,
+    LINKED,
+    NEW_ALERTS,
+    OWN_GRADES,
+    CaseStore,
+)
 from triagecrew.llm.client import LLMUnavailable
 from triagecrew.worker import ProductionModel, ShadowModel, process, run
 
@@ -391,6 +401,26 @@ def test_an_incident_that_shares_an_alert_with_a_found_attack_does_not_close_by_
     assert take(cases, graph, model) == "escalated" and llm.calls == len(answers)
     assert cases.get("1:2")["reason"] == LINKED and cases.jobs()[0]["reason"] == "escalated"
     assert all("linked" not in user for _, user, _ in llm.prompts)  # the agents are not told
+
+
+def test_the_agents_need_not_look_at_what_came_with_a_persons_grade(env):
+    graph, cases, llm = env([])
+    model = info_for({"1:2", "1:3"}, linked=["1:2", "1:3"])
+    assert take(cases, graph, model) == "auto_closed"
+    for i, grade in (("3", TP.grade), ("4", BP.grade)):
+        cases.record_grades({f"1:{i}": grade}, "alice", "uploader", "upload")
+        assert take(cases, graph, model, ("1", i)) == "closed_by_person" and cases.get("1:2")["reason"] == LINKED
+        assert (cases.get(f"1:{i}")["reason"], cases.gradings()[f"1:{i}"]["p_TP"]) == (GRADED, 0.01 if i == "3" else 0.9)
+        assert cases.run_again(f"1:{i}", NEW_ALERTS) and take(cases, graph, model, ("1", i)) == "closed_by_person"
+    assert llm.calls == 0 and not cases.jobs("queued")
+
+
+def test_an_attack_from_a_file_that_is_graded_again_here_gets_an_action_to_approve(env):
+    graph, cases, _ = env([FINISH, TP9, CONTAIN9])
+    cases.record_grades({f"{NEW}:9": TP.grade}, "alice", "uploader", "upload")
+    assert work(cases, graph, says(TP.grade)) == "closed_by_person"
+    cases.record_grades({f"{NEW}:9": TP.grade}, "alice", "uploader", "correction")
+    assert process(cases.claim_job("w"), cases, says(TP.grade), graph, rng=random.Random(0)) == "awaiting_approval"
 
 
 def test_an_error_while_linked_cases_are_looked_for_leaves_a_persons_decision_alone(env):

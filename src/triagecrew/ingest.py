@@ -1,19 +1,24 @@
-"""Uploaded alerts: a CSV in GUIDE's columns becomes evidence rows for the uploader's own organisation.
+"""Uploaded alerts: a CSV in GUIDE's columns, or Microsoft Defender's incidents as its API returns them (JSON), become
+evidence rows for the uploader's own organisation.
 
 GUIDE is anonymised (entity values are integer ids), so uploaded text such as names, IPs or titles is replaced by a
 stable pseudonym before anything is stored. The code columns (STRING_COLS, e.g. Category) are kept as typed. Empty or absent entity columns get GUIDE's "missing"
-placeholder. Analyst labels in an upload are ignored: grades come from the model, the crew and people here.
+placeholder. IncidentGrade is never stored with the evidence, which the agents read: it counts as the uploader's own grade.
 """
 
 import base64
+import csv
 import hashlib
 import io
+import json
 import uuid
+from itertools import islice
 from pathlib import Path
 
 import polars as pl
 
-from triagecrew.data.columns import GUIDE_COLUMNS, MISSING_IDS, TS_FORMAT
+from triagecrew import defender
+from triagecrew.data.columns import GUIDE_COLUMNS, LABELS, MISSING_IDS, TS_FORMAT
 
 STRING_COLS = {"Timestamp", "Category", "MitreTechniques", "IncidentGrade", "ActionGrouped", "ActionGranular",
                "EntityType", "EvidenceRole", "ThreatFamily", "ResourceType", "Roles", "AntispamDirection",
@@ -22,7 +27,7 @@ SCHEMA = {c: pl.String if c in STRING_COLS else pl.Float64 if c == "EmailCluster
           for c in GUIDE_COLUMNS}  # the types of data/processed/evidence_live.parquet
 REQUIRED = ("IncidentId", "AlertId", "Timestamp", "DetectorId", "Category", "EntityType", "EvidenceRole")
 LABEL_COLS = ("IncidentGrade", "ActionGrouped", "ActionGranular")
-MAX_ROWS, MAX_BYTES = 5000, 2 * 1024 * 1024
+MAX_ROWS, MAX_COLUMNS, MAX_BYTES = 5000, 1000, 5 * 1024 * 1024  # 50 of Defender's incidents are rarely larger
 PSEUDONYM_BASE = 10**12  # above GUIDE's ids, so a pseudonym never collides with a GUIDE id
 UPLOADS = Path("data/uploads")
 
@@ -63,12 +68,26 @@ def _number(col: str, value: str | None):
     return int(value) if value.isdigit() and len(value) < 18 else _pseudonym(col, value)
 
 
+def _read(body: bytes) -> pl.DataFrame:
+    """The file's rows as text, in GUIDE's columns."""
+    try:
+        text = body.decode(json.detect_encoding(body)).lstrip()  # Windows PowerShell writes UTF-16
+        if not text.startswith(("{", "[")):
+            if len(next(csv.reader(io.StringIO(text)), ())) > MAX_COLUMNS:
+                raise ValueError(f"at most {MAX_COLUMNS} columns per upload")
+            return pl.read_csv(io.StringIO(text), infer_schema_length=0, null_values="")
+    except (UnicodeDecodeError, csv.Error, pl.exceptions.PolarsError):
+        raise ValueError("not a readable CSV file (UTF-8, comma-separated, header row first)") from None
+    try:
+        return pl.DataFrame(list(islice(defender.rows(json.loads(text)), MAX_ROWS + 1)),
+                            schema=dict.fromkeys(GUIDE_COLUMNS, pl.String))
+    except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
+        raise ValueError("this JSON is not what Microsoft Graph returns for /security/incidents?$expand=alerts") from None
+
+
 def parse_upload(body: bytes, org_id: int, max_rows: int = MAX_ROWS) -> pl.DataFrame:
     """Validated GUIDE rows (all 45 columns, evidence types) for `org_id`; ValueError says what is wrong."""
-    try:
-        raw = pl.read_csv(io.StringIO(body.decode("utf-8-sig")), infer_schema_length=0)
-    except (UnicodeDecodeError, pl.exceptions.PolarsError):
-        raise ValueError("not a readable CSV file (UTF-8, comma-separated, header row first)") from None
+    raw = _read(body)
     missing = [c for c in REQUIRED if c not in raw.columns]
     if missing:
         raise ValueError(f"missing columns: {', '.join(missing)}")
@@ -81,6 +100,8 @@ def parse_upload(body: bytes, org_id: int, max_rows: int = MAX_ROWS) -> pl.DataF
         raise ValueError(f"Timestamp must look like 2024-06-04T06:05:15.000Z ({bad} row(s) do not)")
     if raw["IncidentId"].fill_null("").str.strip_chars().eq("").any():
         raise ValueError("every row needs an IncidentId")
+    if "IncidentGrade" in raw.columns and not raw["IncidentGrade"].drop_nulls().is_in(LABELS).all():
+        raise ValueError(f"IncidentGrade must be {', '.join(LABELS)} or empty")
     data = {}
     for col in GUIDE_COLUMNS:
         values = raw[col].to_list() if col in raw.columns else [None] * raw.height
@@ -99,8 +120,17 @@ def parse_upload(body: bytes, org_id: int, max_rows: int = MAX_ROWS) -> pl.DataF
 
 def typed_ids(body: bytes) -> dict[str, str]:
     """{incident number: the id as typed} of a valid upload, for the uploader's own screen. Never stored here."""
-    raw = pl.read_csv(io.StringIO(body.decode("utf-8-sig")), infer_schema_length=0)
-    return {str(_number("IncidentId", v)): v.strip() for v in raw["IncidentId"].unique()}
+    return {str(_number("IncidentId", v)): v.strip() for v in _read(body)["IncidentId"].unique()}
+
+
+def grades_in(body: bytes) -> dict[str, str]:
+    """{incident number: grade} of the incidents in a valid upload that the uploader's people have graded already: those
+    with a grade on every row. One real attack among them is enough."""
+    raw, found = _read(body), {}
+    if "IncidentGrade" in raw.columns:
+        for incident, grade in raw.select("IncidentId", "IncidentGrade").iter_rows():
+            found.setdefault(str(_number("IncidentId", incident)), set()).add(grade)
+    return {i: next(g for g in LABELS if g in grades) for i, grades in found.items() if None not in grades}
 
 
 def to_bytes(df: pl.DataFrame) -> bytes:
@@ -109,10 +139,13 @@ def to_bytes(df: pl.DataFrame) -> bytes:
     return buf.getvalue()
 
 
-def save(store, df: pl.DataFrame, org_id: int, owner: str) -> tuple[list[tuple[str, str]], list[str]]:
+def save(store, df: pl.DataFrame, org_id: int, owner: str, role: str = "uploader",
+         grades: dict[str, str] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
     """Keeps the upload (Postgres survives restarts; the file is what the readers scan) and queues its incidents.
     Rows that are in an earlier file too are left out: counted twice, they can change an incident's grade.
+    `grades`: grades_in() the file. They count as given by the owner, who knew the alerts in it.
     Returns its incidents, and the cases that have new alerts but stay as a person decided them."""
+    grades = grades or {}
     keys = sorted((str(org_id), str(i)) for i in df["IncidentId"].unique().to_list())
     added = {}
     if uploads := store.uploads(org_id):  # not from the disk: a restarted Space takes uploads before restore()
@@ -121,7 +154,7 @@ def save(store, df: pl.DataFrame, org_id: int, owner: str) -> tuple[list[tuple[s
         df = df.join(earlier, how="anti", nulls_equal=True,
                      on=[c for c in GUIDE_COLUMNS if c != "Id"])  # the Id tells the row's place in its file too
         known = df.join(earlier, how="semi", on="IncidentId").group_by("IncidentId").len()
-        added = {f"{org_id}:{i}": rows for i, rows in known.iter_rows()}
+        added = {f"{org_id}:{i}": rows for i, rows in known.iter_rows() if str(i) not in grades}
     data = to_bytes(df)
     upload_id = store.add_upload(org_id, owner, data)
     UPLOADS.mkdir(parents=True, exist_ok=True)
@@ -129,8 +162,14 @@ def save(store, df: pl.DataFrame, org_id: int, owner: str) -> tuple[list[tuple[s
     aside.write_bytes(data)
     aside.rename(UPLOADS / f"{upload_id}.parquet")  # in one step: the worker may be reading the folder right now
     decided = store.add_alerts(added)  # after the file: a worker that hears of the rows has to find them
-    for key in keys:
-        store.enqueue(key, source=f"upload:{owner}")
+    said = {lb["case_id"]: lb["grade"] for lb in store.labels() if lb["source"] == "upload"}
+    # what the file before said is not news: a grade that was corrected here since then stands
+    news = {case: grade for i, grade in grades.items() if said.get(case := f"{org_id}:{i}") != grade}
+    if news:
+        store.record_grades(news, owner, role, "upload")  # before the others are queued: they are scored with these
+    store.enqueue_all(keys, source=f"upload:{owner}")
+    if news:
+        store.grade_again(org_id)
     return keys, decided
 
 

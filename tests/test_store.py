@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from triagecrew.crew.store import ACTIVITY, FOUND, LEARN_AT, LINKED, NEW_ALERTS, CaseStore
+from triagecrew.crew.store import ACTIVITY, FOUND, GRADED, LEARN_AT, LINKED, NEW_ALERTS, CaseStore
 
 
 @pytest.fixture
@@ -365,6 +365,29 @@ def test_a_found_attack_goes_back_to_the_agents_unless_they_already_looked_for_a
     assert case["status"] == after and (case["verdict_json"] is None) == again
     assert [e["event"] for e in s.audit_log("1:2")] == ["reopened"] * again
     assert [j["reason"] for j in s.jobs("queued")] == [FOUND]  # whatever its status: the worker looks for linked cases
+
+
+def test_the_agents_look_at_an_attack_from_a_file_only_once_it_is_graded_here(url):
+    s = CaseStore(url)
+    s.record_grades({"1:2": "TruePositive"}, "alice", "uploader", "upload")
+    s.create("1:2", "1", "2", "closed_by_person", GRADED)
+    assert not s.reopen("1:2")  # the team knew of it
+    s.record_grades({"1:2": "TruePositive"}, "alice", "uploader", "correction")
+    assert s.get("1:2")["status"] == "investigating" and s.jobs("queued")[0]["reason"] == FOUND
+
+
+def test_grades_that_come_together_count_for_each_case_as_if_given_alone(url):
+    s = CaseStore(url)
+    s.enqueue_all([("1", i) for i in "12345"], "upload:alice")
+    for i, status, reason in (("1", "auto_closed", None), ("2", "escalated", None), ("3", "escalated", "llm_unavailable"),
+                              ("4", "awaiting_approval", None)):
+        s.create(f"1:{i}", "1", i, status, reason)
+    grades = {"1:1": "TruePositive", "1:2": "BenignPositive", "1:3": "BenignPositive", "1:4": "FalsePositive", "1:5": "TruePositive"}
+    s.record_grades(grades, "alice", "uploader", "upload")
+    assert s.own_grades(1) == grades and all(s.audit_log(case)[0]["event"] == "graded" for case in grades)
+    assert {c["case_id"]: c["status"] for c in s.list_cases()} == {
+        "1:1": "investigating", "1:2": "closed_by_person", "1:3": "escalated", "1:4": "awaiting_approval"}
+    assert {j["case_key"]: j["reason"] for j in s.jobs()} == dict.fromkeys(grades) | {"1:1": FOUND}
 
 
 def test_only_cases_that_closed_without_a_person_are_handed_over_for_a_linked_attack(url):

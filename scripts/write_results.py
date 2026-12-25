@@ -357,10 +357,10 @@ def render_headline() -> str:
         "incidents by itself, so nearly all still reach the agents.",
         f"- **A new customer has to teach it first.** Where it knows neither the organisation nor its detectors, macro-F1 is "
         f"{own['graded']['0']['macro_f1']:.3f}. Once people there have graded 5 of their own incidents it is "
-        f"{own['graded']['5']['macro_f1']:.3f}, and with 20 it is {own['graded']['20']['macro_f1']:.3f} (measured on "
-        f"{own['organisations']} organisations left out of training). It then still grades "
-        f"{_pct(own['graded']['20']['tp_missed_rate'])} of their real attacks as harmless, so the agents look at every "
-        "uploaded incident and the model closes none by itself.",
+        f"{own['graded']['5']['macro_f1']:.3f}, and with an export of 50 that they had graded before it is "
+        f"{own['graded']['50']['macro_f1']:.3f} (measured on {own['organisations']} organisations left out of training). It then "
+        f"still grades {_pct(own['graded']['50']['tp_missed_rate'])} of their real attacks as harmless, so the agents look at "
+        "every uploaded incident without a grade, and the model closes none by itself.",
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents "
         "and are not closed automatically, but the agents keep the model's grade.",
         f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not for every organisation "
@@ -404,7 +404,7 @@ def render_card() -> str:
                ("Incidents closed automatically", lambda o: _pct(o["autoclosed_share"])),
                ("Real attacks closed automatically",
                 lambda o: f"{100 * o['tp_autoclosed_rate']:.2f}% of {o['real_attacks']:,}")))]
-    own = load(R4 / "new_customer.json")
+    own, form = load(R4 / "new_customer.json"), load(R4 / "defender_format.json")
     steps, harmless = own["graded"], own["graded_harmless_only"]
     new += ["", f"**A new customer, before and after it grades some of its own incidents** (v3's recipe, trained without a "
                 f"fifth of GUIDE's organisations; measured on {own['incidents']:,} later incidents of the "
@@ -418,8 +418,13 @@ def render_card() -> str:
             "It starts lower than in the table above. Most new organisations there have one or two incidents, from detectors "
             "the model knows. Here the detectors are new to it as well, as they are in the app. The incidents to grade were "
             f"picked at random. With harmless ones alone it would miss {_pct(harmless['5']['tp_missed_rate'])} of the real "
-            f"attacks after 5 grades and {_pct(harmless['20']['tp_missed_rate'])} after 20, so the app does the picking. "
-            "The threshold would go over its 1% limit, so for uploads the app does not use it."]
+            f"attacks after 5 grades and {_pct(harmless['20']['tp_missed_rate'])} after 20, so the app does the picking, and it warns "
+            "whoever sends a file in which only harmless ones are graded. "
+            "The threshold would go over its 1% limit, so for uploads the app does not use it.", "",
+            f"**Microsoft Defender's own format** carries what the model needs: {form['incidents']:,} test incidents written in it "
+            f"and read back by the importer got the same grade in {100 * form['same_grade']:.2f}% of the cases (v3; macro-F1 "
+            f"{form['macro_f1']['before']:.3f} before, {form['macro_f1']['after']:.3f} after; `python -m scripts.defender_format`). "
+            "The importer follows Microsoft's documentation; an export from a real Defender tenant has not been tried."]
     return "\n".join([f"| On the GUIDE test split | {' | '.join(n for n, _, _ in cols)} |", "|---|" + "---|" * len(cols),
                       *(f"| {name} | {' | '.join(f(m, r) for _, m, r in cols)} |" for name, f in rows), *new])
 

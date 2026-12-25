@@ -20,6 +20,12 @@
       "tp_missed_rate": 0.271,
       "closed": 0.3854,
       "attacks_closed": 67
+    },
+    "50": {
+      "macro_f1": 0.8391,
+      "tp_missed_rate": 0.2168,
+      "closed": 0.4672,
+      "attacks_closed": 85
     }
   },
   "graded_harmless_only": {

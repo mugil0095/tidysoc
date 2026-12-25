@@ -1,8 +1,9 @@
 """How the model does for a new customer, before and after they grade a few of their own incidents.
 
 v3 has seen nearly every organisation in GUIDE, so its recipe is trained again here without a fifth of them. Those play
-the new customers. Each grades a few of its first 50 incidents (one uploaded file), with GUIDE's own grades; the model
-learns from them the way it does in the app (Scorer.with_history) and is measured on the organisation's next 100.
+the new customers. Each grades a few of its first 50 incidents (one uploaded file) or has graded them all before, with
+GUIDE's own grades; the model learns from them the way it does in the app (Scorer.with_history) and is measured on the
+organisation's next 100.
 
   python -m scripts.new_customer      # about 6 min -> results/phase4/new_customer.json, then scripts/write_results.py
 """
@@ -80,7 +81,7 @@ def report(scorer: Scorer, evidence: pl.LazyFrame, file: int = FILE, after: int 
         return measure(scorer.with_history(evidence.join(graded.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY)), rows)
     return {"organisations": later["OrgId"].n_unique(), "incidents": later.height,
             "attacks": int((later["label"] == TP).sum()),
-            "graded": {str(k): after_grading(first, k) for k in (0, *LEARN_AT)},
+            "graded": {str(k): after_grading(first, k) for k in (0, *LEARN_AT, file)},
             "graded_harmless_only": {str(k): after_grading(first.filter(pl.col("label") != TP), k) for k in LEARN_AT}}
 
 

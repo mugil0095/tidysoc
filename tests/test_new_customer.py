@@ -30,5 +30,6 @@ def test_new_customers_are_measured_after_the_incidents_they_grade(make_evidence
     assert (r["organisations"], r["incidents"], r["attacks"]) == (3, 18, 12)
     assert r["graded"]["0"] == {"macro_f1": 0.0, "tp_missed_rate": 1.0, "closed": 1.0, "attacks_closed": 12}
     assert r["graded"]["20"]["tp_missed_rate"] < 1 and r["graded"]["20"]["closed"] < 1
+    assert r["graded"]["50"]["tp_missed_rate"] <= r["graded"]["20"]["tp_missed_rate"]  # all of the first file
     harmless = r["graded_harmless_only"]["20"]  # nothing to grade in 1, and 3 looks as harmless as 2
     assert (harmless["tp_missed_rate"], harmless["attacks_closed"]) == (1.0, 12)

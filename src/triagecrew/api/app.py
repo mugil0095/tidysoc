@@ -21,10 +21,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
-from triagecrew.crew.graph import TP, NotCounted, build_crew, case_summary, decide
+from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide
 from triagecrew.crew.store import ACTIVITY, DB_ERRORS, FIRST_UPLOAD_ORG, LABEL_ROLES, LEARN_AT, CaseStore
 from triagecrew.drift import MAX_N, report
-from triagecrew.ingest import LABEL_COLS, MAX_ROWS, REQUIRED, STRING_COLS, TEMPLATE, parse_upload, save, typed_ids
+from triagecrew.ingest import (
+    LABEL_COLS,
+    MAX_ROWS,
+    REQUIRED,
+    STRING_COLS,
+    TEMPLATE,
+    grades_in,
+    parse_upload,
+    save,
+    typed_ids,
+)
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED
 
@@ -252,17 +262,6 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
                                      "Open the case and decide again: that is safe, nobody is counted twice. If the "
                                      "case shows 'deciding', wait 5 minutes first.") from None
 
-    def record_grade(case_id: str, grade: str, user: User, source: str, event: str) -> None:
-        """A person's grade of a case (the latest one per case counts) is a label for retraining. If it says real attack,
-        the agents look for an action, unless they have done so. Any other grade closes a case that was handed to a person,
-        and so does this one if the agents cannot go on; after an LLM outage they try again by themselves."""
-        cases.add_label(case_id, grade, user.sub, user.role, source)
-        cases.audit(case_id, event, analyst=user.sub, grade=grade)
-        if grade == TP:
-            cases.attack_found(case_id)
-        if (case := cases.get(case_id)) and case["reason"] != "llm_unavailable":
-            cases.claim(case_id, "escalated", "closed_by_person")
-
     @app.get("/spot-checks")
     def spot_checks(user: User = Depends(require("analyst"))):
         owners = cases.org_owners()
@@ -274,7 +273,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(404, "no such case")
         if not cases.record_spot_check(case_id, user.sub, body.grade):
             raise HTTPException(409, "no open spot-check for this case")
-        record_grade(case_id, body.grade, user, "spot_check", "spot_check")
+        cases.record_grades({case_id: body.grade}, user.sub, user.role, "spot_check", "spot_check")
         return {"ok": True}
 
     @app.post("/cases/{case_id}/grade")
@@ -286,7 +285,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             existing(case_id, user)
             if user.role == "uploader":
                 raise HTTPException(403, "you can grade only the incidents you uploaded")
-        record_grade(case_id, body.grade, user, "correction", "graded")
+        cases.record_grades({case_id: body.grade}, user.sub, user.role, "correction")
         if (org := int(case_id.split(":")[0])) >= FIRST_UPLOAD_ORG:
             cases.grade_again(org)
         return {"ok": True}
@@ -429,7 +428,7 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.post("/alerts")
     async def upload(request: Request, user: User = Depends(require("uploader"))):
-        """A CSV of alerts in GUIDE's columns, for the uploader's own organisation (see triagecrew.ingest)."""
+        """Alerts for the uploader's own organisation: a CSV or Microsoft Defender's JSON (see triagecrew.ingest)."""
         body = await request.body()  # nothing below waits, so two uploads at once cannot both pass the daily limit
         limited = user.role == "uploader"
         if limited and cases.uploads_since(user.sub, time.time() - 86400) >= UPLOADS_A_DAY:
@@ -441,9 +440,11 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(422, str(e)) from None
         if limited and df["IncidentId"].n_unique() > INCIDENTS_A_FILE:
             raise HTTPException(422, f"at most {INCIDENTS_A_FILE} incidents per file")
-        keys, decided = save(cases, df, org, user.sub)
-        cases.audit(f"upload:{org}", "uploaded", owner=user.sub, rows=df.height, incidents=len(keys))
+        grades = grades_in(body)
+        keys, decided = save(cases, df, org, user.sub, user.role, grades)
+        cases.audit(f"upload:{org}", "uploaded", owner=user.sub, rows=df.height, incidents=len(keys), graded=len(grades))
         return {"org_id": org, "rows": df.height, "incidents": [k[1] for k in keys], "decided": decided,
+                "graded": Counter(grades.values()),
                 "typed": {f"{org}:{number}": typed for number, typed in typed_ids(body).items()}}
 
     return app

@@ -10,6 +10,7 @@ from triagecrew.api.app import GUEST, create_app
 from triagecrew.api.auth import issue_token
 from triagecrew.crew.graph import run_case
 from triagecrew.crew.store import ACTIVITY, FOUND, CaseStore
+from triagecrew.ingest import MAX_BYTES
 
 JWT = "j" * 40
 
@@ -267,7 +268,7 @@ def test_analyst_uploads_alerts_into_their_own_org(api, tmp_path, monkeypatch):
     assert client.post("/alerts", content=CSV, headers=tok("v", "viewer") | {"Content-Type": "text/csv"}).status_code == 403
     bad = client.post("/alerts", content=b"IncidentId\n1\n", headers=headers)
     assert bad.status_code == 422 and "missing columns" in bad.json()["detail"]
-    big = client.post("/alerts", content=b"x" * (2 * 1024 * 1024 + 1), headers=headers)
+    big = client.post("/alerts", content=b"x" * (MAX_BYTES + 1), headers=headers)
     assert big.status_code == 413
 
 
@@ -289,6 +290,36 @@ def test_an_upload_names_the_incidents_whose_new_alerts_are_not_checked(api, tmp
     seen = client.get(f"/cases/{case}", headers=alice).json()["audit"]  # what web/src/words.ts tells the story from
     assert [json.loads(e["detail_json"]) for e in seen if e["event"] != "graded"] == [
         {"rows": 1, "decided": False}, {"rows": 1, "decided": True}, {"because": "new alerts"}]
+
+
+def test_grades_in_a_file_count_as_the_uploaders_own(api, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    client, cases = api()
+    alice = tok("alice", "uploader")
+
+    def upload(minute=6, who=alice, **grades):
+        rows = [f"{i},A-{i},2024-06-04T06:{minute:02}:15.000Z,7,InitialAccess,User,Impacted,{g}" for i, g in grades.items()]
+        body = "\n".join([CSV.split(b"\n")[0].decode() + ",IncidentGrade", *rows]).encode()
+        return client.post("/alerts", content=body, headers=who | {"Content-Type": "text/csv"}).json()
+
+    def known():
+        return {name[case]: grade for case, grade in cases.own_grades(got["org_id"]).items()}
+    got = upload(a="TruePositive", b="BenignPositive", c="")
+    name, case = got["typed"], {typed: case for case, typed in got["typed"].items()}
+    assert got["graded"] == {"TruePositive": 1, "BenignPositive": 1} and known() == {"a": "TruePositive", "b": "BenignPositive"}
+    assert {(lb["analyst"], lb["role"], lb["source"]) for lb in cases.labels()} == {("alice", "uploader", "upload")}
+    assert {j["case_key"] for j in cases.jobs("queued")} == set(name)  # the worker closes the graded ones
+    assert client.get("/alerts/grades", headers=alice).json()["next"] == [case["c"]]
+
+    grade = {"json": {"grade": "FalsePositive"}, "headers": alice}
+    assert client.post(f"/cases/{case['a']}/grade", **grade).status_code == 200
+    upload(a="TruePositive", b="BenignPositive", c="")
+    assert known()["a"] == "FalsePositive"  # the file says nothing new: the correction made here stands
+    cases._x("UPDATE jobs SET status = 'done'")
+    assert upload(minute=7, a="TruePositive", b="TruePositive", c="")["decided"] == []  # b's new alert was known to them
+    assert known() == {"a": "FalsePositive", "b": "TruePositive"}
+    upload(who=tok("dan", "admin"), a="TruePositive")
+    assert {(lb["analyst"], lb["role"]) for lb in cases.labels()} == {("alice", "uploader"), ("dan", "admin")}
 
 
 def test_a_stranger_who_signed_in_may_upload_a_little_and_nothing_else(api, tmp_path, monkeypatch):
