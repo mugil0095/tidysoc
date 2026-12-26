@@ -63,6 +63,13 @@ test("the story of a waiting case ends with the open decision, and hides bookkee
   assert.equal(s.at(-1)!.text, "0 of 2 approvals");
 });
 
+test("the agents' own verdict is shown, also when the case keeps another grade", () => {
+  const other = steps([ev("verdict", { grade: "FalsePositive", llm_grade: "TruePositive", confidence: 0.8 })], "closed_no_action", 0, 1)[0];
+  assert.deepEqual([other.title, other.text], ["Agents' verdict: real attack", "80% confident. This did not change the grade"]);
+  const same = steps([ev("verdict", { grade: "FalsePositive", llm_grade: "FalsePositive", confidence: 0.8 })], "closed_no_action", 0, 1)[0];
+  assert.deepEqual([same.title, same.text], ["Agents' verdict: false alarm", "80% confident"]);
+});
+
 test("a case graded again with the organisation's own grades says so, and why it was investigated again", () => {
   const first = [ev("routed_to_crew", { pred: "TruePositive", p_TP: 0.9, own_grades: 0 }), ev("started"), ev("graded_again", { pred: "BenignPositive", p_TP: 0.02, own_grades: 5 })];
   assert.equal(grading(first).pred, "BenignPositive");

@@ -10,7 +10,7 @@ export type CaseRow = {
 export type AuditEvent = { event: string; ts: number; detail_json: string | null };
 export type CaseDetail = {
   case_id: string; status: string; reason: string | null; approvers_needed: number | null; proposal_id: string;
-  verdict: { grade: Grade; confidence?: number; summary?: string; cited_evidence?: string[] } | null;
+  verdict: { grade: Grade; llm_grade?: Grade; confidence?: number; summary?: string; cited_evidence?: string[] } | null;
   proposal: Proposal | null; audit: AuditEvent[];
   approvals: { decision: string; approver?: string; ts: number }[];
   labels: { grade: Grade; analyst?: string; source: string; ts: number }[];

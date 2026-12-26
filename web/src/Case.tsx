@@ -107,7 +107,7 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
         <h1>{gradeName(v?.grade ?? (c.reason === "graded_in_file" ? label?.grade : model.pred))}{target}</h1>
         <p className="soft">Case <span className="mono">{caseName(c.case_id)}</span> from organisation {c.case_id.split(":")[0]}</p>
         <p className="lead">{lead}</p>
-        {v?.summary && <p className="soft">Written by the agents{v.confidence != null && `, who are ${percent(v.confidence)} confident`}. The model gives it a {chance(model.p_TP)} chance of being a real attack.</p>}
+        {v?.summary && <p className="soft">Written by the agents{v.confidence != null && `, who are ${percent(v.confidence)} confident`}. {v.llm_grade && v.llm_grade !== v.grade && `They grade it “${gradeName(v.llm_grade).toLowerCase()}”${label ? "" : ", but the model’s grade counts"}. `}The model gives it a {chance(model.p_TP)} chance of being a real attack.</p>}
         {label && <p className="soft">A person graded it “{gradeName(label.grade).toLowerCase()}”{label.analyst && ` (${label.analyst})`}.</p>}
 
         {!!v?.cited_evidence?.length && (

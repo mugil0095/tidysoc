@@ -6,7 +6,7 @@ import { actionName, caseName, chance, escalation, firstToDecide, gradeName, typ
 const ON_WALL = 800; // the latest ones; the table below has them all
 const PAGE = 25;
 const GROUPS: [Kind, string][] = [
-  ["auto", "closed automatically"], ["agents", "cleared by agents"], ["done", "decided by a person"], ["busy", "being investigated"], ["need", "waiting"],
+  ["auto", "closed automatically"], ["agents", "closed after agents checked"], ["done", "decided by a person"], ["busy", "being investigated"], ["need", "waiting"],
 ];
 
 const headline = (c: CaseRow) => (c.status === "escalated" ? unsettled(c.reason) : actionName(c.proposal));

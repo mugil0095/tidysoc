@@ -184,7 +184,10 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
       case "retried": return audit[i - 2]?.event === "reopened" ? [] : step("Investigated again", audit[i - 2]?.event !== "graded_again" ? "The first try was cut off" : detailOf(audit[i - 2]).because === "new alerts" ? "Because of the new alerts" : "Its grade had changed");
       case "input_guard": return d.flagged ? step("Safety check stopped it", "Possible hidden instructions in the alert") : step("Safety check passed", "No hidden instructions found");
       case "investigated": return step("Agents gathered evidence", d.evidence_items ? `${d.evidence_items} pieces` : "");
-      case "verdict": return step(`Agents' verdict: ${gradeName(d.grade as string).toLowerCase()}`, d.confidence != null ? `${percent(d.confidence as number)} confident` : "");
+      case "verdict": { // `grade` is the one the case keeps
+        const own = (d.llm_grade ?? d.grade) as string;
+        return step(`Agents' verdict: ${gradeName(own).toLowerCase()}`, [d.confidence != null && `${percent(d.confidence as number)} confident`, own !== d.grade && "This did not change the grade"].filter(Boolean).join(". "));
+      }
       case "proposal": return step(d.action === "none" ? "Agents found no action that fits" : "Agents proposed an action");
       case "escalated": return step("Handed to a person", escalation(d.reason as string));
       case "decision": return step(`${who(d.approver)} ${d.approve ? "approved" : "rejected"} it`);
