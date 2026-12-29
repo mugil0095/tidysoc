@@ -421,7 +421,7 @@ def render_headline() -> str:
         f"{own['graded']['5']['macro_f1']:.3f}, and with an export of 50 that they had graded before it is "
         f"{own['graded']['50']['macro_f1']:.3f} (measured on {own['organisations']} organisations left out of training). It then "
         f"still grades {_pct(own['graded']['50']['tp_missed_rate'])} of their real attacks as harmless. The agents look at every "
-        f"uploaded incident without a grade, but only {_of(e['rescued'])} attacks that the model missed reached a person that way."
+        f"uploaded incident without a grade, but only {_of(e['rescued'])} attacks that {e['model']} missed reached a person that way."
         + "".join(f" {v}, a candidate that is trained for this, reaches {m['0']['macro_f1']:.3f}, {m['5']['macro_f1']:.3f} and "
                   f"{m['50']['macro_f1']:.3f}." for v, m in coming.items()),
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents, "
@@ -436,8 +436,9 @@ def render_headline() -> str:
         f"{_pct(late['earlier_days']['attacks_closed'])} of the real attacks instead of {_pct(late['all_days']['attacks_closed'])}. "
         "In real use the threshold has to be chosen again on recent incidents.",
         f"- The agents add explanations and a proposed action, not a better grade. Their own was right on "
-        f"{_of(agents_known['agents']['right'])} incidents, the model's on {agents_known['model']['right']['k']}; at organisations the model has "
-        f"never seen, on {_of(agents_new['agents']['right'])} against {agents_new['model']['right']['k']}. So a case keeps the model's grade.",
+        f"{_of(agents_known['agents']['right'])} incidents, {e['model']}'s on {agents_known['model']['right']['k']}; at organisations no model had "
+        f"seen, on {_of(agents_new['agents']['right'])}, {e['model']}'s on {agents_new['model']['right']['k']} and "
+        f"{e['next_model']['version']}'s on {e['next_model']['new']['model']['right']['k']}. So a case keeps the model's grade.",
     ])
 
 
@@ -559,7 +560,7 @@ def web_facts() -> str:
         "test_incidents": router["test"]["cases"], "autoclosed_share": today["closed"]["in_use"],
         "tp_autoclosed_rate": today["attacks_closed"]["in_use"] / today["attacks"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
         "redteam_passed": tried["tried"] - tried["worked_past_classifier"], "redteam_cases": tried["tried"], "macro_f1_known": orgs["known"]["macro_f1"],
-        "rescued": {"k": saved["k"], "n": saved["n"]}, "new_customer": customer["graded"], "trust": customer["trust"]}, indent=2) + "\n"
+        "rescued": {"k": saved["k"], "n": saved["n"], "model": agents["model"]}, "new_customer": customer["graded"], "trust": customer["trust"]}, indent=2) + "\n"
 
 
 def main() -> None:

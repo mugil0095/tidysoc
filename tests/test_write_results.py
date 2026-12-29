@@ -230,3 +230,6 @@ def test_after_a_promotion_only_live_has_to_change(monkeypatch, live, f1, closed
     assert f"Macro-F1 **{f1}**" in readme and f"**{closed}** of incidents" in readme and f"those of {live}, which runs" in readme
     assert f"it has never seen** ({live}, the same test split" in card and f" {closed} |" in card
     assert f"{web['autoclosed_share']:.1%}" == closed
+    # the agents were tested next to one model, whichever is live
+    assert "only 2 of 52 attacks that v3 missed" in readme and web["rescued"] == {"k": 2, "n": 52, "model": "v3"}
+    assert "on 49 of 60 incidents, v3's on 52;" in readme and "on 77 of 125, v3's on 67 and v4's on 82." in readme

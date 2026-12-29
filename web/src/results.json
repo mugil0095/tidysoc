@@ -8,7 +8,8 @@
   "macro_f1_known": 0.9209735246535996,
   "rescued": {
     "k": 2,
-    "n": 52
+    "n": 52,
+    "model": "v3"
   },
   "new_customer": {
     "0": {
