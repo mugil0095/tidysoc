@@ -57,7 +57,8 @@ Creates a **private** dataset with the GUIDE evidence (about 180 MB).
   unless a person has decided or graded it. The page names those.
 - Tokens are still possible for scripts or people without a Hugging Face account
   (`.venv\Scripts\python -m triagecrew.api.token_cli --sub alice --role approver`, asks for the login key).
-- Uptime: the `uptime` workflow checks the Space every hour (this also keeps a free Space awake);
+- Uptime: the `uptime` workflow is set to check the Space every hour. GitHub skips many of these runs, so it is every few
+  hours in practice, still enough to keep a free Space awake;
   `python scripts\uptime_report.py --hours 72` writes `results/phase3/uptime.json`.
 - Roll back: Actions, deploy, Run workflow with an older commit.
 
