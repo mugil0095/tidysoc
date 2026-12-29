@@ -1,0 +1,62 @@
+{
+  "v1": {
+    "known": {
+      "organisations": 3215,
+      "incidents": 301213,
+      "real_attacks": 62227,
+      "macro_f1": 0.9097086743512331,
+      "tp_missed_rate": 0.15367927105597248,
+      "autoclosed_share": 0.5096924767523314,
+      "tp_autoclosed_rate": 0.0071351664068651875
+    },
+    "new": {
+      "organisations": 1185,
+      "incidents": 2007,
+      "real_attacks": 313,
+      "macro_f1": 0.5734023099684472,
+      "tp_missed_rate": 0.5846645367412141,
+      "autoclosed_share": 0.03288490284005979,
+      "tp_autoclosed_rate": 0.006389776357827476
+    }
+  },
+  "v3": {
+    "known": {
+      "organisations": 3953,
+      "incidents": 302663,
+      "real_attacks": 62461,
+      "macro_f1": 0.9209735246535996,
+      "tp_missed_rate": 0.13017723059188935,
+      "autoclosed_share": 0.6158962278177379,
+      "tp_autoclosed_rate": 0.008677414706777029
+    },
+    "new": {
+      "organisations": 447,
+      "incidents": 557,
+      "real_attacks": 79,
+      "macro_f1": 0.5952165481577246,
+      "tp_missed_rate": 0.5949367088607594,
+      "autoclosed_share": 0.02333931777378815,
+      "tp_autoclosed_rate": 0.012658227848101266
+    }
+  },
+  "v4": {
+    "known": {
+      "organisations": 3953,
+      "incidents": 302663,
+      "real_attacks": 62461,
+      "macro_f1": 0.9221347825623533,
+      "tp_missed_rate": 0.13237059925393446,
+      "autoclosed_share": 0.6122287825072771,
+      "tp_autoclosed_rate": 0.008133075038824227
+    },
+    "new": {
+      "organisations": 447,
+      "incidents": 557,
+      "real_attacks": 79,
+      "macro_f1": 0.6209572833112276,
+      "tp_missed_rate": 0.5443037974683544,
+      "autoclosed_share": 0.02872531418312388,
+      "tp_autoclosed_rate": 0.012658227848101266
+    }
+  }
+}

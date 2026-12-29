@@ -20,7 +20,7 @@
 <path d="M630,166 H658" class="ar"/>
 <rect x="660" y="114" width="280" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
 <text x="678" y="146" class="t">Features</text>
-<text x="678" y="174" class="s">120 per incident</text>
+<text x="678" y="174" class="s">122 per incident</text>
 <text x="678" y="197" class="s">target encoding out of fold</text>
 <path d="M940,166 H968" class="ar"/>
 <rect x="970" y="114" width="280" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>

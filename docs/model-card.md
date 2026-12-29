@@ -32,19 +32,19 @@ and decides nothing.
 | Benign positives: precision / recall | 0.929 / 0.955 | 0.943 / 0.958 | 0.941 / 0.961 |
 | False positives: precision / recall | 0.911 / 0.910 | 0.921 / 0.925 | 0.923 / 0.925 |
 | Real attacks graded as harmless | 15.6% | 13.1% | 13.3% |
-| Incidents closed automatically | 51.0% | 61.8% | 61.4% |
-| Real attacks closed automatically | 0.78% | 0.90% | 0.84% |
+| Incidents closed automatically | 50.6% | 61.5% | 61.1% |
+| Real attacks closed automatically | 0.71% | 0.87% | 0.81% |
 
-**Organisations it knows, and organisations it has never seen** (v1, the same test split; `python -m scripts.new_orgs`):
+**Organisations it knows, and organisations it has never seen** (v3, the same test split; `python -m scripts.new_orgs`):
 
 | | In its training data | New |
 |---|---|---|
-| Organisations | 3,215 | 1,185 |
-| Incidents | 301,213 | 2,007 |
-| Macro-F1 | **0.910** | **0.573** |
-| Real attacks graded as harmless | 15.4% | 58.5% |
-| Incidents closed automatically | 51.3% | 4.4% |
-| Real attacks closed automatically | 0.77% of 62,227 | 1.60% of 313 |
+| Organisations | 3,953 | 447 |
+| Incidents | 302,663 | 557 |
+| Macro-F1 | **0.921** | **0.595** |
+| Real attacks graded as harmless | 13.0% | 59.5% |
+| Incidents closed automatically | 61.6% | 2.3% |
+| Real attacks closed automatically | 0.87% of 62,461 | 1.27% of 79 |
 
 **A new customer, before and after it grades some of its own incidents** (the recipe of v3 and v4, trained without a fifth of GUIDE's organisations; measured on 20,681 later incidents of the 285 of them that have enough; `python -m scripts.new_customer`):
 

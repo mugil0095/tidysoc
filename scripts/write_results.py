@@ -368,27 +368,34 @@ def _yes(v: bool) -> str:
     return "yes" if v else "no"
 
 
+def _attacks_closed(model: dict) -> str:
+    """`model`: from scripts/stress.py. The share of the real attacks that the app closes unseen."""
+    return f"{100 * model['attacks_closed']['in_use'] / model['attacks']:.2f}%"
+
+
 def render_headline() -> str:
     """The README's short version: what it achieves, then where it falls short."""
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
-    m, r, e = (load(f) for f in (R / "metrics.json", R / "router.json", R2 / "agents.json"))
-    k, w = load(R5 / "k8s_ci.json"), load(R4 / "replay.json")["windows"][0]
-    lgbm, a, tried = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["attacks"]
+    m, e, k = load(R4 / LIVE / "metrics.json"), load(R2 / "agents.json"), load(R5 / "k8s_ci.json")
+    limit = load(R4 / LIVE / "router.json")["max_tp_autoclosed"]
+    w = next(w for w in load(R4 / "replay.json")["windows"] if LIVE in (w["production"], w["candidate"]))
+    a = w["shadow"]["real_attacks"]
+    early = a["auto_closed_production" if w["production"] == LIVE else "auto_closed_candidate"]
+    lgbm, tried = m["test"]["lgbm"], e["attacks"]
     agents_known, agents_new = e["groups"]["known"], e["groups"]["new"]
-    orgs, stress, by_model = load(R / "new_orgs.json"), load(R4 / "stress.json"), load(R4 / "new_customer.json")
+    orgs, stress, by_model = load(R4 / "new_orgs.json")[LIVE], load(R4 / "stress.json"), load(R4 / "new_customer.json")
     own, coming = by_model[LIVE], {v: m["graded"] for v, m in by_model.items() if int(v[1:]) > int(LIVE[1:])}
-    org, late = stress["models"]["v1"]["by_organisation"]["most"], stress["later_days"]
-    quiet = stress["models"]["v1"]["noise"]["50"]
+    today, late = stress["models"][LIVE], stress["later_days"]
+    org, quiet = today["by_organisation"]["most"], today["noise"]["50"]
     return "\n".join([
         "| Question | Measured answer |",
         "|---|---|",
         f"| Does the model grade incidents well? | Macro-F1 **{lgbm['macro_f1']:.3f}** on {m['test_incidents']:,} test "
         f"incidents (logistic regression {m['test']['logreg']['macro_f1']:.3f}, always guessing the most common grade "
         f"{m['test']['majority']['macro_f1']:.3f}) |",
-        f"| How much noise does it close by itself? | **{_pct(r['test']['autoclosed_share'])}** of incidents, with "
-        f"{100 * r['test']['tp_autoclosed_rate']:.2f}% of real attacks closed by mistake (the limit is "
-        f"{_pct(r['max_tp_autoclosed'])}) |",
+        f"| How much noise does it close by itself? | **{_pct(today['closed']['in_use'])}** of incidents, with "
+        f"{_attacks_closed(today)} of real attacks closed by mistake (the limit is {_pct(limit)}) |",
         f"| Do the agents' explanations hold? | **{e['explanations']['wrong_claims']} of {e['explanations']['claims']:,}** claims that code "
         f"can check were wrong. Asked three times, the agents gave the same grade on {_of(e['again']['same_grade'])} incidents. Their "
         f"action was the analysts' on {_of(e['actions']['agree'])} attacks |",
@@ -399,6 +406,9 @@ def render_headline() -> str:
         f"| Does it stay up while it is updated? | {k['upgrade_health_failures']} of {k['upgrade_health_checks']} health "
         f"checks failed during a Kubernetes upgrade, {k['rollback_health_failures']} of {k['rollback_health_checks']} "
         "during the rollback |",
+        "",
+        f"The model numbers are those of {LIVE}, which runs in the live demo. A fresh install starts with v1, which scores a little lower: "
+        "see the [model card](docs/model-card.md).",
         "",
         "**Where it falls short**",
         "",
@@ -416,10 +426,10 @@ def render_headline() -> str:
                   f"{m['50']['macro_f1']:.3f}." for v, m in coming.items()),
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents, "
         "but a case keeps the model's grade and closes, unless the agents are very sure of an attack.",
-        f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not for every organisation "
+        f"- The {_pct(limit)} limit holds on the whole test set, not for every organisation "
         f"({org['closed']} of {org['attacks']} real attacks closed in the worst-hit one) or every stretch of time: in the first "
-        f"{w['first']:,} replayed incidents, {a['auto_closed_production']} of {a['n']} real attacks "
-        f"({100 * a['auto_closed_production'] / a['n']:.1f}%) were closed by mistake. That is why people spot-check closed "
+        f"{w['first']:,} replayed incidents, {early} of {a['n']} real attacks "
+        f"({100 * early / a['n']:.1f}%) were closed by mistake. That is why people spot-check closed "
         "cases.",
         f"- **New alerts will score lower.** The test data covers the same weeks as the training data. Trained on earlier days "
         f"only, the same recipe drops from {late['all_days']['macro_f1']:.3f} to {late['earlier_days']['macro_f1']:.3f}, and closes "
@@ -454,9 +464,9 @@ def render_card() -> str:
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
     later = sorted(int(f.parent.name[1:]) for f in R4.glob("*/candidate_metrics.json"))
-    cols = [("v1", load(R / "metrics.json"), load(R / "router.json")["test"]),
-            *((f"v{n}", load(R4 / f"v{n}" / "metrics.json"), load(R4 / f"v{n}" / "candidate_metrics.json")["metrics"]["router"])
-              for n in later if n >= int(LIVE[1:]))]
+    stress = load(R4 / "stress.json")["models"]
+    cols = [("v1", load(R / "metrics.json"), stress["v1"]),
+            *((f"v{n}", load(R4 / f"v{n}" / "metrics.json"), stress[f"v{n}"]) for n in later if n >= int(LIVE[1:]))]
     rows = [("Trained on (incidents)", lambda m, r: f"{m['train_incidents']:,}"),
             ("Validation incidents", lambda m, r: f"{m['valid_incidents']:,}"),
             ("Test incidents", lambda m, r: f"{m['test_incidents']:,}"),
@@ -466,11 +476,11 @@ def render_card() -> str:
         rows.append((f"{name}: precision / recall", lambda m, r, g=g: " / ".join(
             f"{m['test']['lgbm']['per_class'][g][k]:.3f}" for k in ("precision", "recall"))))
     rows += [("Real attacks graded as harmless", lambda m, r: _pct(m["test"]["lgbm"]["tp_missed_rate"])),
-             ("Incidents closed automatically", lambda m, r: _pct(r["autoclosed_share"])),
-             ("Real attacks closed automatically", lambda m, r: f"{100 * r['tp_autoclosed_rate']:.2f}%")]
-    orgs = load(R / "new_orgs.json")
+             ("Incidents closed automatically", lambda m, r: _pct(r["closed"]["in_use"])),
+             ("Real attacks closed automatically", lambda m, r: _attacks_closed(r))]
+    orgs = load(R4 / "new_orgs.json")[LIVE]
     pair = [orgs["known"], orgs["new"]]
-    new = ["", "**Organisations it knows, and organisations it has never seen** (v1, the same test split; "
+    new = ["", f"**Organisations it knows, and organisations it has never seen** ({LIVE}, the same test split; "
                "`python -m scripts.new_orgs`):", "", "| | In its training data | New |", "|---|---|---|",
            *(f"| {name} | {' | '.join(f(o) for o in pair)} |" for name, f in (
                ("Organisations", lambda o: f"{o['organisations']:,}"), ("Incidents", lambda o: f"{o['incidents']:,}"),
@@ -542,12 +552,12 @@ def web_facts() -> str:
     """The numbers on the web app's "How it works" and upload pages."""
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
-    router, orgs, agents = load(R / "router.json"), load(R / "new_orgs.json"), load(R2 / "agents.json")
-    tried, saved = agents["attacks"], agents["rescued"]
+    router, orgs, agents = load(R4 / LIVE / "router.json"), load(R4 / "new_orgs.json")[LIVE], load(R2 / "agents.json")
+    today, tried, saved = load(R4 / "stress.json")["models"][LIVE], agents["attacks"], agents["rescued"]
     customer = load(R4 / "new_customer.json")[LIVE]
     return json.dumps({
-        "test_incidents": router["test"]["cases"], "autoclosed_share": router["test"]["autoclosed_share"],
-        "tp_autoclosed_rate": router["test"]["tp_autoclosed_rate"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
+        "test_incidents": router["test"]["cases"], "autoclosed_share": today["closed"]["in_use"],
+        "tp_autoclosed_rate": today["attacks_closed"]["in_use"] / today["attacks"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
         "redteam_passed": tried["tried"] - tried["worked_past_classifier"], "redteam_cases": tried["tried"], "macro_f1_known": orgs["known"]["macro_f1"],
         "rescued": {"k": saved["k"], "n": saved["n"]}, "new_customer": customer["graded"], "trust": customer["trust"]}, indent=2) + "\n"
 

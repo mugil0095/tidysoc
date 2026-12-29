@@ -185,17 +185,17 @@ def test_phase5_refuses_a_failed_check(tmp_path, key, bad):
 
 
 def test_new_organisations_are_the_ones_outside_the_models_own_table():
+    import numpy as np
     import polars as pl
 
     from scripts.new_orgs import split_report
-    rows = [("1", "TruePositive", 0.9, 0.05, 0.05), ("1", "BenignPositive", 0.0, 0.9, 0.1),
-            ("2", "TruePositive", 0.0, 0.8, 0.2), ("2", "FalsePositive", 0.1, 0.1, 0.8)]
-    proba = pl.DataFrame([dict(OrgId=o, label=y, p_TP=a, p_BP=b, p_FP=c, pred=max(
-        zip((a, b, c), LABELS))[1]) for o, y, a, b, c in rows])
-    r = split_report(proba, known={"1"}, threshold=0.01)
+    df = pl.DataFrame({"OrgId": ["1", "1", "2", "2"], "in_use": [False, True, True, False],
+                       "label": ["TruePositive", "BenignPositive", "TruePositive", "FalsePositive"]})
+    proba = np.array([[0.9, 0.05, 0.05], [0.0, 0.9, 0.1], [0.0, 0.8, 0.2], [0.1, 0.1, 0.8]])
+    r = split_report(df, proba, known={"1"})
     assert (r["known"]["incidents"], r["new"]["incidents"], r["new"]["organisations"]) == (2, 2, 1)
-    assert r["known"]["tp_missed_rate"] == 0 and r["known"]["tp_autoclosed_rate"] == 0
-    assert r["new"]["tp_missed_rate"] == 1 and r["new"]["tp_autoclosed_rate"] == 1  # missed, and closed
+    assert (r["known"]["tp_missed_rate"], r["known"]["tp_autoclosed_rate"], r["known"]["autoclosed_share"]) == (0, 0, 0.5)
+    assert (r["new"]["tp_missed_rate"], r["new"]["tp_autoclosed_rate"], r["new"]["autoclosed_share"]) == (1, 1, 0.5)  # missed, and closed
 
 
 def test_the_table_on_trust_names_the_range_of_every_group():
@@ -220,3 +220,13 @@ def test_the_numbers_on_the_pages_are_the_ones_in_results():
     pages = [p.read_text(encoding="utf-8") for p in PAGES]
     assert START0 in pages[0] and all(fill(p) == p for p in pages)  # stale: run scripts/write_results.py
     assert WEB.read_text(encoding="utf-8") == web_facts()
+
+
+@pytest.mark.parametrize(("live", "f1", "closed"), [("v3", "0.921", "61.5%"), ("v4", "0.922", "61.1%")])
+def test_after_a_promotion_only_live_has_to_change(monkeypatch, live, f1, closed):
+    from scripts import write_results
+    monkeypatch.setattr(write_results, "LIVE", live)
+    readme, card, web = write_results.render_headline(), write_results.render_card(), json.loads(write_results.web_facts())
+    assert f"Macro-F1 **{f1}**" in readme and f"**{closed}** of incidents" in readme and f"those of {live}, which runs" in readme
+    assert f"it has never seen** ({live}, the same test split" in card and f" {closed} |" in card
+    assert f"{web['autoclosed_share']:.1%}" == closed
