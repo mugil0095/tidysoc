@@ -9,10 +9,9 @@ entity types, verdicts and MITRE ATT&CK techniques, the duration, and how the or
 incidents were graded. For an organisation that uploads its own alerts, that history is what its own people graded,
 in the app or before.
 
-**Versions.** v3 (`models/v3`) has been in production on the live demo since December 2026. It replaced v1 (`models/phase1`), which a
-fresh install starts with and an admin can roll back to. v4 (`models/v4`) is the candidate: v3's data and settings, plus light copies
-of the training incidents that look as if a new customer had sent them. A candidate first runs in shadow: it scores the same incidents
-and decides nothing.
+**Versions.** v4 (`models/v4`) has been in production on the live demo since late December 2026. It has v3's data and settings, plus light
+copies of the training incidents that look as if a new customer had sent them. It replaced v3 (`models/v3`), which an admin can go back
+to. A fresh install starts with v1 (`models/phase1`). A new model first runs in shadow: it scores the same incidents and decides nothing.
 
 ## Use
 - **Meant for:** a first sorting of incidents in GUIDE's format, from organisations it was trained on,
@@ -22,29 +21,29 @@ and decides nothing.
 
 ## Results
 <!-- card:start -->
-| On the GUIDE test split | v1 | v3 | v4 |
-|---|---|---|---|
-| Trained on (incidents) | 150,014 | 601,041 | 601,041 |
-| Validation incidents | 26,474 | 106,067 | 106,067 |
-| Test incidents | 303,220 | 303,220 | 303,220 |
-| Macro-F1 | **0.909** | **0.921** | **0.922** |
-| Real attacks: precision / recall | 0.904 / 0.844 | 0.910 / 0.869 | 0.916 / 0.867 |
-| Benign positives: precision / recall | 0.929 / 0.955 | 0.943 / 0.958 | 0.941 / 0.961 |
-| False positives: precision / recall | 0.911 / 0.910 | 0.921 / 0.925 | 0.923 / 0.925 |
-| Real attacks graded as harmless | 15.6% | 13.1% | 13.3% |
-| Incidents closed automatically | 50.6% | 61.5% | 61.1% |
-| Real attacks closed automatically | 0.71% | 0.87% | 0.81% |
+| On the GUIDE test split | v1 | v4 |
+|---|---|---|
+| Trained on (incidents) | 150,014 | 601,041 |
+| Validation incidents | 26,474 | 106,067 |
+| Test incidents | 303,220 | 303,220 |
+| Macro-F1 | **0.909** | **0.922** |
+| Real attacks: precision / recall | 0.904 / 0.844 | 0.916 / 0.867 |
+| Benign positives: precision / recall | 0.929 / 0.955 | 0.941 / 0.961 |
+| False positives: precision / recall | 0.911 / 0.910 | 0.923 / 0.925 |
+| Real attacks graded as harmless | 15.6% | 13.3% |
+| Incidents closed automatically | 50.6% | 61.1% |
+| Real attacks closed automatically | 0.71% | 0.81% |
 
-**Organisations it knows, and organisations it has never seen** (v3, the same test split; `python -m scripts.new_orgs`):
+**Organisations it knows, and organisations it has never seen** (v4, the same test split; `python -m scripts.new_orgs`):
 
 | | In its training data | New |
 |---|---|---|
 | Organisations | 3,953 | 447 |
 | Incidents | 302,663 | 557 |
-| Macro-F1 | **0.921** | **0.595** |
-| Real attacks graded as harmless | 13.0% | 59.5% |
-| Incidents closed automatically | 61.6% | 2.3% |
-| Real attacks closed automatically | 0.87% of 62,461 | 1.27% of 79 |
+| Macro-F1 | **0.922** | **0.621** |
+| Real attacks graded as harmless | 13.2% | 54.4% |
+| Incidents closed automatically | 61.2% | 2.9% |
+| Real attacks closed automatically | 0.81% of 62,461 | 1.27% of 79 |
 
 **A new customer, before and after it grades some of its own incidents** (the recipe of v3 and v4, trained without a fifth of GUIDE's organisations; measured on 20,681 later incidents of the 285 of them that have enough; `python -m scripts.new_customer`):
 
@@ -72,7 +71,7 @@ It starts lower than in the table above. Most new organisations there have one o
 | Found less than 50% of the attacks: later attacks found | 25.0% (37) | 33.7% (30) |
 | Fewer than 3 attacks among them: later attacks found | 1.4% (173) | 7.6% (173) |
 
-The comparison is a little too optimistic: on average v3 gave 87.6% of these incidents the team's grade, and 84.9% of the later ones. And agreeing says little about attacks. Where fewer than 3 of the graded incidents were attacks, v3 still graded 90.0% of the later ones right, but it found only 1.4% of the attacks among them. So the page counts attacks apart, and says when there were too few to tell.
+The comparison is a little too optimistic: on average v4 gave 89.1% of these incidents the team's grade, and 85.6% of the later ones. And agreeing says little about attacks. Where fewer than 3 of the graded incidents were attacks, v4 still graded 89.8% of the later ones right, but it found only 7.6% of the attacks among them. So the page counts attacks apart, and says when there were too few to tell.
 
 **Microsoft Defender's own format** carries what the model needs: 20,000 test incidents written in it and read back by the importer got the same grade in 100.00% of the cases (v3; macro-F1 0.926 before, 0.926 after; `python -m scripts.defender_format`). The importer follows Microsoft's documentation; an export from a real Defender tenant has not been tried.
 <!-- card:end -->

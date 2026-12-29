@@ -212,7 +212,7 @@ def render_phase3(results: Path = R3) -> str:
 
 
 R4 = Path("results/phase4")
-LIVE = "v3"  # the model in production on the live demo: change it after a promotion
+LIVE = "v4"  # the model in production on the live demo: change it after a promotion
 START4, END4 = "<!-- phase4:start -->", "<!-- phase4:end -->"
 
 

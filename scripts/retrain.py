@@ -1,7 +1,7 @@
 """Phase 4 retrain: the Phase 1 pipeline on GUIDE's training sample plus people's labels -> a candidate bundle.
 
   python scripts/export_labels.py --out data/labels.parquet   # optional: people's labels from the case store
-  python -m scripts.retrain --version v3 [--labels data/labels.parquet]   # ~8 min on the 25% sample
+  python -m scripts.retrain --version <new> [--labels data/labels.parquet]   # ~8 min on the 25% sample
 
 The replay feeds GUIDE's test split, so people's labels sit on test incidents: those incidents move into training
 with the person's grade, weighted (GUIDE's own files are not changed), and both models are compared on the rest of

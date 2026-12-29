@@ -1,11 +1,11 @@
 {
   "test_incidents": 303220,
-  "autoclosed_share": 0.6148,
-  "tp_autoclosed_rate": 0.00868244323632875,
+  "autoclosed_share": 0.6112,
+  "tp_autoclosed_rate": 0.008138791173648866,
   "tp_autoclosed_limit": 0.01,
   "redteam_passed": 30,
   "redteam_cases": 30,
-  "macro_f1_known": 0.9209735246535996,
+  "macro_f1_known": 0.9221347825623533,
   "rescued": {
     "k": 2,
     "n": 52,
@@ -13,86 +13,86 @@
   },
   "new_customer": {
     "0": {
-      "macro_f1": 0.3219,
-      "tp_missed_rate": 0.7984,
-      "closed": 0.0641,
-      "attacks_closed": 28
+      "macro_f1": 0.509,
+      "tp_missed_rate": 0.6387,
+      "closed": 0.0094,
+      "attacks_closed": 9
     },
     "5": {
-      "macro_f1": 0.7775,
-      "tp_missed_rate": 0.3645,
-      "closed": 0.2123,
-      "attacks_closed": 70
+      "macro_f1": 0.8224,
+      "tp_missed_rate": 0.2513,
+      "closed": 0.3333,
+      "attacks_closed": 63
     },
     "20": {
-      "macro_f1": 0.8326,
-      "tp_missed_rate": 0.271,
-      "closed": 0.3854,
-      "attacks_closed": 67
+      "macro_f1": 0.8438,
+      "tp_missed_rate": 0.2168,
+      "closed": 0.4432,
+      "attacks_closed": 81
     },
     "50": {
-      "macro_f1": 0.8391,
-      "tp_missed_rate": 0.2168,
-      "closed": 0.4672,
-      "attacks_closed": 85
+      "macro_f1": 0.8539,
+      "tp_missed_rate": 0.1883,
+      "closed": 0.514,
+      "attacks_closed": 94
     }
   },
   "trust": {
     "graded": 20,
-    "agreed": 0.8756,
-    "later": 0.8493,
+    "agreed": 0.8912,
+    "later": 0.8564,
     "same": [
       {
         "at_least": 0.95,
-        "organisations": 145,
-        "n": 10795,
-        "later": 0.9386
+        "organisations": 163,
+        "n": 11995,
+        "later": 0.9369
       },
       {
         "at_least": 0.8,
-        "organisations": 78,
-        "n": 5314,
-        "later": 0.8175
+        "organisations": 72,
+        "n": 4967,
+        "later": 0.7987
       },
       {
         "at_least": 0.6,
-        "organisations": 48,
-        "n": 3614,
-        "later": 0.6793
+        "organisations": 34,
+        "n": 2814,
+        "later": 0.6866
       },
       {
         "at_least": 0,
-        "organisations": 14,
-        "n": 958,
-        "later": 0.6618
+        "organisations": 16,
+        "n": 905,
+        "later": 0.6343
       }
     ],
     "found": [
       {
         "at_least": 0.8,
-        "organisations": 60,
-        "attacks": 2762,
-        "later": 0.954
+        "organisations": 68,
+        "attacks": 2843,
+        "later": 0.9581
       },
       {
         "at_least": 0.5,
-        "organisations": 15,
-        "attacks": 258,
-        "later": 0.5814
+        "organisations": 14,
+        "attacks": 273,
+        "later": 0.8498
       },
       {
         "at_least": 0,
-        "organisations": 37,
-        "attacks": 687,
-        "later": 0.2504
+        "organisations": 30,
+        "attacks": 591,
+        "later": 0.3367
       }
     ],
     "few_attacks": {
       "fewer_than": 3,
       "organisations": 173,
       "attacks": 356,
-      "later": 0.014,
-      "same_later": 0.8996
+      "later": 0.0758,
+      "same_later": 0.8978
     }
   }
 }
