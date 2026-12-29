@@ -11,7 +11,7 @@ could be hostile. Actions are simulated: it has no access to any real system.
 ## Threats and defences
 | Threat | Defence | Checked by |
 |---|---|---|
-| **Prompt injection:** an alert contains instructions for the agents | Hidden characters are stripped and evidence is passed as marked data. A classifier scores every text an attacker could write; a hit, or a classifier that is down, sends the case to a person. | `tests/test_input_guard.py`, `tests/test_redteam_offline.py`, live red-team in [results.md](results.md#agent-crew-and-guardrails) |
+| **Prompt injection:** an alert contains instructions for the agents | Hidden characters are stripped and evidence is passed as marked data. A classifier scores every text an attacker could write; a hit, or a classifier that is down, sends the case to a person. | `tests/test_input_guard.py`, `tests/test_redteam_offline.py`, 30 attacks on the live agents in [results.md](results.md#agent-crew-and-guardrails) |
 | **The agents invent evidence or pick a wrong target** | Cited evidence must exist in the case. The target must appear in it and fit the action. Otherwise a person takes over. | `tests/test_output_guard.py` |
 | **Hiding an attack under noisy alerts** so that the model closes the incident | The alerts of each detector are also scored alone. One that looks risky sends the whole incident to the agents. Alerts that come in later cannot close a case that waits for a person. | `tests/test_score.py`, `tests/test_worker.py`, stress tests in [results.md](results.md#next-model-and-drift) |
 | **The agents act on their own** | Their tools only read. Actions run in a separate step that counts approvals in the database. | `tests/test_crew_graph.py` |
@@ -40,8 +40,9 @@ upload real company data to the public demo.
   uploads.
 - **The replacement numbers are not secret.** They come from an unkeyed hash, so someone who already suspects a value, such as a
   known email address, could confirm it.
-- **The injection classifier misses some attacks** ([results.md](results.md#agent-crew-and-guardrails)), and the attacks it was
-  tested on are synthetic. The output guard and the approval step are there for what gets through.
+- **The injection classifier misses some attacks, and the agents can be misled** ([results.md](results.md#agent-crew-and-guardrails)).
+  With the classifier off, they sometimes noticed a planted text and took it as a sign that the alert is harmless. The attacks used
+  for this test are synthetic. The output guard and the approval step are there for what gets through.
 - **The audit trail is protected by the code, not by the database.** Someone with the database password could change it.
 - **Login tokens cannot be revoked one by one.** They expire; changing `TRIAGECREW_JWT_KEY` ends them all.
 - **Rate limits are kept in memory,** so they reset on a restart and count per process.

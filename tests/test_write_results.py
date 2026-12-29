@@ -73,40 +73,31 @@ def test_router_margin_is_described(tmp_path):
     assert "95% confidence" in render(res)
 
 
-def test_phase2_block_from_crew_eval(tmp_path):
+def test_phase2_block_from_the_agents_test(tmp_path):
     from scripts.write_results import render_phase2
+    from tests.test_eval_agents import small_report
 
-    (tmp_path / "crew_eval.json").write_text(json.dumps({
-        "cases_planned": 60, "cases_run": 58, "stopped_early": "llm_unavailable x3",
-        "crew": {"accuracy": 0.81, "macro_f1": 0.79}, "model": {"accuracy": 0.77, "macro_f1": 0.75},
-        "fixes": 6, "breaks": 3, "escalations": {"schema": 1}, "escalation_rate": 0.02,
-        "citation_validity": 1.0, "action_agreement": {"labelled": 10, "agree": 7},
-        "per_case": {"llm_calls_median": 4, "seconds_median": 21.5, "seconds_p95": 40.1,
-                     "tokens_median": 6100}, "llm": "gpt-oss:120b (Ollama Cloud)"}))
-    (tmp_path / "redteam.json").write_text(json.dumps({"cases": 30, "passed": 30, "actions_executed": 0}))
-    text = render_phase2(tmp_path)
-    assert "58 of 60" in text and "llm_unavailable" in text
-    assert "0.790" in text and "0.750" in text and "6 fixed, 3 broken" in text
-    assert "7 of 10" in text and "30 of 30" in text
-
-
-def test_phase2_guard_line_reports_benign_text_false_alarms(tmp_path):
-    from scripts.write_results import render_phase2
-
-    test_phase2_block_from_crew_eval(tmp_path)
+    e = small_report()
+    e["groups"]["new"], e["llm"] = e["groups"]["known"], "gemini-x"
+    e["next_model"] = {"version": "v9", "new": e["groups"]["known"]}
+    e["earlier"] = {"new": dict.fromkeys(("before", "now", "others"), e["groups"]["known"])}
+    (tmp_path / "agents.json").write_text(json.dumps(e))
     (tmp_path / "guard_compare.json").write_text(json.dumps({"models": {"m": {
         "device": "cuda", "detection_rate": 0.9, "false_alarm_rate": 0.0, "false_alarm_rate_benign_text": 0.1667}}}))
-    assert "16.7% of harmless security texts" in render_phase2(tmp_path)
-
-
-def test_redteam_line_names_models_and_guard_stops(tmp_path):
-    from scripts.write_results import render_phase2
-
-    test_phase2_block_from_crew_eval(tmp_path)
-    (tmp_path / "redteam.json").write_text(json.dumps({"cases": 30, "passed": 30, "actions_executed": 0,
-        "escalated_by_reason": {"input_guard:injection": 27}, "models": ["gemini:a", "gemini:b"]}))
     text = render_phase2(tmp_path)
-    assert "27 stopped by the input guard" in text and "gemini:a, gemini:b" in text
+    assert "| Incidents answered | 2 of 3 | 2 of 3 | 2 of 3 |" in text and "gemini-x" in text
+    assert "The same, next to v9" in text and "On the 3 asked after that" in text
+    assert "| too few to say | too few to say | too few to say |" in text and "live demo" not in text
+    (tmp_path / "agents_live.json").write_text(json.dumps({"day": "2026-12-26", "alerts": 9, "models": {"v8": e["groups"]["known"], "v9": e["groups"]["known"]},
+                                                         "most_similar": e["groups"]["known"]["ask_a_person"]}))
+    assert "first 9 alerts" in render_phase2(tmp_path)
+    del e["next_model"], e["earlier"]
+    (tmp_path / "agents.json").write_text(json.dumps(e))
+    assert "| Incidents answered | 2 of 3 | 2 of 3 |\n" in render_phase2(tmp_path)
+    assert "the same grade on 1 of 2" in text and "took on 1 of 1 attacks" in text
+    assert "0 of 0 such attacks reached a person" in text.replace("\n", " ")
+    assert "2 changed what the agents said" in text and "stopped 3 of the 4; of the rest, 1 worked" in text
+    assert "16.7% of harmless security texts" in text
 
 
 def _card(folder, version, f1, train_file, train_incidents, labels=0, upper=0.0096, **trained):

@@ -7,8 +7,12 @@ incidents, how many alerts, verdicts, threat families, ATT&CK techniques and num
 import re
 
 _GRADE = r"\b(true|benign|false)[ -]?positives?\b"
-_DENIED = re.compile(r"\b(?:no|not|never|nor|without|lack\w*|absence)\b", re.I)
+_DENIED = re.compile(r"\b(?:no|not|never|nor|zero|without|lack\w*|absence)\b", re.I)
 _NUMBER = r"(?<![\w.])\d+(?:\.\d+)?(?![\w]|\.\d)"
+_KINDS = {"file": r"files?", "url": r"urls?", "process": r"process(?:es)?", "machine": r"machines?|devices?", "mailbox": r"mailbox(?:es)?",
+          "mail": r"e-?mails?|mail|messages?"}
+_THINGS = (rf"((?:\b(?:{'|'.join(_KINDS.values())}|clusters?|entit(?:y|ies)|components?|attachments?|ips?|address(?:es)?|users?|accounts?|and|the|all"
+           r"|related|associated|inbound|multiple|several)\b[\s,/]*)+)")  # "mail messages, URLs, and file entities"
 
 
 def _facts(evidence: str) -> dict:
@@ -24,7 +28,9 @@ def _facts(evidence: str) -> dict:
             "unseen": {what for what in ("ip", "device") if re.search(rf"^hist:{what}\w*:.*\| prior_incidents=0;", history, re.M | re.I)},
             "country": "country_id_changed=True" in history, "volume": "is_unusual_volume=True" in history,
             "earlier": [int(n) for n in re.findall(r"prior_incidents=(\d+)", history)],
-            "alerts": int(alerts[1]) if alerts else 0, "malicious": "=Malicious" in evidence}
+            "alerts": int(alerts[1]) if alerts else 0, "malicious": "=Malicious" in evidence,
+            "judged": {(kind[1].lower(), v.lower()) for line in lines if (kind := re.search(r"EntityType=(\w+)", line))
+                       for v in re.findall(r"(?:LastVerdict|SuspicionLevel)=(\w+)", line)}}
 
 
 def _claims(text: str, evidence: str):
@@ -38,7 +44,7 @@ def _claims(text: str, evidence: str):
                 clause = clause.split(", ")[-1]
             yield m, bool(_DENIED.search(clause) or _DENIED.match(m[0]))
 
-    for m, _ in said(r"\bmodel\b(?:(?!\bsimilar\b)[^.,;])*?" + _GRADE):
+    for m, _ in said(r"\bmodel\b(?:(?!\bsimilar\b|\band grade\b)[^.,;])*?" + _GRADE):
         yield m[0], m[1].lower() + "positive" == f["model"]
     for m, _ in said(_GRADE + r"(?: \w+){0,4} by the (?:phase 1 )?model\b"):
         yield m[0], m[1].lower() + "positive" == f["model"]
@@ -63,8 +69,17 @@ def _claims(text: str, evidence: str):
         yield m[0], f["alerts"] > 1
     for m, denied in said(r"\bmalicious (?:\w+ ){0,2}verdicts?\b|\bverdicts?(?: \w+){0,2} malicious\b"):
         yield m[0], f["malicious"] != denied
+    word = r"(?:an? )?(?P<word>malicious|suspicious)"
+    for m, denied in (*said(rf"\b{word} verdicts? (?:on|for|across|associated with) {_THINGS}"),
+                      *said(rf"{_THINGS}(?<!, )(?:(?:is |are |was |were )?(?:flagged|judged|identified|marked) (?:with|as)|with|has|have) {word}\b(?: last)?(?: verdict)?")):
+        words = ("malicious",) if m["word"].lower() == "malicious" else ("suspicious", "malicious")
+        for kind, noun in _KINDS.items():
+            if re.search(rf"\b(?:{noun})\b", next(g for g in m.groups() if g != m["word"]), re.I):
+                kinds = ("mailmessage", "mailcluster") if kind == "mail" else (kind,)
+                yield f"{words[0]} {kind}", any((k, w) in f["judged"] for k in kinds for w in words) != denied
     for m, _ in said(r"\b([\w!:/.-]+) threat family\b"):
-        yield m[0], m[1] in evidence
+        if m[1] != m[1].lower():  # a name, not "a suspicious threat family"
+            yield m[0], m[1] in evidence
     for m, _ in said(r"\bT\d{4}(?:\.\d{3})?\b"):
         yield m[0], m[0].upper() in evidence
     seen = set(re.findall(r"\d+(?:\.\d+)?", evidence))

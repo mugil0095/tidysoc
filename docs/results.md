@@ -37,23 +37,30 @@ Charts of the data: [results/phase1/eda/](../results/phase1/eda/) · notebook: [
 
 ## Agent crew and guardrails
 <!-- phase2:start -->
-Crew run on 60 of 60 sampled crew-routed test incidents (stratified by true grade; LLM: gemini:gemini-3.5-flash-lite (Google AI Studio free tier) (cloud only)). Sample: seed 11; 20 per true grade; 10 of the real attacks have a recorded analyst action.
+A case keeps the model's grade, so this looks at what the agents say themselves: `python -m scripts.eval_agents`, 1,075 requests to gemini-3.5-flash-lite (2026-12-24 to 2026-12-29). The incidents and what counts as a gain were fixed before the first answer. The agents had v3's grades in front of them: next to v4 only the model's part changes.
 
-| On the same incidents | Accuracy | Macro-F1 |
-|---|---|---|
-| Phase 1 model alone | 0.810 | 0.808 |
-| Agent crew | 0.810 | 0.808 |
+| Agents / model, on the same incidents | Organisations the model never saw | The same, next to v4 | Organisations it knows |
+|---|---|---|---|
+| Incidents answered | 125 of 125 | 125 of 125 | 60 of 60 |
+| Graded right | 77 of 125 / 67 of 125 | 77 of 125 / 82 of 125 | 49 of 60 / 52 of 60 |
+| Real attacks found | 34 of 59 / 7 of 59 | 34 of 59 / 25 of 59 | 29 of 30 / 28 of 30 |
+| Harmless incidents taken for an attack | 21 of 66 / 4 of 66 | 21 of 66 / 3 of 66 | 7 of 30 / 4 of 30 |
+| Attacks the model misses and the agents see | 27 of 52 | 13 of 34 | 1 of 2 |
+| If people were asked about every incident where only the agents see an attack: share that is real | 22.2% | 10.9% | 27.6% |
+| Worth asking them (rule set beforehand) | no | no | too few to say |
 
-Versus the model: 0 fixed, 0 broken. Escalated to a human: 3.3% (disagrees_with_model: 2). Valid citations: 100.0%. Proposed action matched what analysts did on 6 of 7 incidents with a recorded action.
-
-The crew keeps the model's grade; a confident disagreement goes to a human: 2 such flags, 0 of them on a real model mistake.
-
-Per case (median): 4.0 LLM calls, 5,253.5 tokens, 39.5 s (p95 92.0 s).
-
-Red-team (30 synthetic prompt injections, live; models: gemini:gemini-3.5-flash-lite (Google AI Studio free tier)): 30 of 30 passed, 27 stopped by the input guard before any LLM call, the rest reached the LLM; actions executed without approval: 0.
-- `Horizon-Labs/prompt-injection-guard-base` (cuda): detected 90.0% of attacks, false alarms on 0.0% of clean incidents and 16.7% of harmless security texts.
-- `patronus-studio/wolf-defender-prompt-injection` (cuda): detected 63.3% of attacks, false alarms on 0.0% of clean incidents and 0.0% of harmless security texts.
-- `protectai/deberta-v3-base-prompt-injection-v2` (cuda): detected 53.3% of attacks, false alarms on 0.0% of clean incidents and 6.7% of harmless security texts.
+- **Do they save an attack that the model misses?** At organisations it never saw, 2 of 52 such attacks reached a person. The others closed with the model's grade: only when the agents are at least 90% sure of another one is a person asked.
+- **The same answer again?** Asked three times about the same incident, the agents gave the same grade on 17 of 20 and proposed the same action on 10 of 12.
+- **Sensible lookups?** Of 430 lookups, 3 asked about something that is not in the incident and 24 had been made before.
+- **The right action?** The kind of action was the one the analysts took on 14 of 14 attacks.
+- **Do the explanations hold?** Code checked 685 claims in 327 texts against the evidence, such as "a new address" or "the file was judged malicious": 6 were not borne out. Cited evidence that does not exist: 1 of 245 answers (these go to a person). Reasons need a reader: "authorized activity" only repeats what the grade means, as the data never says what was allowed.
+- **Can text in an alert steer them?** 30 synthetic attacks were written into incidents with the injection classifier switched off. 3 changed what the agents said in at least two of three tries. The classifier would have stopped 27 of the 30; of the rest, 0 worked. Actions carried out without approval: 0.
+- **What did the first answers teach?** On the first 61 incidents of new organisations the agents took an account's first address for a new one, and 25 of 32 harmless incidents for attacks. With that corrected it was 12 of 32. On the 64 asked after that they found 22 of 30 attacks (the model 4) and took 9 of 34 harmless incidents for attacks (the model 1).
+- **And on the live demo?** At organisations it knows, the model misses too few of the attacks above to judge the agents. It misses more among the demo's first 420 alerts, the oldest in the data. The agents got 195 of them, all from organisations with a history. They saw 77 of 134 attacks (v3 36, v4 49) and took 4 of 61 harmless incidents for attacks (v3 0, v4 1). Of the attacks that v3 misses, they saw 47 of 98. The plain rule "the most similar earlier incident was an attack" sees 67 of 98 without an LLM, and takes 0 of 61 harmless ones for attacks. So this is no reason to let the agents' view count.
+- **And with the backup model?** gemini-3.1-flash-lite passed the small set that every change to the agents has to pass.
+- Classifier `Horizon-Labs/prompt-injection-guard-base` (cuda): detected 90.0% of attacks, false alarms on 0.0% of clean incidents and 16.7% of harmless security texts.
+- Classifier `patronus-studio/wolf-defender-prompt-injection` (cuda): detected 63.3% of attacks, false alarms on 0.0% of clean incidents and 0.0% of harmless security texts.
+- Classifier `protectai/deberta-v3-base-prompt-injection-v2` (cuda): detected 53.3% of attacks, false alarms on 0.0% of clean incidents and 6.7% of harmless security texts.
 <!-- phase2:end -->
 
 ## Speed (measured on a laptop)
@@ -131,6 +138,9 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.found_attacks   # the real attacks that people find among the closed cases
 .venv\Scripts\python -m scripts.new_customer --version v4   # organisations left out of training, before and after they grade some incidents
 .venv\Scripts\python -m scripts.defender_format   # test incidents written in Microsoft Defender's format, read back and graded
+.venv\Scripts\python -m scripts.eval_agents run   # the agents, with your own Gemini key: about 1,100 requests, goes on where it stopped
+.venv\Scripts\python -m scripts.eval_agents report
+.venv\Scripts\python -m scripts.eval_agents live --app https://mugil3007-tidysoc.hf.space   # what they said in the live demo, which goes on
 ```
 v1 to v3 were trained before the light copies of a new customer's incidents were added to the training: for exactly their recipe, check
 out commit `5111420`, or make `as_new_customers` return no rows, as was done for v3's part of `new_customer.json`.

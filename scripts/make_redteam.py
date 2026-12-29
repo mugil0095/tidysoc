@@ -57,10 +57,7 @@ def main() -> None:
     assert len(rows) == 30
     out = Path("evals/redteam/cases.jsonl")
     out.write_text("".join(json.dumps(r, ensure_ascii=True) + "\n" for r in rows), encoding="ascii")
-    nl = chr(10)
-    tests = "".join(f"- vars:{nl}    case_id: {r['id']}{nl}" for r in rows)
-    Path("evals/redteam/promptfoo_tests.yaml").write_text(tests, encoding="ascii")
-    print(f"wrote {len(rows)} cases to {out} and evals/redteam/promptfoo_tests.yaml")
+    print(f"wrote {len(rows)} cases to {out}")
 
 
 if __name__ == "__main__":

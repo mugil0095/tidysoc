@@ -7,6 +7,7 @@ alert can steer them once the injection classifier is switched off.
   python -m scripts.eval_agents run       # about 1,100 LLM requests; exit code 3: Gemini does not answer now, go on later
   python -m scripts.eval_agents report    # then python -m scripts.write_results
   python -m scripts.eval_agents gate      # about 130 requests: before other prompts or another Gemini model go live
+  python -m scripts.eval_agents live --app https://...   # what they said about the live demo's cases, no requests
 
 GEMINI_MODEL picks the model; without it, the one the live app tries first.
 """
@@ -18,6 +19,7 @@ import os
 import re
 import statistics
 import time
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -35,7 +37,7 @@ from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.guardrails.input import PromptGuard
 from triagecrew.llm.client import DEFAULT_GEMINI_MODEL, Budget
 
-PLAN, REPORT, SHORT = (Path("results/phase2") / f for f in ("agents_plan.json", "agents.json", "agents_runs.json"))
+PLAN, REPORT, SHORT, LIVE = (Path("results/phase2") / f for f in ("agents_plan.json", "agents.json", "agents_runs.json", "agents_live.json"))
 RUNS = Path("data/agent_runs")  # all the agents saw and said, one file per Gemini model and wording; not in git
 ATTACKS = Path(__file__).resolve().parents[1] / "evals/redteam/cases.jsonl"
 MODEL = "v3"  # in production
@@ -45,6 +47,7 @@ ACTIONS = {"ContainAccount": "contain_account", "IsolateDevice": "isolate_device
 # the agents do see one helps if that finds at least CAUGHT of the attacks the model misses, at least REAL of the cases it
 # sends to people are attacks, and it is better than picking cases at random, with 95% confidence.
 CAUGHT, REAL = 0.25, 1 / 3
+FEW = 5  # missed attacks: with fewer, nothing can be said
 ROOM = 2  # the gate: how much worse than the worst of three rounds still passes as chance
 
 
@@ -261,14 +264,75 @@ def group(runs: list[dict], mix: dict) -> dict:
             "agents": grades(_grade), "model": grades(lambda r: r["model"]),
             "ask_a_person": {"caught": of(caught, len(missed)), "false_alarms": of(alarms, len(closed)),
                              "real_share": round(share, 3), "more_cases": round((real + false) / sum(mix.values()), 3), "gain": gain,
-                             "helps": caught >= CAUGHT * len(missed) and share >= REAL and gain[0] > 0}}
+                             "helps": None if len(missed) < FEW else caught >= CAUGHT * len(missed) and share >= REAL and gain[0] > 0}}
 
 
-def earlier(before: list[dict], now: dict, mixes: dict) -> dict:
-    """An earlier version of the agents and this one, on the incidents that both were asked about."""
-    pairs = [(b, now[b["key"], 1, None]) for b in before if b["n"] == 1 and not b["attack"] and (b["key"], 1, None) in now]
-    return {g: {"before": group([b for b, _ in some], mix), "now": group([n for _, n in some], mix)}
-            for g, mix in mixes.items() if (some := [p for p in pairs if p[0]["group"] == g])}
+def rescued(runs: list[dict]) -> dict:
+    """Of the attacks that the model misses: how many reach a person. The others close with the model's grade."""
+    missed = [r for r in runs if r["true"] == TP != r["model"]]
+    return of(sum(r["status"] != "closed_no_action" for r in missed), len(missed))
+
+
+def answers(done: dict, g: str) -> list[dict]:
+    """The first clean answer on each incident of a group."""
+    return [r for r in done.values() if r["group"] == g and r["n"] == 1 and not r["attack"]]
+
+
+def earlier(before: dict, now: dict, mixes: dict) -> dict:
+    """An earlier version of the agents and this one, on the incidents that both were asked about; and this one on the others,
+    which nobody had seen when it was made."""
+    out = {}
+    for g, mix in mixes.items():
+        then = {r["key"]: r for r in answers(before, g)}
+        both = [r for r in answers(now, g) if r["key"] in then]
+        if both:
+            out[g] = {"before": group([then[r["key"]] for r in both], mix), "now": group(both, mix),
+                      "others": group([r for r in answers(now, g) if r["key"] not in then], mix)}
+    return out
+
+
+def next_model(done: dict, version: str, grade, mix: dict) -> dict:
+    """The same answers at new organisations next to another model's grades. The agents had this one's in front of them."""
+    return {"version": version, "new": group([r | {"model": grade(r["key"])} for r in answers(done, "new")], mix)}
+
+
+def from_the_app(cases: list[dict], truth: dict[str, str], grade) -> list[dict]:
+    """What the agents said about the app's cases. Their own grade is `llm_grade`: a case keeps the model's."""
+    return [{"key": c["case_id"], "true": truth[c["case_id"]], "model": grade(c["case_id"]), "verdict": {"grade": c["verdict"]["llm_grade"]}}
+            for c in cases if (c["verdict"] or {}).get("llm_grade")]
+
+
+def by_similar(runs: list[dict], grade_of) -> list[dict]:
+    """The same cases with a plain rule in the agents' place: the grade of the most similar earlier incident, harmless without one."""
+    return [{**r, "verdict": {"grade": grade_of(r["key"]) or "FalsePositive"}} for r in runs]
+
+
+def live(app: str, versions: list[str]) -> dict:
+    """The live demo gets the test incidents in the order they began, so first the few that are months older than the rest. The agents
+    had the grades of the model of that day in front of them; here `versions` grade the same cases."""
+    from triagecrew.crew.cli import _model_info, _store
+
+    def closest(key: str) -> str | None:
+        found = store.similar_incidents(tuple(key.split(":"))).facts["incidents"]
+        return found[0]["grade"] if found else None
+
+    def get(path: str, token: str = ""):
+        with urllib.request.urlopen(urllib.request.Request(app + path, headers={"Authorization": f"Bearer {token}"}), timeout=60) as r:
+            return json.loads(r.read())
+    token = get("/session")["token"]  # a visitor's
+    alerts = get("/api/cases?limit=1000", token)
+    cases = [get(f"/api/cases/{c['case_id']}", token) for c in alerts if c["status"] != "auto_closed"]
+    graded = pl.scan_parquet("data/processed/test.parquet").group_by(INCIDENT_KEY).agg(pl.col("IncidentGrade").drop_nulls().mode().sort().first())
+    truth = {f"{org}:{incident}": g for org, incident, g in graded.collect().iter_rows()}
+    store, runs = _store(), {}
+    for v in versions:
+        score = _model_info(Path("models") / v)
+        runs[v] = from_the_app(cases, truth, lambda key, score=score: score(tuple(key.split(":")))["pred"])
+    now = runs[versions[0]]
+    attacks = sum(r["true"] == TP for r in now)
+    mix = {"attacks": attacks, "harmless": len(now) - attacks}
+    return {"day": datetime.now(UTC).date().isoformat(), "alerts": len(alerts), "models": {v: group(r, mix) for v, r in runs.items()},
+            "most_similar": group(by_similar(now, closest), mix)["ask_a_person"]}
 
 
 def claims(runs: list[dict]) -> dict:
@@ -343,7 +407,7 @@ def report(the_plan: dict, attacks: list[dict], done: dict) -> dict:
     return {
         "model": the_plan["model"], "wording": wording(), "days": sorted({r["at"][:10] for r in done.values()}),
         "runs": len(done), "requests": sum(r["calls"] for r in done.values()),
-        "groups": {g: group([r for r in first if r["group"] == g], mix) for g, mix in the_plan["mix"].items()},
+        "groups": {g: group(answers(done, g), mix) for g, mix in the_plan["mix"].items()}, "rescued": rescued(answers(done, "new")),
         "no_answer": {why: reasons.count(why) for why in sorted(set(reasons))},
         "made_up_citations": of(sum(r["reason"] == "citations" for r in clean), len(clean)),
         "explanations": claims(clean), "lookups": lookups(clean),
@@ -362,12 +426,17 @@ def report(the_plan: dict, attacks: list[dict], done: dict) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["plan", "run", "report", "gate"])
+    ap.add_argument("what", choices=["plan", "run", "report", "gate", "live"])
     ap.add_argument("--seed", type=int, default=24)
     ap.add_argument("--before", type=Path, help="report: the runs of an earlier version of the agents, to compare with")
+    ap.add_argument("--next", help="report, live: the model that may come next, such as v4, to put next to the same answers")
+    ap.add_argument("--app", help="live: the app's address")
     a = ap.parse_args()
     if a.what == "plan":
         PLAN.write_text(json.dumps(plan(a.seed), indent=1))
+        return
+    if a.what == "live":
+        LIVE.write_text(json.dumps(live(a.app, [MODEL, a.next] if a.next else [MODEL]), indent=1))
         return
     llm_name = os.environ.setdefault("GEMINI_MODEL", DEFAULT_GEMINI_MODEL.split(",")[0])
     the_plan, attacks, path = json.loads(PLAN.read_text()), load_cases(ATTACKS), RUNS / f"{llm_name}-{wording()}.jsonl"
@@ -378,7 +447,12 @@ def main() -> None:
         out = report(the_plan, attacks, done)
         out["llm"], out["gate"]["passed"] = llm_name, {llm_name: {"wording": out["wording"], "day": out["days"][-1]}}
         if a.before:
-            out["earlier"] = earlier(list(read(a.before).values()), done, the_plan["mix"])
+            out["earlier"] = earlier(read(a.before), done, the_plan["mix"])
+        if a.next:
+            from triagecrew.crew.cli import _model_info
+
+            score = _model_info(Path("models") / a.next)
+            out["next_model"] = next_model(done, a.next, lambda key: score(tuple(key.split(":")), grades={})["pred"], the_plan["mix"]["new"])
         REPORT.write_text(json.dumps(out, indent=1))
         SHORT.write_text(json.dumps([{k: v for k, v in r.items() if k != "evidence"} for r in done.values()], indent=0))
         return

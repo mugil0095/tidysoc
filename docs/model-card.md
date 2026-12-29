@@ -90,8 +90,9 @@ its limits are in the [data card](data-card.md).
 - **It leans on the organisation's history, and a new organisation has none.** The second table above shows the effect: for new
   organisations it misses most real attacks, though it closes few incidents by itself. Alerts uploaded to the demo always come
   from a new organisation. Its people grade a few of them, and the model learns from that (third table), but it still misses
-  many real attacks there. So the agents look at every uploaded incident that people have not graded, and the model closes none
-  by itself.
+  many real attacks there. The agents look at every uploaded incident that people have not graded, and the model closes none by
+  itself, but this rarely saves an attack that it missed ([numbers](results.md#agent-crew-and-guardrails)). So a new customer
+  should grade about 20 incidents first.
 - **It does worse on some stretches of traffic** than on the test split as a whole, and then closes more real attacks than the
   1% limit: see the replay table in [results.md](results.md#next-model-and-drift).
 - **The 1% limit is an average.** Inside single organisations the model can close far more of the real attacks. On days later than

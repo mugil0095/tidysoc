@@ -8,6 +8,16 @@ the model, and they broke more correct grades than they fixed (7 against 3 in th
 `results/phase2/crew_eval_run1.json`, `crew_eval_run2.json`). Now they keep the model's grade and send a confident disagreement
 to a person. **Cost:** the agents cannot fix the model's mistakes by themselves.
 
+Organisations the model has never seen looked like the exception: the agents found 34 of 59 attacks there, v3 only 7. Should a person
+be asked whenever only the agents see an attack? The rule was set before the test: a third of these cases have to be real attacks. It
+was 22%, and next to v4, which learned to do without an organisation's history, it is 11%, not clearly better than picking cases at
+random ([results.md](results.md#agent-crew-and-guardrails)). So the answer was a better model (number 8), not a say for the agents.
+
+At organisations with a history the agents did better: among the live demo's first alerts they saw about half of the attacks that v3
+misses, and took few harmless incidents for attacks. But they mostly read it off one lookup. The plain rule "the most similar earlier
+incident was an attack" sees two thirds of them, without an LLM and without a false alarm there. So the next thing to test is such a
+rule, not a say for the agents.
+
 ### 2. The threshold for closing incidents is calculated
 A fixed cut-off such as 5% was the first idea. Instead it is calculated on validation data so that at most 1% of real attacks are
 closed, with 95% confidence. An earlier version without that safety margin went over the limit on the test data.

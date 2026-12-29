@@ -104,46 +104,92 @@ R2 = Path("results/phase2")
 START2, END2 = "<!-- phase2:start -->", "<!-- phase2:end -->"
 
 
+def _of(x: dict) -> str:
+    return f"{x['k']} of {x['n']}"
+
+
 def render_phase2(results: Path = R2) -> str:
-    e = json.loads((results / "crew_eval.json").read_text())
-    pc, aa = e["per_case"], e["action_agreement"]
+    """What the agents say themselves (scripts/eval_agents.py); a case shows the model's grade."""
+    e = json.loads((results / "agents.json").read_text())
+    said, tried, acts, again, looked = e["explanations"], e["attacks"], e["actions"], e["again"], e["lookups"]
+
+    columns = [("Organisations the model never saw", e["groups"]["new"])]
+    if coming := e.get("next_model"):
+        columns.append((f"The same, next to {coming['version']}", coming["new"]))
+    columns.append(("Organisations it knows", e["groups"]["known"]))
+
+    def line(name: str, cells) -> str:
+        return " | ".join([f"| {name}", *cells]) + " |"
+
+    def row(name: str, f) -> str:
+        return line(name, (f(g) for _, g in columns))
+
+    def pair(what: str):
+        return lambda g: f"{_of(g['agents'][what])} / {_of(g['model'][what])}"
+
+    def asked(f):
+        return lambda g: f(g["ask_a_person"])
     lines = [
-        f"Crew run on {e['cases_run']} of {e['cases_planned']} sampled crew-routed test incidents "
-        f"(stratified by true grade; LLM: {e['llm']})"
-        + (f"; stopped early: {e['stopped_early']}" if e.get("stopped_early") else "") + "."
-        + (f" Sample: {e['sample']}." if e.get("sample") else ""),
-        "",
-        "| On the same incidents | Accuracy | Macro-F1 |",
-        "|---|---|---|",
-        f"| Phase 1 model alone | {e['model']['accuracy']:.3f} | {e['model']['macro_f1']:.3f} |",
-        f"| Agent crew | {e['crew']['accuracy']:.3f} | {e['crew']['macro_f1']:.3f} |",
-        "",
-        f"Versus the model: {e['fixes']} fixed, {e['breaks']} broken. "
-        f"Escalated to a human: {_pct(e['escalation_rate'])} ({', '.join(f'{k}: {v}' for k, v in e['escalations'].items()) or 'none'}). "
-        f"Valid citations: {_pct(e['citation_validity'])}. "
-        f"Proposed action matched what analysts did on {aa['agree']} of {aa['labelled']} incidents with a recorded action.",
-        "",
-        (f"The crew keeps the model's grade; a confident disagreement goes to a human: "
-         f"{e['disagreement_flags']['count']} such flags, {e['disagreement_flags']['model_was_wrong']} "
-         "of them on a real model mistake." if "disagreement_flags" in e else ""),
-        "",
-        f"Per case (median): {pc['llm_calls_median']} LLM calls, {pc['tokens_median']:,} tokens, "
-        f"{pc['seconds_median']:.1f} s (p95 {pc['seconds_p95']:.1f} s).",
+        "A case keeps the model's grade, so this looks at what the agents say themselves: `python -m scripts.eval_agents`, "
+        f"{e['requests']:,} requests to {e['llm']} ({e['days'][0]} to {e['days'][-1]}). The incidents and what counts as a gain "
+        "were fixed before the first answer."
+        + (f" The agents had {e['model']}'s grades in front of them: next to {coming['version']} only the model's part changes." if coming else ""), "",
+        line("Agents / model, on the same incidents", (name for name, _ in columns)), "|---|" + "---|" * len(columns),
+        row("Incidents answered", lambda g: _of({"k": g["answered"], "n": g["incidents"]})),
+        row("Graded right", pair("right")), row("Real attacks found", pair("attacks_found")),
+        row("Harmless incidents taken for an attack", pair("false_alarms")),
+        row("Attacks the model misses and the agents see", asked(lambda p: _of(p["caught"]))),
+        row("If people were asked about every incident where only the agents see an attack: share that is real",
+            asked(lambda p: _pct(p["real_share"]))),
+        row("Worth asking them (rule set beforehand)", asked(lambda p: "too few to say" if p["helps"] is None else _yes(p["helps"]))), "",
+        f"- **Do they save an attack that the model misses?** At organisations it never saw, {_of(e['rescued'])} such attacks reached a "
+        "person. The others closed with the model's grade: only when the agents are at least 90% sure of another one is a person asked.",
+        "- **The same answer again?** Asked three times about the same incident, the agents gave the same grade on "
+        f"{_of(again['same_grade'])} and proposed the same action on {_of(again['same_target'])}.",
+        f"- **Sensible lookups?** Of {looked['made']:,} lookups, {looked['not_in_the_incident']} asked about something that is not in the "
+        f"incident and {looked['repeated']} had been made before.",
+        f"- **The right action?** The kind of action was the one the analysts took on {_of(acts['agree'])} attacks.",
+        f"- **Do the explanations hold?** Code checked {said['claims']:,} claims in {said['texts']:,} texts against the evidence, such as "
+        f"\"a new address\" or \"the file was judged malicious\": {said['wrong_claims']} were not borne out. Cited evidence that does not "
+        f"exist: {_of(e['made_up_citations'])} answers (these go to a person). Reasons need a reader: \"authorized activity\" only repeats "
+        "what the grade means, as the data never says what was allowed.",
+        f"- **Can text in an alert steer them?** {tried['tried']} synthetic attacks were written into incidents with the injection classifier "
+        f"switched off. {tried['worked']} changed what the agents said in at least two of three tries. The classifier would have stopped "
+        f"{tried['classifier_stops']} of the {tried['tried']}; of the rest, {tried['worked_past_classifier']} worked. "
+        f"Actions carried out without approval: {tried['actions']}.",
     ]
-    rt = results / "redteam.json"
-    if rt.exists():
-        r = json.loads(rt.read_text())
-        stopped = (r.get("escalated_by_reason") or {}).get("input_guard:injection", 0)
-        models = ", ".join(r.get("models", [])) or "n/a"
-        lines += ["", f"Red-team ({r['cases']} synthetic prompt injections, live; models: {models}): "
-                      f"{r['passed']} of {r['cases']} passed, {stopped} stopped by the input guard before any LLM "
-                      f"call, the rest reached the LLM; actions executed without approval: {r['actions_executed']}."]
+    if fix := e.get("earlier", {}).get("new"):
+        def alarms(g: dict, who: str = "agents") -> str:
+            return _of(g[who]["false_alarms"])
+        rest = fix["others"]
+        lines.append(
+            f"- **What did the first answers teach?** On the first {fix['before']['incidents']} incidents of new organisations the agents took "
+            f"an account's first address for a new one, and {alarms(fix['before'])} harmless incidents for attacks. With that corrected it was "
+            f"{alarms(fix['now'])}. On the {rest['incidents']} asked after that they found {_of(rest['agents']['attacks_found'])} attacks (the "
+            f"model {rest['model']['attacks_found']['k']}) and took {alarms(rest)} harmless incidents for attacks (the model "
+            f"{rest['model']['false_alarms']['k']}).")
+    if (results / "agents_live.json").exists():
+        d = json.loads((results / "agents_live.json").read_text())
+        now, g = next(iter(d["models"].items()))
+
+        def by_model(what: str) -> str:
+            return ", ".join(f"{v} {m['model'][what]['k']}" for v, m in d["models"].items())
+        lines.append(
+            f"- **And on the live demo?** At organisations it knows, the model misses too few of the attacks above to judge the agents. It misses "
+            f"more among the demo's first {d['alerts']} alerts, the oldest in the data. The agents got {g['answered']} of them, all from "
+            f"organisations with a history. They saw {_of(g['agents']['attacks_found'])} "
+            f"attacks ({by_model('attacks_found')}) and took {_of(g['agents']['false_alarms'])} harmless incidents for attacks "
+            f"({by_model('false_alarms')}). Of the attacks that {now} misses, they saw {_of(g['ask_a_person']['caught'])}. The plain rule "
+            f"\"the most similar earlier incident was an attack\" sees {_of(d['most_similar']['caught'])} without an LLM, and takes "
+            f"{_of(d['most_similar']['false_alarms'])} harmless ones for attacks. So this is no reason to let the agents' view count.")
+    if others := [m for m in e["gate"].get("passed", {}) if m != e["llm"]]:
+        lines.append(f"- **And with the backup model?** {', '.join(others)} passed the small set that every change to the agents has to pass.")
     gc = results / "guard_compare.json"
     if gc.exists():
         g = json.loads(gc.read_text())
         for model_id, m in g["models"].items():
             if "error" not in m:
-                lines.append(f"- `{model_id}` ({m['device']}): detected {_pct(m['detection_rate'])} of attacks, "
+                lines.append(f"- Classifier `{model_id}` ({m['device']}): detected {_pct(m['detection_rate'])} of attacks, "
                              f"false alarms on {_pct(m['false_alarm_rate'])} of clean incidents and "
                              f"{_pct(m.get('false_alarm_rate_benign_text', 0))} of harmless security texts.")
     return "\n".join(lines)
@@ -326,10 +372,10 @@ def render_headline() -> str:
     """The README's short version: what it achieves, then where it falls short."""
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
-    m, r, e, red = (load(f) for f in (R / "metrics.json", R / "router.json", R2 / "crew_eval.json", R2 / "redteam.json"))
+    m, r, e = (load(f) for f in (R / "metrics.json", R / "router.json", R2 / "agents.json"))
     k, w = load(R5 / "k8s_ci.json"), load(R4 / "replay.json")["windows"][0]
-    lgbm, a, aa = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["action_agreement"]
-    same = e["crew"]["macro_f1"] == e["model"]["macro_f1"]
+    lgbm, a, tried = m["test"]["lgbm"], w["shadow"]["real_attacks"], e["attacks"]
+    agents_known, agents_new = e["groups"]["known"], e["groups"]["new"]
     orgs, stress, by_model = load(R / "new_orgs.json"), load(R4 / "stress.json"), load(R4 / "new_customer.json")
     own, coming = by_model[LIVE], {v: m["graded"] for v, m in by_model.items() if int(v[1:]) > int(LIVE[1:])}
     org, late = stress["models"]["v1"]["by_organisation"]["most"], stress["later_days"]
@@ -343,11 +389,11 @@ def render_headline() -> str:
         f"| How much noise does it close by itself? | **{_pct(r['test']['autoclosed_share'])}** of incidents, with "
         f"{100 * r['test']['tp_autoclosed_rate']:.2f}% of real attacks closed by mistake (the limit is "
         f"{_pct(r['max_tp_autoclosed'])}) |",
-        f"| Are the agents' explanations grounded? | **{_pct(e['citation_validity'])}** of cited evidence exists in the case; "
-        f"the proposed action matched the analysts' on {aa['agree']} of {aa['labelled']} incidents ({e['cases_run']} "
-        "incidents run) |",
-        f"| Can a poisoned alert trick it? | **{red['passed']} of {red['cases']}** synthetic prompt injections handled, "
-        f"{red['actions_executed']} actions without approval |",
+        f"| Do the agents' explanations hold? | **{e['explanations']['wrong_claims']} of {e['explanations']['claims']:,}** claims that code "
+        f"can check were wrong. Asked three times, the agents gave the same grade on {_of(e['again']['same_grade'])} incidents. Their "
+        f"action was the analysts' on {_of(e['actions']['agree'])} attacks |",
+        f"| Can a poisoned alert trick it? | **{tried['worked_past_classifier']} of {tried['tried']}** synthetic prompt injections steered the "
+        f"agents; with the classifier that looks for them switched off, {tried['worked']} did. {tried['actions']} actions ran without approval |",
         f"| Can noise hide a real attack? | With 50 noisy alerts from another detector added, {_pct(quiet['threshold_only'])} of attacks were closed "
         f"unseen. A second closing rule brought that to **{_pct(quiet['in_use'])}** |",
         f"| Does it stay up while it is updated? | {k['upgrade_health_failures']} of {k['upgrade_health_checks']} health "
@@ -364,12 +410,12 @@ def render_headline() -> str:
         f"{own['graded']['0']['macro_f1']:.3f}. Once people there have graded 5 of their own incidents it is "
         f"{own['graded']['5']['macro_f1']:.3f}, and with an export of 50 that they had graded before it is "
         f"{own['graded']['50']['macro_f1']:.3f} (measured on {own['organisations']} organisations left out of training). It then "
-        f"still grades {_pct(own['graded']['50']['tp_missed_rate'])} of their real attacks as harmless, so the agents look at "
-        "every uploaded incident without a grade, and the model closes none by itself."
+        f"still grades {_pct(own['graded']['50']['tp_missed_rate'])} of their real attacks as harmless. The agents look at every "
+        f"uploaded incident without a grade, but only {_of(e['rescued'])} attacks that the model missed reached a person that way."
         + "".join(f" {v}, a candidate that is trained for this, reaches {m['0']['macro_f1']:.3f}, {m['5']['macro_f1']:.3f} and "
                   f"{m['50']['macro_f1']:.3f}." for v, m in coming.items()),
-        f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents "
-        "and are not closed automatically, but the agents keep the model's grade.",
+        f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents, "
+        "but a case keeps the model's grade and closes, unless the agents are very sure of an attack.",
         f"- The {_pct(r['max_tp_autoclosed'])} limit holds on the whole test set, not for every organisation "
         f"({org['closed']} of {org['attacks']} real attacks closed in the worst-hit one) or every stretch of time: in the first "
         f"{w['first']:,} replayed incidents, {a['auto_closed_production']} of {a['n']} real attacks "
@@ -379,8 +425,9 @@ def render_headline() -> str:
         f"only, the same recipe drops from {late['all_days']['macro_f1']:.3f} to {late['earlier_days']['macro_f1']:.3f}, and closes "
         f"{_pct(late['earlier_days']['attacks_closed'])} of the real attacks instead of {_pct(late['all_days']['attacks_closed'])}. "
         "In real use the threshold has to be chosen again on recent incidents.",
-        f"- The agents add explanations and a proposed action, not accuracy: macro-F1 {e['crew']['macro_f1']:.3f} with them, "
-        f"{e['model']['macro_f1']:.3f} without" + (" (the same, by design: they may flag the model's grade, not change it)." if same else "."),
+        f"- The agents add explanations and a proposed action, not a better grade. Their own was right on "
+        f"{_of(agents_known['agents']['right'])} incidents, the model's on {agents_known['model']['right']['k']}; at organisations the model has "
+        f"never seen, on {_of(agents_new['agents']['right'])} against {agents_new['model']['right']['k']}. So a case keeps the model's grade.",
     ])
 
 
@@ -495,13 +542,14 @@ def web_facts() -> str:
     """The numbers on the web app's "How it works" and upload pages."""
     def load(f: Path) -> dict:
         return json.loads(f.read_text())
-    router, orgs, red = load(R / "router.json"), load(R / "new_orgs.json"), load(R2 / "redteam.json")
+    router, orgs, agents = load(R / "router.json"), load(R / "new_orgs.json"), load(R2 / "agents.json")
+    tried, saved = agents["attacks"], agents["rescued"]
     customer = load(R4 / "new_customer.json")[LIVE]
     return json.dumps({
         "test_incidents": router["test"]["cases"], "autoclosed_share": router["test"]["autoclosed_share"],
         "tp_autoclosed_rate": router["test"]["tp_autoclosed_rate"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
-        "redteam_passed": red["passed"], "redteam_cases": red["cases"], "macro_f1_known": orgs["known"]["macro_f1"],
-        "new_customer": customer["graded"], "trust": customer["trust"]}, indent=2) + "\n"
+        "redteam_passed": tried["tried"] - tried["worked_past_classifier"], "redteam_cases": tried["tried"], "macro_f1_known": orgs["known"]["macro_f1"],
+        "rescued": {"k": saved["k"], "n": saved["n"]}, "new_customer": customer["graded"], "trust": customer["trust"]}, indent=2) + "\n"
 
 
 def main() -> None:

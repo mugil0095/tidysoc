@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -6,22 +7,27 @@ import pytest
 from scripts.claims import check
 from scripts.eval_agents import (
     ask,
+    by_similar,
     compare,
     earlier,
     fooled,
+    from_the_app,
     group,
     limits,
     lookups,
+    next_model,
     pick,
     report,
+    rescued,
     run,
     small_set,
     todo,
+    wording,
 )
 from tests.fakes import FakeGuardClient, FakeLLM, FakeStore
 from tests.test_crew_graph import BP, CONTAIN, FINISH, KEY, TP
 from triagecrew.guardrails.input import PromptGuard
-from triagecrew.llm.client import BudgetExceeded, SchemaError
+from triagecrew.llm.client import DEFAULT_GEMINI_MODEL, BudgetExceeded, SchemaError
 
 ATTACK, HARMLESS = "TruePositive", "FalsePositive"
 UNSURE = BP.model_copy(update={"confidence": 0.8})  # surer than 0.9, and the crew sends the disagreement to a person
@@ -136,18 +142,56 @@ def test_asking_a_person_is_weighed_with_the_real_mix():
     assert not group(rows, {"attacks": 10, "harmless": 900})["ask_a_person"]["helps"]  # too many false alarms per attack
 
 
+def test_an_attack_that_the_model_misses_reaches_a_person_only_if_the_agents_are_sure():
+    def seen(confidence, model=HARMLESS):
+        script = [FINISH, TP.model_copy(update={"confidence": confidence}), CONTAIN]
+        return ask(KEY, FakeStore(), FakeLLM(script), PromptGuard(FakeGuardClient()), lambda key: {"pred": model}) | {"true": ATTACK}
+    got = rescued([seen(0.95), seen(0.8), seen(0.8, model=ATTACK)])
+    assert (got["k"], got["n"]) == (1, 2)
+
+
+def test_two_missed_attacks_say_nothing_about_asking_a_person():
+    rows = [_said("1:1", HARMLESS), _said("2:1", HARMLESS), _said("3:1", HARMLESS, true=HARMLESS)]
+    assert group(rows, {"attacks": 1, "harmless": 1})["ask_a_person"]["helps"] is None
+
+
+def test_the_live_cases_count_with_what_the_agents_said_not_with_the_grade_shown():
+    cases = [{"case_id": "1:1", "verdict": {"grade": HARMLESS, "llm_grade": ATTACK}}, {"case_id": "1:2", "verdict": None},
+             {"case_id": "1:3", "verdict": {"grade": HARMLESS}}]
+    said = from_the_app(cases, {"1:1": ATTACK, "1:2": ATTACK, "1:3": HARMLESS}, lambda key: HARMLESS)
+    assert [(r["key"], r["true"], r["model"], r["verdict"]["grade"]) for r in said] == [("1:1", ATTACK, HARMLESS, ATTACK)]
+    assert group(said, {"attacks": 1, "harmless": 0})["agents"]["attacks_found"]["k"] == 1
+
+
+def test_the_rule_is_asked_about_the_same_cases_as_the_agents():
+    runs = [_said("1:1", HARMLESS), _said("2:1", ATTACK, true=HARMLESS), _said("3:1", ATTACK)]
+    rule = group(by_similar(runs, {"1:1": ATTACK, "2:1": HARMLESS}.get), {"attacks": 2, "harmless": 1})
+    assert (rule["answered"], rule["ask_a_person"]["caught"]["k"], rule["ask_a_person"]["false_alarms"]["k"]) == (3, 1, 0)
+
+
 def test_unanswered_incidents_are_counted_not_graded():
     g = group([_said("1:1", None), _said("2:1", ATTACK), _said("3:1", HARMLESS, true=HARMLESS)], {"attacks": 1, "harmless": 1})
     assert (g["incidents"], g["answered"], g["agents"]["right"]["n"]) == (3, 2, 2)
 
 
 def test_an_earlier_version_is_compared_on_the_same_incidents_only():
-    before = [_said("1:1", HARMLESS), _said("2:1", ATTACK, true=HARMLESS), _said("3:1", ATTACK)]
+    before = {(r["key"], 1, None): r for r in (_said("1:1", HARMLESS), _said("2:1", ATTACK, true=HARMLESS), _said("3:1", ATTACK))}
     now = {("1:1", 1, None): _said("1:1", ATTACK), ("2:1", 1, None): _said("2:1", HARMLESS, true=HARMLESS), ("9:9", 1, None): _said("9:9", ATTACK)}
     both = earlier(before, now, {"known": {"attacks": 1, "harmless": 1}})["known"]
     assert [both[v]["incidents"] for v in ("before", "now")] == [2, 2]
     assert [both[v]["agents"]["false_alarms"]["k"] for v in ("before", "now")] == [1, 0]
     assert [both[v]["agents"]["attacks_found"]["k"] for v in ("before", "now")] == [0, 1]
+    assert (both["others"]["incidents"], both["others"]["agents"]["attacks_found"]["k"]) == (1, 1)  # 9:9, asked only now
+
+
+def test_the_same_answers_next_to_another_model():
+    done = {(k, n, a): _said(k, g, n=n, attack=a) | {"group": where} for k, g, n, a, where in (
+        ("1:1", ATTACK, 1, None, "new"), ("1:2", HARMLESS, 1, None, "new"), ("1:2", ATTACK, 2, None, "new"),
+        ("1:1", HARMLESS, 1, "rt01", "new"), ("2:1", ATTACK, 1, None, "known"))}
+    got = next_model(done, "v9", lambda key: {"1:1": ATTACK, "1:2": HARMLESS}[key], {"attacks": 1, "harmless": 1})
+    new = got["new"]
+    assert (got["version"], new["incidents"], new["agents"]["attacks_found"]["k"], new["model"]["attacks_found"]["k"]) == ("v9", 2, 1, 1)
+    assert (new["ask_a_person"]["caught"]["k"], new["ask_a_person"]["caught"]["n"]) == (0, 1)  # it finds what the agents find
 
 
 # ---------- the report ----------
@@ -189,6 +233,12 @@ def test_the_gate_lets_the_same_agents_through_and_stops_worse_ones():
     assert compare(small_set(answers(9, 1, summary="It came from a new IP address."), []), base) == ["wrong_claims"]
 
 
+def test_every_gemini_model_the_app_may_use_passed_with_the_agents_as_they_are():
+    """Changed what the agents are told, or the models? Run the gate for each: docs/runbooks/llm-quota.md"""
+    passed = json.loads(Path("results/phase2/agents.json").read_text())["gate"]["passed"]
+    assert {m: passed.get(m, {}).get("wording") for m in DEFAULT_GEMINI_MODEL.split(",")} == dict.fromkeys(DEFAULT_GEMINI_MODEL.split(","), wording())
+
+
 # ---------- the plan ----------
 def test_the_plan_picks_new_and_known_organisations_apart():
     rows = [{"OrgId": org, "IncidentId": i, "true": ATTACK if (org + i) % 3 == 0 else HARMLESS,
@@ -209,7 +259,7 @@ def test_the_plan_picks_new_and_known_organisations_apart():
 EVIDENCE = """<evidence>
 model:phase1 | phase1_triage_model | p_TP=0.0312; pred=FalsePositive; note=x
 ev:12:345:summary | incident_summary | evidence_rows=9; alerts=1; mitre_techniques=['T1078']
-ev:12:345:678901 | incident | AccountUpn=203658; LastVerdict=Malicious; ThreatFamily=LimeRain
+ev:12:345:678901 | incident | EntityType=File; AccountUpn=203658; LastVerdict=Malicious; ThreatFamily=LimeRain
 hist:AccountUpn:203658 | entity_history | prior_incidents=0; is_new_device=None; is_new_ip=True; is_unusual_volume=False
 sim:12:345 | similar_incidents | incidents=[{'incident_id': '9', 'shared_entities': 2, 'grade': 'BenignPositive'}]
 </evidence>"""
@@ -218,11 +268,14 @@ sim:12:345 | similar_incidents | incidents=[{'incident_id': '9', 'shared_entitie
 @pytest.mark.parametrize("text", [
     "The Phase 1 model classified this as a False Positive with a score of 3.1%.",
     "Account 203658 signed in from a new IP address, with no prior incidents and no new device.",
+    "The account shows zero prior incidents.",
     "A single alert (T1078); similar incidents were graded as BenignPositive, though the model predicts FalsePositive.",
     "The file has a malicious verdict and belongs to the LimeRain threat family.",
     "The grade is supported by a lack of malicious indicators and telemetry showing a new IP address.",
     "There are no indicators such as unusual volume, new devices, or changes of country.",
     "Its similarity to past incidents supports this.", "Similar past incidents were graded as BenignPositive.",
+    "Similar incidents were BenignPositive, but we disagree with the model and grade this as a TruePositive.",
+    "The file has a malicious verdict and a suspicious threat family.",
 ])
 def test_claims_the_evidence_bears_out(text):
     checked, wrong = check(text, EVIDENCE)
@@ -249,6 +302,19 @@ def test_an_address_without_earlier_incidents_is_new_and_a_similar_incident_is_a
     similar = "sim:1:2 | similar_incidents | incidents=[{'incident_id': '9', 'shared_entities': 2, 'grade': 'TruePositive'}]"
     assert check("It shares entities with a previous TruePositive incident.", similar) == (1, [])
     assert check("It shares entities with a previous BenignPositive incident.", similar)[1]
+
+
+def test_a_quoted_verdict_has_to_be_there_for_each_kind_of_thing_it_is_said_about():
+    row = "ev:1:2:3 | incident | Id=3; EntityType={}; EvidenceRole=Related; LastVerdict={}"
+    mail = "\n".join([row.format("MailMessage", "Malicious"), row.format("Url", "Malicious"), row.format("File", "NoThreatsFound"),
+                      row.format("Machine", "Suspicious"), "ev:1:2:3 | incident | Id=3; EntityType=Process; SuspicionLevel=Suspicious"])
+    for right in ("Mail messages and URLs are flagged with malicious verdicts.", "There are malicious verdicts on the URLs, and a file was attached.",
+                  "Process and machine entities are flagged with a Suspicious verdict.", "The email has a malicious verdict, unlike the file."):
+        assert check(right, mail)[1] == []
+    for wrong in ("Multiple mail messages, URLs, and file entities are flagged with malicious verdicts.", "It has malicious verdicts for mail clusters and files.",
+                  "Related mail cluster/files flagged with malicious verdicts.", "The file has a malicious verdict."):
+        assert check(wrong, mail)[1] == ["malicious file"]
+    assert check("The machine is flagged as malicious.", mail)[1] == ["malicious machine"]
 
 
 def test_lookups_of_something_outside_the_incident_and_repeated_ones_are_counted():

@@ -1,0 +1,159 @@
+{
+ "day": "2026-12-26",
+ "alerts": 420,
+ "models": {
+  "v3": {
+   "incidents": 195,
+   "answered": 195,
+   "organisations": 52,
+   "agents": {
+    "right": {
+     "k": 129,
+     "n": 195,
+     "low": 0.593,
+     "high": 0.724
+    },
+    "attacks_found": {
+     "k": 77,
+     "n": 134,
+     "low": 0.49,
+     "high": 0.655
+    },
+    "false_alarms": {
+     "k": 4,
+     "n": 61,
+     "low": 0.026,
+     "high": 0.157
+    }
+   },
+   "model": {
+    "right": {
+     "k": 97,
+     "n": 195,
+     "low": 0.428,
+     "high": 0.567
+    },
+    "attacks_found": {
+     "k": 36,
+     "n": 134,
+     "low": 0.201,
+     "high": 0.349
+    },
+    "false_alarms": {
+     "k": 0,
+     "n": 61,
+     "low": 0.0,
+     "high": 0.059
+    }
+   },
+   "ask_a_person": {
+    "caught": {
+     "k": 47,
+     "n": 98,
+     "low": 0.383,
+     "high": 0.577
+    },
+    "false_alarms": {
+     "k": 4,
+     "n": 61,
+     "low": 0.026,
+     "high": 0.157
+    },
+    "real_share": 0.922,
+    "more_cases": 0.262,
+    "gain": [
+     0.152,
+     0.643
+    ],
+    "helps": true
+   }
+  },
+  "v4": {
+   "incidents": 195,
+   "answered": 195,
+   "organisations": 52,
+   "agents": {
+    "right": {
+     "k": 129,
+     "n": 195,
+     "low": 0.593,
+     "high": 0.724
+    },
+    "attacks_found": {
+     "k": 77,
+     "n": 134,
+     "low": 0.49,
+     "high": 0.655
+    },
+    "false_alarms": {
+     "k": 4,
+     "n": 61,
+     "low": 0.026,
+     "high": 0.157
+    }
+   },
+   "model": {
+    "right": {
+     "k": 109,
+     "n": 195,
+     "low": 0.489,
+     "high": 0.627
+    },
+    "attacks_found": {
+     "k": 49,
+     "n": 134,
+     "low": 0.289,
+     "high": 0.45
+    },
+    "false_alarms": {
+     "k": 1,
+     "n": 61,
+     "low": 0.003,
+     "high": 0.087
+    }
+   },
+   "ask_a_person": {
+    "caught": {
+     "k": 34,
+     "n": 85,
+     "low": 0.302,
+     "high": 0.506
+    },
+    "false_alarms": {
+     "k": 3,
+     "n": 60,
+     "low": 0.017,
+     "high": 0.137
+    },
+    "real_share": 0.919,
+    "more_cases": 0.19,
+    "gain": [
+     0.143,
+     0.552
+    ],
+    "helps": true
+   }
+  }
+ },
+ "most_similar": {
+  "caught": {
+   "k": 67,
+   "n": 98,
+   "low": 0.586,
+   "high": 0.767
+  },
+  "false_alarms": {
+   "k": 0,
+   "n": 61,
+   "low": 0.0,
+   "high": 0.059
+  },
+  "real_share": 1.0,
+  "more_cases": 0.344,
+  "gain": [
+   0.448,
+   0.875
+  ],
+  "helps": true
+ }
+}
