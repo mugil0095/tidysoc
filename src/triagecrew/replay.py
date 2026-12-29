@@ -20,8 +20,10 @@ def first_alert_order(path: Path, limit: int | None = None) -> pl.DataFrame:
 
 
 def replay(cases: CaseStore, path: Path, speed: float = 0, limit: int | None = None) -> int:
-    order = first_alert_order(path, limit)
+    order, queued = first_alert_order(path, limit), {j["case_key"] for j in cases.jobs()}
     for org, inc, _ in order.iter_rows():
+        if f"{org}:{inc}" in queued:  # no pause for it: after a restart the new ones come at once
+            continue
         cases.enqueue((str(org), str(inc)), source="replay")
         if speed > 0:
             time.sleep(1 / speed)

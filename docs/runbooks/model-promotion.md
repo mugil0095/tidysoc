@@ -20,9 +20,8 @@ Everything else here is read-only and anyone can look (Model page).
 - The worker scores every new incident with the candidate too; the candidate never routes, closes or audits
   anything. The Model page shows agreement, routes that would change and accuracy on people's labels (GUIDE incidents only).
 - The promotion check needs 200 shadowed live incidents. On the Space the replay stops at `REPLAY_LIMIT`
-  incidents: raise it by at least 200 (Space settings, Variables, for example 200 -> 400). The replay walks the
-  incidents it already queued first (20 s each at the default speed), so new ones start after about
-  `old limit x 20 s` (67 min for 200). Crew-routed incidents use the Gemini free quota (see `llm-quota.md`).
+  incidents: raise it by at least 200 (Space settings, Variables, for example 200 -> 400). The replay goes on with the
+  new ones, one every 20 s at the default speed (67 min for 200). Crew-routed incidents use the Gemini free quota (see `llm-quota.md`).
 - `Shadow: off (could not load candidate ...)` on the status line: the candidate failed to load or its golden check.
   It is not retried and cannot collect shadow incidents; fix it and ship it as a new version.
 
@@ -44,7 +43,8 @@ Everything else here is read-only and anyone can look (Model page).
    model ships as a new version (step 1).
 3. Within 30 s the status line shows the restored version; `model_rolled_back` is in the audit trail.
 4. If the status line says `Worker: failed` (a worker that could not load the production model at start has no
-   model to keep), restart the Space after the rollback (Space settings, Restart) so it starts on the restored one.
+   model to keep), it starts on the restored one at its next try, within 10 minutes. Restarting the Space (Space
+   settings, Restart) is only faster.
 5. Refused with "folder ... is not on this server": that release no longer ships the older model. Redeploy a commit
    that has its folder, or promote a new candidate.
 
