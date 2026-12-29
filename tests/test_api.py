@@ -772,4 +772,4 @@ def test_model_health_recommends_a_retrain_on_drift_or_200_new_labels(env, monke
                         "reasons": ["200 new labels from people since v1 became production"]}
     for i in range(600):  # every incident TruePositive: the predicted mix has moved
         cases.add_scored(f"1:{i}", "TruePositive", 0.9, [float(rng.poisson(3))], "v1")
-    assert advice()["reasons"][1].startswith("drift: predicted-grade mix PSI")
+    assert advice()["reasons"][1] == "recent alerts look different from its training data"  # shown to visitors as it is

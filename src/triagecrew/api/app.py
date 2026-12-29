@@ -329,12 +329,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
                   and int(lb["case_id"].split(":", 1)[0]) < FIRST_UPLOAD_ORG)
         reasons = [f"{new} new labels from people since {model['version']} became production"] \
             if new >= RETRAIN_LABELS else []
-        if health["level"] == "drift":
-            worst = max(health["features"], key=lambda f: f["psi"], default=None)
-            if worst is None or health["pred_psi"] >= worst["psi"]:
-                reasons.append(f"drift: predicted-grade mix PSI {health['pred_psi']:.2f}")
-            else:
-                reasons.append(f"drift: {worst['feature']} PSI {worst['psi']:.2f}")
+        if health["level"] == "drift":  # what changed is in `health`
+            reasons.append("recent alerts look different from its training data")
         return {"recommended": bool(reasons), "reasons": reasons, "new_labels": new, "min_labels": RETRAIN_LABELS}
 
     @app.get("/model/shadow")
