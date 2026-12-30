@@ -7,6 +7,7 @@ from triagecrew.data.columns import ENTITY_COLS, INCIDENT_KEY, MISSING_IDS, TP, 
 
 MIN_SHARED = 2  # a single shared value can be a server or an address that everybody uses
 TIME = pl.col("Timestamp").cast(pl.String).str.to_datetime(TS_FORMAT, strict=False)
+SOON = pl.col("began") <= pl.col("last") + pl.duration(days=1)  # of alike(): at most a day after the last trace that both share
 
 
 def _values(rows: pl.LazyFrame) -> pl.LazyFrame:

@@ -215,6 +215,26 @@ def test_the_table_on_trust_names_the_range_of_every_group():
     assert rows[2].endswith("| 94.0% (7) | 94.0% (7) |") and rows[-1].endswith("| 1.4% (9) | 1.4% (9) |")
 
 
+def test_closed_cases_that_come_back_are_counted_for_both_ways_of_grading():
+    from scripts.write_results import render_found
+
+    def n(cases, attacks, most=1, there=1):
+        return {"cases": cases, "attacks": attacks, "most_in_one_organisation": most, "attacks_there": there}
+    rows = render_found({
+        "model": "v4", "incidents": 4000, "attacks": 1000, "missed": 100, "closed_by_model": 7,
+        "spot_checks": {"checks": 40, "found": 9, "found_at_random": 1},
+        "every": {"asked": n(40, 10), "closed": n(2000, 50), "linked": n(10, 8), "similar": n(20, 12, 5, 6) | {"most_at_once": 3},
+                  "later": n(9, 2)},
+        "only_seen": {"asked": n(30, 6), "closed": n(2100, 54), "linked": n(8, 6), "similar": n(10, 4, 5, 2) | {"most_at_once": 2},
+                      "later": n(0, 0)}})
+    assert rows[0].startswith("**Attacks among the closed cases**") and "50 of them are in cases that close" in rows[0]
+    assert [row.split(" | ", 1)[1] for row in rows if row.startswith("| ") and "People" not in row] == [
+        "40 (1.0%), 25.0% attacks | 30 (0.8%), 20.0% attacks |", "10 (0.2%), 80.0% attacks | 8 (0.2%), 75.0% attacks |",
+        "20 (0.5%), 60.0% attacks | 10 (0.2%), 40.0% attacks |", "40.0% attacks | 40.0% attacks |", "3 | 2 |",
+        "5.0%, 3.0% | 5.4%, 4.4% |"]
+    assert "9 more would come back in the first column, 2 of them real attacks" in rows[-1]
+
+
 def test_the_numbers_on_the_pages_are_the_ones_in_results():
     from scripts.write_results import PAGES, START0, WEB, fill, web_facts
     pages = [p.read_text(encoding="utf-8") for p in PAGES]
@@ -230,6 +250,7 @@ def test_after_a_promotion_only_live_has_to_change(monkeypatch, live, f1, closed
     assert f"Macro-F1 **{f1}**" in readme and f"**{closed}** of incidents" in readme and f"those of {live}, which runs" in readme
     assert f"it has never seen** ({live}, the same test split" in card and f" {closed} |" in card
     assert f"{web['autoclosed_share']:.1%}" == closed and f"the first two rules bring {asked} of the missed attacks to" in readme
+    assert ("Some come back" in readme) == (live == "v4")  # counted for one model (scripts/found_attacks.py)
     # the agents were tested next to one model, whichever is live
     assert "only 2 of 52 attacks that v3 missed" in readme and web["rescued"] == {"k": 2, "n": 52, "model": "v3"}
     assert "on 49 of 60 incidents, v3's on 52;" in readme and "on 77 of 125, v3's on 67 and v4's on 82." in readme

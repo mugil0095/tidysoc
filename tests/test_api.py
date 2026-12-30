@@ -494,10 +494,10 @@ def test_visitors_see_which_attack_a_case_is_most_like(api):
     cases.create("5:6", "5", "6")
     cases.update("5:6", status="closed_no_action")
     cases.audit("5:6", "routed_to_crew", pred="BenignPositive", route="fast_path", similar_attack={"attack": "5:4", "shared": 3})
-    assert cases.hand_over("5:6", "similar_attack", attack="5:4", shared=3)
+    assert cases.hand_over("5:6", "similar_attack", attack="5:4", shared=3, case=True)
     routed, handed = (json.loads(e["detail_json"]) for e in client.get("/cases/5:6", headers=tok(GUEST, "viewer")).json()["audit"])
     assert routed["similar_attack"] == {"attack": "5:4", "shared": 3}  # why the agents looked at it at all
-    assert handed == {"reason": "similar_attack", "attack": "5:4", "shared": 3}
+    assert handed == {"reason": "similar_attack", "attack": "5:4", "shared": 3, "case": True}
 
 
 def test_nobody_grades_someone_elses_upload(api):

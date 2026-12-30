@@ -17,7 +17,8 @@ Analysts, approvers and admins can do that, and whoever uploaded the alerts for 
   (`attack` in the audit trail). Graded as a real attack, the case goes back to the agents, who look for an action.
 - `similar_attack`: it looks harmless to the model, but the most similar earlier incident was a real attack (`attack` in the
   audit trail; `shared` counts the identifiers of accounts, devices, addresses and files that both have). In our tests about
-  half of these were attacks. Read what the agents found, and grade it: a real attack goes back to them for an action.
+  half of these were attacks, fewer where people had graded little. Read what the agents found, if they looked at it, and grade
+  it: a real attack goes back to them for an action.
 - `model_unsure`: it looks harmless to the model, but not clearly: the chance of a real attack is 30% or more. In our tests about
   a third of these were attacks. Deal with it like `similar_attack`.
 - `disagrees_with_model`: the agents are confident that the model is wrong. Graded as a real attack, it goes back to them too.
@@ -25,8 +26,8 @@ Analysts, approvers and admins can do that, and whoever uploaded the alerts for 
 
 **A closed case was a real attack after all:** grade it as one, on its page or under Spot-checks. The agents investigate it
 again (`reopened` in the audit trail). They cannot change a person's grade, only propose an action that fits it, which then needs
-the usual approval. Closed cases of the same organisation that share an alert with it are handed to a person (`linked_attack`),
-unless a person has graded them.
+the usual approval. Closed cases of the same organisation that share an alert with it (`linked_attack`), or for which it is the
+most similar earlier incident and at most about a day old (`similar_attack`), are handed to a person, unless a person has graded them.
 
 **A case that came with its grade (`closed_by_person`, reason `graded_in_file`):** the agents left it alone, so it has no
 verdict and no action. Grade it as a real attack on its page if they should look for one after all.

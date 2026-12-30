@@ -19,6 +19,24 @@ def make_evidence():
     return _evidence
 
 
+@pytest.fixture
+def evidence(tmp_path, monkeypatch):
+    """evidence(live, history, uploaded): the rows that the worker compares incidents with; none at first."""
+    import triagecrew.crew.cli as cli
+    import triagecrew.ingest as ingest
+
+    folder = tmp_path / "evidence"
+    monkeypatch.setattr(cli, "PROCESSED", folder)
+    monkeypatch.setattr(ingest, "UPLOADS", folder / "uploads")
+    (folder / "uploads").mkdir(parents=True)
+
+    def write(live=(), history=(), uploaded=()):
+        for rows, file in ((live, "evidence_live"), (history, "evidence_history"), (uploaded, "uploads/a")):
+            _evidence(list(rows)).write_parquet(folder / f"{file}.parquet")
+    write()
+    return write
+
+
 TABLES = (*re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA),  # every store table, new ones included
           "checkpoints", "checkpoint_writes", "checkpoint_blobs", "checkpoint_migrations")
 

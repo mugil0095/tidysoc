@@ -95,7 +95,7 @@ export function Upload({ session }: { session: Session }) {
               <p><b>From Microsoft Defender:</b> what Microsoft Graph returns for <span className="mono">/security/incidents?$expand=alerts&$top=50</span>, saved as a JSON file.</p>
               <p><b>From any other tool:</b> a CSV file with the columns {f.required.join(", ")}. The other columns of Microsoft’s GUIDE dataset are optional.</p>
               <p><b>Incidents your team has graded:</b> the model learns from them, and the agents leave them alone. Include the real attacks: from harmless ones alone it learns to miss attacks. In Defender the grade is the classification. In a CSV file it is the column IncidentGrade, with TruePositive, BenignPositive or FalsePositive on every row of the incident.</p>
-              <p>Give every alert its own AlertId. When you find that an incident was a real attack, closed ones that share an alert with it come back to you. Later ones that are most like it wait for you too, even if the model sees no attack in them. So do those where the model is not sure.</p>
+              <p>Give every alert its own AlertId. When you find that an incident was a real attack, closed ones come back to you: those that share an alert with it, and those that are most like it and began at most a day later. New ones that are most like it wait for you too, even if the model sees no attack in them. So do those where the model is not sure.</p>
               <p>Later you can upload your next export as it is. Rows you sent before count once. A finished incident with new alerts is checked again, unless a person has already decided it.</p>
               <pre tabIndex={0} role="region" aria-label="Example file">{f.template}</pre>
               <p className="two">

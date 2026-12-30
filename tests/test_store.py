@@ -429,10 +429,12 @@ def test_only_cases_that_closed_without_a_person_are_handed_over_for_another_att
         s.create(f"1:{i + 2}", "1", str(i + 2))
         s.update(f"1:{i + 2}", status=status)
     s.add_label("1:4", "BenignPositive", "carol", "analyst", "spot_check")  # a person looked at this one
+    s.create("11:2", "11", "2", "auto_closed")
+    assert s.closed("1") == ["2", "3"]
     for _ in range(2):  # a second time changes nothing
         handed = [s.hand_over(f"1:{i}", LINKED, attack=attack) for i in range(2, 9)]
     assert handed == [False] * 7 and [c["case_id"] for c in s.list_cases("escalated")] == ["1:2", "1:3"]
-    assert {c["reason"] for c in s.list_cases("escalated")} == {LINKED}
+    assert {c["reason"] for c in s.list_cases("escalated")} == {LINKED} and s.closed("1") == []
     [entry] = s.audit_log("1:2")
     assert entry["event"] == "escalated" and json.loads(entry["detail_json"]) == {"reason": LINKED, "attack": attack}
 
@@ -454,7 +456,9 @@ def test_people_find_an_attack_with_their_latest_grade_or_an_approved_action(url
             s.add_label(case, g, "carol", "analyst", "correction")
     for case in ("1:4", "1:5"):
         s.add_action(case, "contain_account", "AccountUpn", "A", "alice")
+    s.add_label("11:1", attack, "carol", "analyst", "correction")
     assert s.attacks_found([f"1:{i}" for i in range(1, 7)]) == ["1:1", "1:3", "1:4"] and s.attacks_found([]) == []
+    assert sorted(s.found("1")) == ["1", "3", "4"]
 
 
 def test_the_least_sure_of_every_few_cases_that_closed_without_a_person(url):

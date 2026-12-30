@@ -1,20 +1,78 @@
 {
   "model": "v4",
+  "incidents": 303220,
   "attacks": 62540,
   "missed": 8311,
-  "closed": {
-    "cases": 228860,
-    "attacks": 3086,
-    "attacks_by_model": 474
-  },
+  "closed_by_model": 474,
   "spot_checks": {
     "checks": 4554,
     "found": 418,
     "found_at_random": 61
   },
-  "linked": {
-    "cases": 204,
-    "attacks": 172,
-    "most_in_one_organisation": 20
+  "every": {
+    "asked": {
+      "cases": 1959,
+      "attacks": 560,
+      "most_in_one_organisation": 188,
+      "attacks_there": 42
+    },
+    "closed": {
+      "cases": 228860,
+      "attacks": 3086,
+      "most_in_one_organisation": 12082,
+      "attacks_there": 155
+    },
+    "linked": {
+      "cases": 204,
+      "attacks": 172,
+      "most_in_one_organisation": 20,
+      "attacks_there": 19
+    },
+    "similar": {
+      "cases": 1286,
+      "attacks": 809,
+      "most_in_one_organisation": 89,
+      "attacks_there": 45,
+      "most_at_once": 15
+    },
+    "later": {
+      "cases": 104,
+      "attacks": 3,
+      "most_in_one_organisation": 45,
+      "attacks_there": 0
+    }
+  },
+  "only_seen": {
+    "asked": {
+      "cases": 1277,
+      "attacks": 276,
+      "most_in_one_organisation": 125,
+      "attacks_there": 31
+    },
+    "closed": {
+      "cases": 229542,
+      "attacks": 3370,
+      "most_in_one_organisation": 12055,
+      "attacks_there": 158
+    },
+    "linked": {
+      "cases": 176,
+      "attacks": 148,
+      "most_in_one_organisation": 16,
+      "attacks_there": 15
+    },
+    "similar": {
+      "cases": 270,
+      "attacks": 99,
+      "most_in_one_organisation": 30,
+      "attacks_there": 4,
+      "most_at_once": 5
+    },
+    "later": {
+      "cases": 3,
+      "attacks": 0,
+      "most_in_one_organisation": 2,
+      "attacks_there": 0
+    }
   }
 }

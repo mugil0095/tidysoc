@@ -46,7 +46,7 @@ UPLOADS_A_DAY, INCIDENTS_A_FILE = 5, 50
 GUEST = "public:guest"  # every visitor of the public demo; ":" is never in a Hugging Face user name
 PUBLIC_DETAIL = {"pred", "p_TP", "top_features", "route", "own_grades", "flagged", "evidence_items", "grade", "llm_grade",
                  "confidence", "action", "target", "approvers_needed", "approve", "reason", "status", "because", "rows",
-                 "decided", "attack", "shared", "similar_attack"}
+                 "decided", "attack", "shared", "case", "similar_attack"}
 DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 

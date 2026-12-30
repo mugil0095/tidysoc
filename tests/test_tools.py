@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -8,7 +9,7 @@ T0 = "2024-06-04T06:00:00.000Z"
 
 
 def _ts(minute):
-    return f"2024-06-04T{6 + minute // 60:02d}:{minute % 60:02d}:00.000Z"
+    return f"{datetime(2024, 6, 4, 6) + timedelta(minutes=minute):%Y-%m-%dT%H:%M:00.000Z}"
 
 
 def _row(inc, alert, rid, minute, **kw):

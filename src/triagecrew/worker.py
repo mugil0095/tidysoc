@@ -14,6 +14,7 @@ import traceback
 import uuid
 from pathlib import Path
 
+from triagecrew.crew.cli import _like_attacks
 from triagecrew.crew.graph import TP, kept_status, no_proposal_yet, run_case
 from triagecrew.crew.store import (
     ACTIVITY,
@@ -178,6 +179,11 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         elif (found and cases.hand_over(case_id, LINKED, attack=found[0])) or (
                 similar and cases.hand_over(case_id, SIMILAR, **similar)) or (unsure and cases.hand_over(case_id, UNSURE)):
             status = "escalated"
+        # like an attack that people found: this one, if it has just closed, or after their answer here those that closed before
+        closed = [i for i in cases.closed(key[0]) if case_id in found or i == key[1]]
+        for case, attack in _like_attacks(key[0], closed, cases.found(key[0])).items():
+            if cases.hand_over(case, SIMILAR, **attack) and case == case_id:
+                status = "escalated"
         cases.finish_job(job["job_id"], "done", status)
         # what came in meanwhile: add_alerts(), grade_again() and attack_found() pass over a job that is being worked on
         graded = bool(cases.labels(case_id))  # counts for the next step, though the model is not told

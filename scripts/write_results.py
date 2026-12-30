@@ -272,7 +272,7 @@ def render_phase4(results: Path = R4) -> str:
         out += ["", *render_unsure(json.loads(unsure.read_text()))]
     found = results / "found_attacks.json"
     if found.exists():
-        out += ["", render_found(json.loads(found.read_text()))]
+        out += ["", *render_found(json.loads(found.read_text()))]
     return "\n".join(out)
 
 
@@ -312,18 +312,43 @@ def render_stress(s: dict) -> list[str]:
         "threshold has to be chosen again on recent incidents that people graded."]
 
 
-def render_found(f: dict) -> str:
+def in_the_end(c: dict) -> int:
+    """`c`: one of the two counts of scripts/found_attacks.py. The attacks that closed without a question and never come back."""
+    return c["closed"]["attacks"] - c["linked"]["attacks"] - c["similar"]["attacks"]
+
+
+def render_found(f: dict) -> list[str]:
     """What people find among the cases that closed without them (scripts/found_attacks.py)."""
-    c, s, linked = f["closed"], f["spot_checks"], f["linked"]
-    return (
+    c, s, both, later = f["every"]["closed"], f["spot_checks"], (f["every"], f["only_seen"]), f["every"]["later"]
+
+    def row(name: str, cell) -> str:
+        return f"| {name} | {' | '.join(cell(c) for c in both)} |"
+
+    def cases(what: str):
+        return lambda c: f"{c[what]['cases']:,} ({_pct(c[what]['cases'] / f['incidents'])}), {_pct(c[what]['attacks'] / c[what]['cases'])} attacks"
+    return [
         f"**Attacks among the closed cases** (`python -m scripts.found_attacks`, with {f['model']}). The model grades {f['missed']:,} of "
         f"the {f['attacks']:,} real attacks as harmless. With both rules above, {c['attacks']:,} of them are in cases that close without a "
-        f"person: {c['attacks_by_model']:,} closed by the model, the others by the agents, which keep its grade. People check {100 * s['checks'] / c['cases']:.0f}% of those cases, half "
-        f"at random and half where the model was least sure. These {s['checks']:,} checks find {s['found']:,} of the attacks; as "
-        f"many random ones would find {s['found_at_random']:,}. Closed cases that share an alert with an attack people know of "
-        f"come back to a person too: {linked['cases']:,} cases, {linked['attacks']:,} of them real attacks "
-        f"({linked['most_in_one_organisation']:,} of the cases are at one organisation). Both numbers assume that the agents "
-        "never question the model's grade, the second one also that people confirm every attack they get to see.")
+        f"person: {f['closed_by_model']:,} closed by the model, the others by the agents, which keep its grade. People check "
+        f"{100 * s['checks'] / c['cases']:.0f}% of those cases, half at random and half where the model was least sure. These "
+        f"{s['checks']:,} checks find {s['found']:,} of the attacks; as many random ones would find {s['found_at_random']:,}.", "",
+        "When people find an attack, closed cases come back to them: those that share an alert with it, and those for which it is the "
+        "most similar earlier incident of all that the app knows, graded or not. What this finds depends on the grades there are. In the "
+        "first column people graded every earlier incident, as in the tables above. In the second the app knows only the test incidents, "
+        "and people grade only those that reach them. At a real company the app sees more incidents than in the second column, and people "
+        "grade fewer than in the first:", "",
+        "| | People graded every earlier incident | People grade only what reaches them |", "|---|---|---|",
+        row("Not closed at first: the model was sure, but the most similar graded incident was an attack", cases("asked")),
+        row("Back because of a shared alert", cases("linked")),
+        row("Back because the most similar earlier incident was found to be an attack", cases("similar")),
+        row("The last row without the organisation that has the most", lambda c: "{} attacks".format(_pct(
+            (c["similar"]["attacks"] - c["similar"]["attacks_there"]) / (c["similar"]["cases"] - c["similar"]["most_in_one_organisation"])))),
+        row("Most cases that one attack brings back in that way", lambda c: f"{c['similar']['most_at_once']}"),
+        row("Real attacks that close without a question: at first, in the end", lambda c: ", ".join(
+            _pct(n / f["attacks"]) for n in (c["closed"]["attacks"], in_the_end(c)))), "",
+        "In that way a case comes back only if it began at most a day after the last trace that both share (an account, a device, an "
+        f"address or a file). Without this limit {later['cases']:,} more would come back in the first column, {later['attacks']:,} of them real "
+        "attacks. All this assumes that the agents never question the model's grade, and that people confirm every attack they get to see."]
 
 
 def render_similar(s: dict) -> list[str]:
@@ -454,6 +479,12 @@ def render_headline() -> str:
     unsure = load(R4 / "unsure.json")
     rules = unsure["models"][LIVE]
     asked, missed = both_rules(rules), rules["asked"]["attacks_missed"]
+    found = load(R4 / "found_attacks.json")
+    back = "" if found["model"] != LIVE else (
+        " Some come back when people find an attack that shares an alert with them or is most like them, which leaves {}. All this counts "
+        "on a grade for every earlier incident. If people grade only what reaches them, {} close without a question, and {} in the end.").format(*(
+            _pct(n / found["attacks"]) for n in (
+                in_the_end(found["every"]), found["only_seen"]["closed"]["attacks"], in_the_end(found["only_seen"]))))
     org, quiet = today["by_organisation"]["most"], today["noise"]["50"]
     return "\n".join([
         "| Question | Measured answer |",
@@ -497,7 +528,7 @@ def render_headline() -> str:
         f"sure of one. If people take a day to grade an incident, the first two rules bring {_pct(asked['attacks'] / missed)} of the missed "
         f"attacks to a person. That is {_pct(asked['cases'] / m['test_incidents'])} more incidents to look at, and "
         f"{_pct(asked['attacks'] / asked['cases'])} of them are attacks. The other missed ones, {_pct((missed - asked['attacks']) / rules['attacks'])} "
-        "of all real attacks, close without a question.",
+        f"of all real attacks, close without a question.{back}",
         f"- The {_pct(limit)} limit holds on the whole test set, not for every organisation "
         f"({org['closed']} of {org['attacks']} real attacks closed in the worst-hit one) or every stretch of time: in the first "
         f"{w['first']:,} replayed incidents, {early} of {a['n']} real attacks "

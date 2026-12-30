@@ -57,6 +57,7 @@ UNSURE = "model_unsure"  # or: the model sees no attack, but gives it a real cha
 GRADED = "graded_in_file"  # why a person has closed a case from the start: it came with their grade
 GRADINGS = ("routed_to_crew", "auto_closed", "graded_again", "graded_before")  # the audit events that carry the model's grade
 COMPARED = "compared"  # one more, never shown as the case's grade: what the model says now of a case that people dealt with
+UNSEEN = "status IN ('auto_closed', 'closed_no_action') AND case_id NOT IN (SELECT case_id FROM labels)"  # closed by no person
 
 
 def learned(grades: int) -> int:
@@ -273,7 +274,7 @@ class CaseStore:
 
     def attack_found(self, case_id: str) -> None:
         """After a person called the case a real attack, or approved an action on it. Its job runs whatever its status:
-        the worker also looks for closed cases that share an alert with it."""
+        the worker also looks for closed cases that share an alert with it or are most like it."""
         self.run_again(case_id, FOUND)  # first: should this process die here, the worker reopens the case
         self.reopen(case_id)
 
@@ -281,17 +282,28 @@ class CaseStore:
         """Those among them that people found to be real attacks: by their latest grade, else by an approved action."""
         if not case_ids:
             return []
-        some = f"case_id IN ({', '.join('?' * len(case_ids))})"
-        grades = {r["case_id"]: "TruePositive" for r in self._rows(f"SELECT case_id FROM actions WHERE {some}", tuple(case_ids))}
+        found = self._found(f"case_id IN ({', '.join('?' * len(case_ids))})", *case_ids)
+        return [c for c in case_ids if c in found]
+
+    def found(self, org_id: str) -> list[str]:
+        """The incidents of an organisation that people found to be real attacks."""
+        return [c.split(":")[1] for c in self._found("case_id LIKE ?", f"{org_id}:%")]
+
+    def _found(self, some: str, *values: str) -> list[str]:
+        grades = {r["case_id"]: "TruePositive" for r in self._rows(f"SELECT case_id FROM actions WHERE {some}", values)}
         grades |= {r["case_id"]: r["grade"] for r in self._rows(
-            f"SELECT case_id, grade FROM labels WHERE {some} ORDER BY seq", tuple(case_ids))}
-        return [c for c in case_ids if grades.get(c) == "TruePositive"]
+            f"SELECT case_id, grade FROM labels WHERE {some} ORDER BY seq", values)}
+        return [c for c, grade in grades.items() if grade == "TruePositive"]
+
+    def closed(self, org_id: str) -> list[str]:
+        """The incidents of an organisation whose cases closed without a person ever looking at them."""
+        return [r["incident_id"] for r in self._rows(
+            f"SELECT incident_id FROM cases WHERE org_id = ? AND {UNSEEN} ORDER BY created_at", (org_id,))]
 
     def hand_over(self, case_id: str, reason: str, **attack) -> bool:
         """A case that closed without a person ever looking at it waits for one now. `reason`: what it has to do with which
         `attack` (LINKED, SIMILAR), or UNSURE. True if it did close that way."""
-        handed = self._x("UPDATE cases SET status = 'escalated', reason = ?, updated_at = ? WHERE case_id = ? AND status "
-                         "IN ('auto_closed', 'closed_no_action') AND case_id NOT IN (SELECT case_id FROM labels)",
+        handed = self._x(f"UPDATE cases SET status = 'escalated', reason = ?, updated_at = ? WHERE case_id = ? AND {UNSEEN}",
                          (reason, time.time(), case_id)) == 1
         if handed:
             self.audit(case_id, "escalated", reason=reason, **attack)

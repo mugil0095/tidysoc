@@ -93,6 +93,16 @@ earlier grade instead would be wrong about every second time ([results.md](resul
 customer too, from the first incidents they grade. **Cost:** people look at 1 to 2% more incidents, and it only finds attacks that
 resemble one that people have graded before.
 
+Often the similar case has closed before anybody grades the attack. So when people find an attack, the closed cases for which it is
+the most similar earlier incident come back to them. The first idea was to compare with graded incidents only, as above. Tested
+where people grade only what reaches them, that brought back about twice as many cases, but not many more attacks, and sometimes
+dozens of cases after one answer. So every earlier incident counts here: if the most similar one has closed too, the case stays
+closed until people find that one to be an attack. It also stays closed if it began more than a day after the last trace that both
+share. Such cases were hardly ever attacks, in the first test days and in the last. After an attack that the model itself had missed
+they more often are, but people find few of those, and most of what lifting the limit for them brought back was harmless. **Cost:**
+up to half a percent more incidents for people. The gain is large only where people grade much of what comes in
+([results.md](results.md#next-model-and-drift)).
+
 ### 11. A person is asked when the model is not sure
 The likeliest of the three grades counts, so an incident with a 45% chance of an attack could close as harmless. Now a person sees it
 from a chance of 30% on, after the agents have looked at it. A first look at all the test data had suggested that limit, but numbers

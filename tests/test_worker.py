@@ -13,6 +13,7 @@ import pytest
 
 from tests.fakes import FakeGuardClient, FakeStore, decide
 from tests.test_crew_graph import BP, CONTAIN, FINISH, TP
+from tests.test_tools import _row
 from triagecrew.crew.graph import NotCounted, case_summary, run_case
 from triagecrew.crew.graph import decide as graph_decide
 from triagecrew.crew.store import (
@@ -30,6 +31,8 @@ from triagecrew.crew.store import (
 )
 from triagecrew.llm.client import LLMUnavailable
 from triagecrew.worker import ASK_FROM, ProductionModel, ShadowModel, process, run
+
+pytestmark = pytest.mark.usefixtures("evidence")
 
 
 def info_for(fast_keys, linked=()):
@@ -458,6 +461,43 @@ def test_an_incident_that_shares_an_alert_with_a_found_attack_does_not_close_by_
     assert take(cases, graph, model) == "escalated" and llm.calls == len(answers)
     assert cases.get("1:2")["reason"] == LINKED and cases.jobs()[0]["reason"] == "escalated"
     assert all("linked" not in user for _, user, _ in llm.prompts)  # the agents are not told
+
+
+def alike(*incidents):
+    """Evidence of incidents that began one after the other and have everything in common."""
+    return [_row(i, i, i, i) | {"AccountUpn": "A", "DeviceId": "D"} for i in incidents]
+
+
+def test_closed_cases_come_back_when_the_incident_they_are_most_like_turns_out_to_be_an_attack(env, evidence):
+    graph, cases, llm = env([])
+    evidence(alike(1, 2, 3, 4))
+    model = info_for({"1:1", "1:2", "1:3", "1:4"})
+    for i in "1234":
+        assert take(cases, graph, model, ("1", i)) == "auto_closed"
+    for attack, like in (("1:1", "1:2"), ("1:2", "1:3")):  # each answer leads to the next one, not to all of them at once
+        cases.add_action(attack, "contain_account", "AccountUpn", "A", "alice")
+        cases.update(attack, status="actioned")
+        for _ in range(2):  # a second time changes nothing
+            cases.attack_found(attack)
+            assert take(cases, graph, model, attack.split(":")) == "actioned"
+            [back] = cases.list_cases("escalated")
+            assert (back["case_id"], back["reason"]) == (like, SIMILAR)
+        [*_, said] = cases.audit_log(like)
+        assert json.loads(said["detail_json"]) == {"reason": SIMILAR, "attack": attack, "shared": 2, "case": True}
+    cases.record_grades({"1:3": BP.grade}, "carol", "analyst", "correction")
+    assert cases.get("1:3")["status"] == "closed_by_person" and cases.get("1:4")["status"] == "auto_closed"
+    assert llm.calls == 0 and not cases.jobs("queued")
+
+
+@pytest.mark.parametrize("answers", [[], [FINISH, BP]])
+def test_an_incident_most_like_a_found_attack_does_not_close_by_itself(env, evidence, answers):
+    graph, cases, llm = env(answers)
+    evidence(alike(1, 2))
+    cases.add_label("1:1", TP.grade, "carol", "analyst", "correction")
+    fast = info_for({"1:2"})
+    model = (lambda key, features=False: fast(key, features) | {"route": "crew"}) if answers else fast
+    assert take(cases, graph, model) == "escalated" and llm.calls == len(answers)
+    assert cases.get("1:2")["reason"] == SIMILAR and cases.jobs()[0]["reason"] == "escalated"
 
 
 LIKE = {"attack": "1:77", "shared": 3}  # the most similar earlier incident was a real attack

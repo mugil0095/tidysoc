@@ -15,14 +15,14 @@ import polars as pl
 from scripts.stress import closed
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP
 from triagecrew.score import load_bundle
-from triagecrew.similar import TIME, alike, similar_attacks
+from triagecrew.similar import SOON, TIME, alike, similar_attacks
 
 HOURS = (0, 4, 8, 24)
 AT_ONCE = 500  # incidents compared at a time: a large organisation has 10,000 with the same address
 
 
 def hits(live: pl.LazyFrame, history: pl.LazyFrame, hours: tuple = HOURS) -> pl.DataFrame:
-    """The incidents of `live` that the rule hands to a person, by the `hours` until a grade counts."""
+    """The incidents of `live` that the rule hands to a person and the attack they are like, by the `hours` until a grade counts."""
     out = []
     for some in live.select(INCIDENT_KEY).unique().sort(INCIDENT_KEY).collect().iter_slices(AT_ONCE):
         here = pl.col("OrgId").is_between(pl.lit(some["OrgId"].min()), pl.lit(some["OrgId"].max()))  # both files are sorted by it
@@ -31,7 +31,7 @@ def hits(live: pl.LazyFrame, history: pl.LazyFrame, hours: tuple = HOURS) -> pl.
         pairs = alike(live.filter(here).join(some.lazy(), on=INCIDENT_KEY), graded).join(theirs, on=["OrgId", "IncidentId_other"])
         pairs = pairs.collect().lazy()
         out += [similar_attacks(pairs.filter(pl.col("theirs") + pl.duration(hours=h) <= pl.col("began"))).select(
-            *INCIDENT_KEY, hours=pl.lit(h)).collect() for h in hours]
+            *INCIDENT_KEY, "IncidentId_other", soon=SOON, hours=pl.lit(h)).collect() for h in hours]
     return pl.concat(out)
 
 

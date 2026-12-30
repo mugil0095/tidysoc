@@ -131,7 +131,20 @@ GUIDE's training and test files cover the same weeks. Trained on earlier days on
 
 With both rules (v4, a grade counts after 24 hours) people look at 15,167 more incidents (5.0%), and 34.4% of these are attacks. 4.9% of the real attacks then close without a question to a person, instead of 13.3%.
 
-**Attacks among the closed cases** (`python -m scripts.found_attacks`, with v4). The model grades 8,311 of the 62,540 real attacks as harmless. With both rules above, 3,086 of them are in cases that close without a person: 474 closed by the model, the others by the agents, which keep its grade. People check 2% of those cases, half at random and half where the model was least sure. These 4,554 checks find 418 of the attacks; as many random ones would find 61. Closed cases that share an alert with an attack people know of come back to a person too: 204 cases, 172 of them real attacks (20 of the cases are at one organisation). Both numbers assume that the agents never question the model's grade, the second one also that people confirm every attack they get to see.
+**Attacks among the closed cases** (`python -m scripts.found_attacks`, with v4). The model grades 8,311 of the 62,540 real attacks as harmless. With both rules above, 3,086 of them are in cases that close without a person: 474 closed by the model, the others by the agents, which keep its grade. People check 2% of those cases, half at random and half where the model was least sure. These 4,554 checks find 418 of the attacks; as many random ones would find 61.
+
+When people find an attack, closed cases come back to them: those that share an alert with it, and those for which it is the most similar earlier incident of all that the app knows, graded or not. What this finds depends on the grades there are. In the first column people graded every earlier incident, as in the tables above. In the second the app knows only the test incidents, and people grade only those that reach them. At a real company the app sees more incidents than in the second column, and people grade fewer than in the first:
+
+| | People graded every earlier incident | People grade only what reaches them |
+|---|---|---|
+| Not closed at first: the model was sure, but the most similar graded incident was an attack | 1,959 (0.6%), 28.6% attacks | 1,277 (0.4%), 21.6% attacks |
+| Back because of a shared alert | 204 (0.1%), 84.3% attacks | 176 (0.1%), 84.1% attacks |
+| Back because the most similar earlier incident was found to be an attack | 1,286 (0.4%), 62.9% attacks | 270 (0.1%), 36.7% attacks |
+| The last row without the organisation that has the most | 63.8% attacks | 39.6% attacks |
+| Most cases that one attack brings back in that way | 15 | 5 |
+| Real attacks that close without a question: at first, in the end | 4.9%, 3.4% | 5.4%, 5.0% |
+
+In that way a case comes back only if it began at most a day after the last trace that both share (an account, a device, an address or a file). Without this limit 104 more would come back in the first column, 3 of them real attacks. All this assumes that the agents never question the model's grade, and that people confirm every attack they get to see.
 <!-- phase4:end -->
 
 ## Kubernetes: upgrade, rollback, recovery

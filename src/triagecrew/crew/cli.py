@@ -30,6 +30,36 @@ def _store():
                          attack_path=attack if attack.exists() else None)
 
 
+def _evidence(org_id: str):
+    """The app's own evidence of one organisation: GUIDE's incidents and what was uploaded, not GUIDE's history."""
+    import polars as pl
+
+    from triagecrew.ingest import UPLOADS
+
+    files = [PROCESSED / "evidence_live.parquet", *sorted(UPLOADS.glob("*.parquet"))]  # uploads join as they come
+    return pl.scan_parquet(files).filter(pl.col("OrgId").cast(pl.String) == org_id)
+
+
+def _like_attacks(org_id: str, incidents: list[str], attacks: list[str]) -> dict[str, dict]:
+    """{case: the attack} for those of an organisation's `incidents` whose most similar earlier incident of all, graded or not,
+    is one of `attacks`, which people found in the app. If another one is as close, nobody has said that it was an attack. What
+    began more than a day later stays closed: that is hardly ever an attack (scripts/found_attacks.py).
+    shortcut: every answer compares all of an organisation's closed cases again (1 s for 12,000); compare only those that
+    share something with the new attack if that gets too slow."""
+    import polars as pl
+
+    from triagecrew.similar import SOON, alike, similar_attacks
+
+    if not incidents or not attacks:
+        return {}
+    org, incident = _evidence(org_id), pl.col("IncidentId").cast(pl.String)
+    before = pl.scan_parquet(PROCESSED / "evidence_history.parquet").filter(pl.col("OrgId").cast(pl.String) == org_id)
+    earlier = pl.concat([org, before], how="diagonal_relaxed").with_columns(
+        IncidentGrade=pl.when(incident.is_in(attacks)).then(pl.lit(TP)).otherwise(pl.lit("not known to be one")))
+    return {f"{org_id}:{hit['IncidentId']}": {"attack": f"{org_id}:{hit['IncidentId_other']}", "shared": hit["shared"], "case": True}
+            for hit in similar_attacks(alike(org.filter(incident.is_in(incidents)), earlier)).filter(SOON).collect().iter_rows(named=True)}
+
+
 def _model_info(bundle: Path | None = None):
     """Scores one incident with `bundle` (default TRIAGECREW_MODEL_DIR, else the local Phase 1 MLflow run)."""
     import polars as pl
@@ -50,11 +80,8 @@ def _model_info(bundle: Path | None = None):
         `grades`: {incident: grade} of an organisation the model was not trained on (CaseStore.history). They are its
         history, and the agents look at every incident there: even with 20 of them the model alone would close more
         real attacks than the router's 1% limit (scripts/new_customer.py)."""
-        from triagecrew.ingest import UPLOADS
-
-        files = [PROCESSED / "evidence_live.parquet", *sorted(UPLOADS.glob("*.parquet"))]  # uploads join as they come
         incident = pl.col("IncidentId").cast(pl.String)
-        org = pl.scan_parquet(files).filter(pl.col("OrgId").cast(pl.String) == key[0])
+        org = _evidence(key[0])
         model, own, graded = scorer, {}, pl.scan_parquet(PROCESSED / "evidence_history.parquet")
         if grades is not None:
             graded = org.filter(incident.is_in(list(grades))).with_columns(
