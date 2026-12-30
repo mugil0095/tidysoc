@@ -9,6 +9,8 @@ action**.
 
 **[Open the live demo](https://mugil3007-tidysoc.hf.space)**: no account needed. Every block on the first page is one real, anonymised alert.
 
+![The first page of the live demo: 1,000 alerts came in, 135 need a person. Next to them is one that waits for a decision](docs/app.png)
+
 ![How an alert moves through TidySOC](docs/architecture.png)
 
 ## Results
