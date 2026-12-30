@@ -5,7 +5,7 @@ const STEPS = [
   ["A model grades it", "It reads each alert and gives the chance that it is a real attack."],
   ["Clear noise is closed", "Only when that chance is very low."],
   ["Agents investigate the rest", "They gather evidence, write down what they found and propose an action."],
-  ["A person decides", "Nothing happens without an approval. Two people are needed when many others would be affected. A person also looks at what seems harmless when the most similar earlier incident was a real attack. People check 2% of the cases that closed without them."],
+  ["A person decides", "Nothing happens without an approval. Two people are needed when many others would be affected. A person also looks at what seems harmless when the model still sees a real chance of an attack, or when the most similar earlier incident was one. People check 2% of the cases that closed without them."],
 ];
 
 export function About() {
@@ -25,7 +25,7 @@ export function About() {
       </section>
       <section className="part">
         <h2>Where it falls short</h2>
-        <p className="lead">At an organisation it has never seen, its score is {r.new_customer[0].macro_f1.toFixed(2)} instead of {r.macro_f1_known.toFixed(2)}, and it takes {percent(r.new_customer[0].tp_missed_rate)} of the real attacks for harmless. After people there have graded 20 of their own alerts, the score is {r.new_customer[20].macro_f1.toFixed(2)} and it still misses {percent(r.new_customer[20].tp_missed_rate)}. The agents check every uploaded incident that people have not graded yet, but the model’s grade counts: in a test, only {r.rescued.k} of {r.rescued.n} attacks that model {r.rescued.model} missed reached a person.</p>
+        <p className="lead">At an organisation it has never seen, its score is {r.new_customer[0].macro_f1.toFixed(2)} instead of {r.macro_f1_known.toFixed(2)}, and it takes {percent(r.new_customer[0].tp_missed_rate)} of the real attacks for harmless. After people there have graded 20 of their own alerts, the score is {r.new_customer[20].macro_f1.toFixed(2)} and it still misses {percent(r.new_customer[20].tp_missed_rate)}. The agents check every uploaded incident that people have not graded yet, but the model’s grade counts: in a test, only {r.rescued.k} of {r.rescued.n} attacks that model {r.rescued.model} missed reached a person that way.</p>
         <p className="soft">The score is macro-F1: 1 is perfect, and all three grades count equally. Every action here is simulated. TidySOC is not connected to any real system.</p>
         <p><a href="https://github.com/mugil0095/tidysoc" target="_blank">See the code and the full results on GitHub</a></p>
       </section>

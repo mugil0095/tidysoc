@@ -53,14 +53,14 @@ to. A fresh install starts with v1 (`models/phase1`). A new model first runs in 
 | Macro-F1, v4 | **0.509** | **0.822** | **0.844** | **0.854** |
 | Real attacks graded as harmless, v3 | 79.8% | 36.4% | 27.1% | 21.7% |
 | Real attacks graded as harmless, v4 | 63.9% | 25.1% | 21.7% | 18.8% |
-| Real attacks graded as harmless without a question to a person, v3 | 79.8% | 30.4% | 19.7% | 15.0% |
-| Real attacks graded as harmless without a question to a person, v4 | 63.9% | 21.4% | 16.9% | 14.3% |
+| Real attacks graded as harmless without a question to a person, v3 | 69.0% | 19.6% | 14.3% | 10.7% |
+| Real attacks graded as harmless without a question to a person, v4 | 51.5% | 15.6% | 11.3% | 10.3% |
 | Real attacks the threshold alone would close, v3 | 0.69% of 4,063 | 1.72% of 4,063 | 1.65% of 4,063 | 2.09% of 4,063 |
 | Real attacks the threshold alone would close, v4 | 0.22% of 4,063 | 1.55% of 4,063 | 1.99% of 4,063 | 2.31% of 4,063 |
 
 It starts lower than in the table above. Most new organisations there have one or two incidents, from detectors the model knows. Here the detectors are new to it as well, as they are in the app. The incidents to grade were picked at random. With harmless ones alone it would miss nearly all real attacks after 5 and 20 grades (v3: 96.0% and 97.7%; v4: 91.7% and 91.6%), so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. The threshold would go over its 1% limit, so for uploads the app does not use it.
 
-A person is asked about an incident that looks harmless if the most similar one that the customer has graded was a real attack. After 20 grades that is 1.4% of the incidents, and 66.3% of them are attacks (v4).
+A person is asked about an incident that looks harmless if the model still gives an attack a chance of 30% or more, or if the most similar one that the customer has graded was an attack. Before the first grade that is 7.0% of the incidents, and 34.9% of them are attacks; after 20 grades that is 5.8% of the incidents, and 35.0% of them are attacks (v4).
 
 **How far that customer can trust it.** From 20 grades on, the upload page compares the model with the team: it grades each graded incident as if only the others were known. What such a result was worth on the later incidents of the same organisations:
 

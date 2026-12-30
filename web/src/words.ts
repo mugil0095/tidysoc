@@ -49,6 +49,7 @@ const REASONS: Record<string, string> = {
   no_action: "This looks like a real attack, but none of the actions the agents can propose fits it.",
   linked_attack: "It was closed as harmless, but it shares an alert with a real attack that people found.",
   similar_attack: "The model grades it as harmless, but the most similar earlier incident was a real attack.",
+  model_unsure: "The model grades it as harmless, but still sees a real chance of an attack.",
   graded_in_file: "It came with a person's grade, so the agents did not look at it. The model learns from it.",
   worker_error: "Something went wrong while this case was processed.",
   "input_guard:injection": "The alert contains text that looks like hidden instructions for the agents.",
@@ -57,11 +58,11 @@ const REASONS: Record<string, string> = {
 export const escalation = (reason: string | null | undefined) => REASONS[reason ?? ""] ?? "The agents handed this case over.";
 /** The headline of a case that was handed over. */
 export const unsettled = (reason: string | null | undefined) =>
-  ({ no_action: "Real attack, no action fits", linked_attack: "Linked to a real attack", similar_attack: "Similar to a real attack" }[reason ?? ""] ?? "No verdict yet");
+  ({ no_action: "Real attack, no action fits", linked_attack: "Linked to a real attack", similar_attack: "Similar to a real attack", model_unsure: "The model is not sure" }[reason ?? ""] ?? "No verdict yet");
 
 /** Whether the grade "real attack" sends the case back to the agents: reopen() in crew/store.py. */
 export const goesBack = (c: { status: string; reason: string | null }) => ["auto_closed", "closed_no_action"].includes(c.status)
-  || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "similar_attack", "disagrees_with_model", "graded_in_file"].includes(c.reason ?? ""));
+  || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "similar_attack", "model_unsure", "disagrees_with_model", "graded_in_file"].includes(c.reason ?? ""));
 
 /** The agents use the grades' technical names in their text. */
 export const plain = (text: string) =>

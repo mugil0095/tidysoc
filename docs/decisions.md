@@ -78,8 +78,8 @@ more, and somebody who grades only the model's mistakes sees it worse than it is
 
 ### 9. Half of the spot-checks go where the model was least sure
 People check 2% of the cases that closed without them. Picked at random, these checks show how much slips through, but they catch
-little of it: 163 of 8,178 attacks in the test data. With half of them spent on the cases the model was least sure about, the same
-work catches 1,058 ([results.md](results.md#next-model-and-drift)). The random half stays, because only that finds mistakes the
+little of it: 61 of 3,086 attacks in the test data. With half of them spent on the cases the model was least sure about, the same
+work catches 418 ([results.md](results.md#next-model-and-drift)). The random half stays, because only that finds mistakes the
 model is sure of.
 An attack that people find also brings back the closed cases that share an alert with it. The first idea was the other way round:
 to copy the grade to every later incident with the same alert. But the next one usually comes within hours, before anybody has
@@ -92,3 +92,12 @@ share at least two identifiers, such as an account and a device, because one alo
 earlier grade instead would be wrong about every second time ([results.md](results.md#next-model-and-drift)). It works for a new
 customer too, from the first incidents they grade. **Cost:** people look at 1 to 2% more incidents, and it only finds attacks that
 resemble one that people have graded before.
+
+### 11. A person is asked when the model is not sure
+The likeliest of the three grades counts, so an incident with a 45% chance of an attack could close as harmless. Now a person sees it
+from a chance of 30% on, after the agents have looked at it. A first look at all the test data had suggested that limit, but numbers
+one has already seen prove little. So the way to choose it was fixed: the lowest one at which a third of these incidents are real
+attacks, the same bar as in number 1. A model that knew only older days then tried it on three days in June, came to 30% as well,
+and was tested on the days after them, where a third were attacks again ([results.md](results.md#next-model-and-drift)). Grading them
+all as attacks would be wrong two times in three, so the model's grade stays. **Cost:** people look at about 4% more incidents, and
+most are harmless. About a third of them come from a single organisation.

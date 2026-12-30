@@ -17,32 +17,36 @@
       "tp_missed_rate": 0.6387,
       "closed": 0.0094,
       "attacks_closed": 9,
-      "asked": 0,
-      "attacks_asked": 0
+      "asked": 1442,
+      "attacks_asked": 503,
+      "unasked": 0.5149
     },
     "5": {
       "macro_f1": 0.8224,
       "tp_missed_rate": 0.2513,
       "closed": 0.3333,
       "attacks_closed": 63,
-      "asked": 213,
-      "attacks_asked": 151
+      "asked": 1228,
+      "attacks_asked": 386,
+      "unasked": 0.1563
     },
     "20": {
       "macro_f1": 0.8438,
       "tp_missed_rate": 0.2168,
       "closed": 0.4432,
       "attacks_closed": 81,
-      "asked": 294,
-      "attacks_asked": 195
+      "asked": 1199,
+      "attacks_asked": 420,
+      "unasked": 0.1134
     },
     "50": {
       "macro_f1": 0.8539,
       "tp_missed_rate": 0.1883,
       "closed": 0.514,
       "attacks_closed": 94,
-      "asked": 323,
-      "attacks_asked": 186
+      "asked": 1086,
+      "attacks_asked": 345,
+      "unasked": 0.1034
     }
   },
   "trust": {

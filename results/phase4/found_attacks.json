@@ -1,19 +1,20 @@
 {
-  "model": "v3",
+  "model": "v4",
   "attacks": 62540,
+  "missed": 8311,
   "closed": {
-    "cases": 243484,
-    "attacks": 8178,
-    "attacks_by_model": 543
+    "cases": 228860,
+    "attacks": 3086,
+    "attacks_by_model": 474
   },
   "spot_checks": {
-    "checks": 4844,
-    "found": 1058,
-    "found_at_random": 163
+    "checks": 4554,
+    "found": 418,
+    "found_at_random": 61
   },
   "linked": {
-    "cases": 1119,
-    "attacks": 1079,
-    "most_in_one_organisation": 566
+    "cases": 204,
+    "attacks": 172,
+    "most_in_one_organisation": 20
   }
 }

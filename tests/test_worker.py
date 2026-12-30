@@ -25,10 +25,11 @@ from triagecrew.crew.store import (
     NEW_ALERTS,
     OWN_GRADES,
     SIMILAR,
+    UNSURE,
     CaseStore,
 )
 from triagecrew.llm.client import LLMUnavailable
-from triagecrew.worker import ProductionModel, ShadowModel, process, run
+from triagecrew.worker import ASK_FROM, ProductionModel, ShadowModel, process, run
 
 
 def info_for(fast_keys, linked=()):
@@ -56,7 +57,7 @@ def test_people_check_2_percent_of_what_closes_without_them(env):
     graph, cases, _ = env([step for i in range(0, 300, 3) for step in (
         FINISH, BP.model_copy(update={"cited_evidence": [f"ev:1:{i}:7"]}))])
     keys, rng = [f"1:{i}" for i in range(300)], random.Random(0)
-    p = {k: random.Random(k).random() / (2 if i % 3 == 0 else 100) for i, k in enumerate(keys)}
+    p = {k: random.Random(k).random() / (4 if i % 3 == 0 else 100) for i, k in enumerate(keys)}
     by_model = info_for({k for i, k in enumerate(keys) if i % 3})  # every third goes to the agents, who close it
     for k in keys:
         cases.enqueue(tuple(k.split(":")), "replay")
@@ -483,11 +484,34 @@ def test_a_case_like_an_earlier_attack_waits_for_a_person_whatever_the_model_and
     assert cases.run_again("1:2") and take(cases, graph, model) == "closed_by_person" and llm.calls == 2
 
 
-def test_a_closed_case_waits_for_a_person_once_an_earlier_incident_like_it_is_graded_an_attack(env):
+def unsure(model, chance=ASK_FROM):
+    return lambda key, features=False: model(key, features) | {"pred": BP.grade, "p_TP": chance}
+
+
+@pytest.mark.parametrize("fast", [{"1:2"}, set()])
+@pytest.mark.parametrize("chance, status, reason, calls", [
+    (ASK_FROM, "escalated", UNSURE, 2), (ASK_FROM - .001, "closed_no_action", None, 2)])
+def test_a_person_is_asked_when_the_model_sees_no_attack_but_gives_it_a_real_chance(env, fast, chance, status, reason, calls):
+    graph, cases, llm = env([FINISH, BP])
+    model = unsure(info_for(fast), chance)
+    if fast and not reason:  # a sure one closes at once
+        status, reason, calls = "auto_closed", f"model:{BP.grade}", 0
+    cases.enqueue(("1", "2"), "replay")
+    assert process(cases.claim_job("w"), cases, model, graph, random.Random(0), spot_rate=1) == status
+    assert cases.get("1:2")["reason"] == reason and llm.calls == calls
+    assert case_summary(cases, "1:2")["verdict"]["grade"] == BP.grade  # the model's grade stands until a person gives one
+    assert bool(cases.spot_checks()) == (status != "escalated")  # a person looks at it anyway
+    cases.record_grades({"1:2": BP.grade}, "carol", "analyst", "correction")
+    assert cases.get("1:2")["status"] == ("closed_by_person" if status == "escalated" else status)
+    assert cases.run_again("1:2") and take(cases, graph, model) == cases.get("1:2")["status"] and llm.calls == calls
+
+
+@pytest.mark.parametrize("asks, reason", [(like_an_attack(says(BP.grade)), SIMILAR), (unsure(says(BP.grade)), UNSURE)])
+def test_a_closed_case_waits_for_a_person_once_the_own_grades_speak_for_an_attack(env, asks, reason):
     graph, cases, llm = env([FINISH, BP9])
     assert work(cases, graph, says(BP.grade, own_grades=0)) == "closed_no_action"
-    assert work(cases, graph, like_an_attack(says(BP.grade)), OWN_GRADES) == "escalated" and llm.calls == 2
-    assert cases.get(f"{NEW}:9")["reason"] == SIMILAR
+    assert work(cases, graph, asks, OWN_GRADES) == "escalated" and llm.calls == 2
+    assert cases.get(f"{NEW}:9")["reason"] == reason
     assert work(cases, graph, says(BP.grade), NEW_ALERTS) == "escalated"  # harmless noise does not take it away again
 
 

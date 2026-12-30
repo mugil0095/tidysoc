@@ -222,14 +222,14 @@ def test_the_numbers_on_the_pages_are_the_ones_in_results():
     assert WEB.read_text(encoding="utf-8") == web_facts()
 
 
-@pytest.mark.parametrize(("live", "f1", "closed", "similar"), [("v3", "0.921", "61.5%", "24.7%"), ("v4", "0.922", "61.1%", "23.4%")])
-def test_after_a_promotion_only_live_has_to_change(monkeypatch, live, f1, closed, similar):
+@pytest.mark.parametrize(("live", "f1", "closed", "asked"), [("v3", "0.921", "61.5%", "64.0%"), ("v4", "0.922", "61.1%", "62.9%")])
+def test_after_a_promotion_only_live_has_to_change(monkeypatch, live, f1, closed, asked):
     from scripts import write_results
     monkeypatch.setattr(write_results, "LIVE", live)
     readme, card, web = write_results.render_headline(), write_results.render_card(), json.loads(write_results.web_facts())
     assert f"Macro-F1 **{f1}**" in readme and f"**{closed}** of incidents" in readme and f"those of {live}, which runs" in readme
     assert f"it has never seen** ({live}, the same test split" in card and f" {closed} |" in card
-    assert f"{web['autoclosed_share']:.1%}" == closed and f"that second rule finds {similar} of the missed attacks" in readme
+    assert f"{web['autoclosed_share']:.1%}" == closed and f"the first two rules bring {asked} of the missed attacks to" in readme
     # the agents were tested next to one model, whichever is live
     assert "only 2 of 52 attacks that v3 missed" in readme and web["rescued"] == {"k": 2, "n": 52, "model": "v3"}
     assert "on 49 of 60 incidents, v3's on 52;" in readme and "on 77 of 125, v3's on 67 and v4's on 82." in readme

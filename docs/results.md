@@ -107,8 +107,6 @@ The router's 1% cap is measured on the whole test split. On parts of the replay 
 
 GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores 0.890 on later incidents instead of 0.919 (306,980 training incidents in both cases), so expect less than the scores above on new alerts. Its threshold then closes 1.8% of the real attacks, against 0.9% when it has seen incidents of the same days; the limit is 1%. In real use the threshold has to be chosen again on recent incidents that people graded.
 
-**Attacks among the closed cases** (`python -m scripts.found_attacks`, with v3). 8,178 of the 62,540 real attacks are in cases that close without a person: 543 closed by the model, the others by the agents, which keep its grade. People check 2% of those cases, half at random and half where the model was least sure. These 4,844 checks find 1,058 of the attacks; as many random ones would find 163. Closed cases that share an alert with an attack people know of come back to a person too: 1,119 cases, 1,079 of them real attacks (566 of the cases are at one organisation). Both numbers assume that the agents never question the model's grade, the second one also that people confirm every attack they get to see.
-
 **Incidents like an earlier attack** (`python -m scripts.similar_attacks`). Where the model sees no attack, a person is asked all the same if the most similar earlier incident was one. That is the one with the most identifiers in common (of accounts, devices, addresses and files), at least two, and of equals the latest. Only incidents that people graded count; here GUIDE's training incidents play them. Nobody grades an incident the moment it starts, so a grade counts only some hours after that (302,755 incidents of organisations with a history; new customers are in the [model card](model-card.md#results)):
 
 | A grade counts | at once | after 4 hours | after 8 hours | after 24 hours |
@@ -121,6 +119,19 @@ GUIDE's training and test files cover the same weeks. Trained on earlier days on
 | Real attacks among them, v4 | 4,375 (70.5%) | 3,528 (63.7%) | 2,622 (54.9%) | 1,935 (46.6%) |
 | Share of the attacks that v4 misses | 52.9% | 42.6% | 31.7% | 23.4% |
 | These two shares without the organisation that has the most, v4 | 61.8%, 44.4% | 54.4%, 35.3% | 47.7%, 28.2% | 40.4%, 21.4% |
+
+**Incidents the model is not sure about** (`python -m scripts.unsure`). The likeliest grade counts, so an incident could close as harmless although it was nearly as likely an attack. Now a person is asked from a chance of 30% on. A model that knew only the days before set this limit on three days: it is the lowest one, in steps of 5%, at which a third of these incidents are attacks, also without the organisation that has the most of them. The days after them are the test:
+
+| | 8 to 10 June: sets the limit | The days after: the test | All test incidents, v3 | All test incidents, v4 |
+|---|---|---|---|---|
+| More incidents for people | 2,621 (5.4%) | 5,267 (4.3%) | 12,775 (4.2%) | 13,208 (4.4%) |
+| Real attacks among them | 1,051 (40.1%) | 1,786 (33.9%) | 4,762 (37.3%) | 4,665 (35.3%) |
+| Share of all missed attacks that this finds | 52.7% | 42.8% | 58.2% | 56.1% |
+| These two shares without the organisation that has the most | 35.5%, 36.9% | 31.9%, 33.1% | 34.9%, 44.9% | 31.9%, 42.3% |
+
+With both rules (v4, a grade counts after 24 hours) people look at 15,167 more incidents (5.0%), and 34.4% of these are attacks. 4.9% of the real attacks then close without a question to a person, instead of 13.3%.
+
+**Attacks among the closed cases** (`python -m scripts.found_attacks`, with v4). The model grades 8,311 of the 62,540 real attacks as harmless. With both rules above, 3,086 of them are in cases that close without a person: 474 closed by the model, the others by the agents, which keep its grade. People check 2% of those cases, half at random and half where the model was least sure. These 4,554 checks find 418 of the attacks; as many random ones would find 61. Closed cases that share an alert with an attack people know of come back to a person too: 204 cases, 172 of them real attacks (20 of the cases are at one organisation). Both numbers assume that the agents never question the model's grade, the second one also that people confirm every attack they get to see.
 <!-- phase4:end -->
 
 ## Kubernetes: upgrade, rollback, recovery
@@ -150,6 +161,7 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.stress   # noise attacks, single organisations, later days
 .venv\Scripts\python -m scripts.found_attacks   # the real attacks that people find among the closed cases
 .venv\Scripts\python -m scripts.similar_attacks   # the ones that are found because an earlier attack looks like them
+.venv\Scripts\python -m scripts.unsure   # and because the model was not sure
 .venv\Scripts\python -m scripts.new_customer --version v4   # organisations left out of training, before and after they grade some incidents
 .venv\Scripts\python -m scripts.defender_format   # test incidents written in Microsoft Defender's format, read back and graded
 .venv\Scripts\python -m scripts.eval_agents run   # the agents, with your own Gemini key: about 1,100 requests, goes on where it stopped

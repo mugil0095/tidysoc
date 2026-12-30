@@ -26,6 +26,7 @@ from triagecrew.pipeline import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED, train_recipe
 from triagecrew.router.threshold import choose_threshold
 from triagecrew.score import Scorer
 from triagecrew.similar import alike, similar_attacks
+from triagecrew.worker import ASK_FROM
 
 FILE, AFTER = 50, 100  # incidents of each organisation that it grades from, and the ones after them that are measured
 # How trust() groups the organisations. Chosen on others (crc32 % 5 == 1), before these were looked at.
@@ -54,14 +55,15 @@ def in_order(evidence: pl.LazyFrame) -> pl.DataFrame:
 
 def measure(scorer: Scorer, evidence: pl.LazyFrame, graded: pl.LazyFrame) -> dict:
     """The model on `evidence` once it has learned from `graded`. `asked`: the incidents it sees no attack in that go to a
-    person all the same, as the most similar one in `graded` was a real attack (similar.py)."""
+    person all the same, as it is not sure (ASK_FROM) or the most similar one in `graded` was a real attack (similar.py)."""
     scorer = scorer.with_history(graded)
     feats, X = scorer.matrix(evidence)
     p = predict_proba(scorer.model, X)
     m = evaluate(feats["label"].to_numpy(), p, list(LABELS))
     closed = pl.Series(scorer.routes(evidence, feats, p)) == "fast_path"
-    asked = feats.filter(pl.Series(p.argmax(axis=1) != LABELS.index(TP))).join(
-        similar_attacks(alike(evidence, graded)).collect(), on=INCIDENT_KEY, how="semi")
+    like = similar_attacks(alike(evidence, graded)).collect().select(*INCIDENT_KEY, like=pl.lit(True))
+    asked = feats.with_columns(chance=pl.Series(p[:, LABELS.index(TP)])).filter(pl.Series(p.argmax(axis=1) != LABELS.index(TP))).join(
+        like, on=INCIDENT_KEY, how="left").filter((pl.col("chance") >= ASK_FROM) | pl.col("like"))
     return {"macro_f1": round(m["macro_f1"], 4), "tp_missed_rate": round(m["tp_missed_rate"], 4),
             "closed": round(closed.mean(), 4), "attacks_closed": int((closed & (feats["label"] == TP)).sum()),
             "asked": asked.height, "attacks_asked": int((asked["label"] == TP).sum())}

@@ -112,9 +112,9 @@ test("an attack that a person finds among the closed cases goes back to the agen
 });
 
 test("the page says which cases the grade real attack sends back to the agents", () => {
-  const cases = [["auto_closed", null], ["closed_no_action", null], ["escalated", "linked_attack"], ["escalated", "similar_attack"], ["closed_by_person", "disagrees_with_model"],
+  const cases = [["auto_closed", null], ["closed_no_action", null], ["escalated", "linked_attack"], ["escalated", "similar_attack"], ["escalated", "model_unsure"], ["closed_by_person", "disagrees_with_model"],
     ["closed_by_person", "graded_in_file"], ["escalated", "no_action"], ["closed_by_person", "no_action"], ["actioned", null]] as const;
-  assert.deepEqual(cases.map(([status, reason]) => goesBack({ status, reason })), [true, true, true, true, true, true, false, false, false]);
+  assert.deepEqual(cases.map(([status, reason]) => goesBack({ status, reason })), [true, true, true, true, true, true, true, false, false, false]);
 });
 
 test("a closed case that shares an alert with a found attack says why it is back", () => {
@@ -131,6 +131,13 @@ test("an incident like an earlier attack says why the agents and a person look a
   assert.match(s[1].text, /most similar earlier incident was a real attack/);
   assert.equal(unsettled("similar_attack"), "Similar to a real attack");
   assert.match(steps([ev("routed_to_crew", { ...graded, route: "crew" })], "investigating", 0, 1)[0].text, /attack, so it went to the agents$/);
+});
+
+test("a case that the model is not sure of says why a person is asked", () => {
+  const s = steps([ev("routed_to_crew", { pred: "FalsePositive", p_TP: 0.35, route: "crew" }), ev("escalated", { reason: "model_unsure" })], "escalated", 0, 1);
+  assert.equal(s[0].text, "35% chance of a real attack, so it went to the agents");
+  assert.match(s[1].text, /still sees a real chance of an attack/);
+  assert.equal(unsettled("model_unsure"), "The model is not sure");
 });
 
 test("an incident that came with a person's grade says why the agents did not look at it", () => {

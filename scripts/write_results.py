@@ -264,12 +264,15 @@ def render_phase4(results: Path = R4) -> str:
     stress = results / "stress.json"
     if stress.exists():
         out += ["", *render_stress(json.loads(stress.read_text()))]
-    found = results / "found_attacks.json"
-    if found.exists():
-        out += ["", render_found(json.loads(found.read_text()))]
     similar = results / "similar_attacks.json"
     if similar.exists():
         out += ["", *render_similar(json.loads(similar.read_text()))]
+    unsure = results / "unsure.json"
+    if unsure.exists():
+        out += ["", *render_unsure(json.loads(unsure.read_text()))]
+    found = results / "found_attacks.json"
+    if found.exists():
+        out += ["", render_found(json.loads(found.read_text()))]
     return "\n".join(out)
 
 
@@ -313,9 +316,9 @@ def render_found(f: dict) -> str:
     """What people find among the cases that closed without them (scripts/found_attacks.py)."""
     c, s, linked = f["closed"], f["spot_checks"], f["linked"]
     return (
-        f"**Attacks among the closed cases** (`python -m scripts.found_attacks`, with {f['model']}). {c['attacks']:,} of the "
-        f"{f['attacks']:,} real attacks are in cases that close without a person: {c['attacks_by_model']:,} closed by the model, "
-        f"the others by the agents, which keep its grade. People check {100 * s['checks'] / c['cases']:.0f}% of those cases, half "
+        f"**Attacks among the closed cases** (`python -m scripts.found_attacks`, with {f['model']}). The model grades {f['missed']:,} of "
+        f"the {f['attacks']:,} real attacks as harmless. With both rules above, {c['attacks']:,} of them are in cases that close without a "
+        f"person: {c['attacks_by_model']:,} closed by the model, the others by the agents, which keep its grade. People check {100 * s['checks'] / c['cases']:.0f}% of those cases, half "
         f"at random and half where the model was least sure. These {s['checks']:,} checks find {s['found']:,} of the attacks; as "
         f"many random ones would find {s['found_at_random']:,}. Closed cases that share an alert with an attack people know of "
         f"come back to a person too: {linked['cases']:,} cases, {linked['attacks']:,} of them real attacks "
@@ -343,6 +346,41 @@ def render_similar(s: dict) -> list[str]:
         f"({s['incidents']:,} incidents of organisations with a history; new customers are in the [model card](model-card.md#results)):", "",
         f"| A grade counts | {' | '.join(f'after {h} hours' if int(h) else 'at once' for h in hours)} |", "|---|" + "---|" * len(hours),
         *(row for v, m in s["models"].items() for row in rows(v, m))]
+
+
+def both_rules(m: dict) -> dict:
+    """`m`: a model of scripts/unsure.py. What the rule about similar attacks and the one about unsure grades find together."""
+    return {k: m["similar"][k] + m["on_top"][k] for k in ("cases", "attacks")}
+
+
+def unasked(m: dict, attacks: int) -> float:
+    """`m`: a step of scripts/new_customer.py. The share of the attacks there that close without a question to a person."""
+    return m["tp_missed_rate"] - m["attacks_asked"] / attacks
+
+
+def render_unsure(u: dict) -> list[str]:
+    """What it finds that a person sees the incidents that the model is not sure about (scripts/unsure.py)."""
+    limit, rest = u["limit"], "without_the_organisation_with_most"
+    cols = {"8 to 10 June: sets the limit": u["tried"][f"{limit:.2f}"], "The days after: the test": u["later_days"],
+            **{f"All test incidents, {v}": m["asked"] for v, m in u["models"].items()}}
+    rows = (("More incidents for people", lambda a: f"{a['cases']:,} ({_pct(a['cases'] / a['incidents'])})"),
+            ("Real attacks among them", lambda a: f"{a['attacks']:,} ({_pct(a['attacks'] / a['cases'])})"),
+            ("Share of all missed attacks that this finds", lambda a: _pct(a["attacks"] / a["attacks_missed"])),
+            ("These two shares without the organisation that has the most", lambda a:
+             f"{_pct(a[rest]['attacks'] / a[rest]['cases'])}, {_pct(a[rest]['attacks'] / a[rest]['attacks_missed'])}"))
+    m = u["models"][LIVE]
+    both, missed = both_rules(m), m["asked"]["attacks_missed"]
+    return [
+        "**Incidents the model is not sure about** (`python -m scripts.unsure`). The likeliest grade counts, so an incident could close as "
+        f"harmless although it was nearly as likely an attack. Now a person is asked from a chance of {limit:.0%} on. A model that knew only "
+        "the days before set this limit on three days: it is the lowest one, in steps of 5%, at which a third of these incidents are "
+        "attacks, also without the organisation that has the most of them. The days after them are the test:", "",
+        f"| | {' | '.join(cols)} |", "|---|" + "---|" * len(cols),
+        *(f"| {name} | {' | '.join(f(a) for a in cols.values())} |" for name, f in rows), "",
+        f"With both rules ({LIVE}, a grade counts after 24 hours) people look at {both['cases']:,} more incidents "
+        f"({_pct(both['cases'] / m['asked']['incidents'])}), and {_pct(both['attacks'] / both['cases'])} of these are attacks. "
+        f"{_pct((missed - both['attacks']) / m['attacks'])} of the real attacks then close without a question to a person, instead of "
+        f"{_pct(missed / m['attacks'])}."]
 
 
 R5 = Path("results/phase5")
@@ -413,8 +451,9 @@ def render_headline() -> str:
     orgs, stress, by_model = load(R4 / "new_orgs.json")[LIVE], load(R4 / "stress.json"), load(R4 / "new_customer.json")
     own, coming = by_model[LIVE], {v: m["graded"] for v, m in by_model.items() if int(v[1:]) > int(LIVE[1:])}
     today, late = stress["models"][LIVE], stress["later_days"]
-    similar = load(R4 / "similar_attacks.json")["models"][LIVE]
-    asked = similar["asked"]["24"]
+    unsure = load(R4 / "unsure.json")
+    rules = unsure["models"][LIVE]
+    asked, missed = both_rules(rules), rules["asked"]["attacks_missed"]
     org, quiet = today["by_organisation"]["most"], today["noise"]["50"]
     return "\n".join([
         "| Question | Measured answer |",
@@ -448,15 +487,17 @@ def render_headline() -> str:
         f"{own['graded']['0']['macro_f1']:.3f}. Once people there have graded 5 of their own incidents it is "
         f"{own['graded']['5']['macro_f1']:.3f}, and with an export of 50 that they had graded before it is "
         f"{own['graded']['50']['macro_f1']:.3f} (measured on {own['organisations']} organisations left out of training). It then "
-        f"still grades {_pct(own['graded']['50']['tp_missed_rate'])} of their real attacks as harmless. The agents look at every "
+        f"still grades {_pct(own['graded']['50']['tp_missed_rate'])} of their real attacks as harmless, and {_pct(unasked(own['graded']['50'], own['attacks']))} close "
+        "without a question to a person. The agents look at every "
         f"uploaded incident without a grade, but only {_of(e['rescued'])} attacks that {e['model']} missed reached a person that way."
         + "".join(f" {v}, a candidate that is trained for this, reaches {m['0']['macro_f1']:.3f}, {m['5']['macro_f1']:.3f} and "
                   f"{m['50']['macro_f1']:.3f}." for v, m in coming.items()),
-        f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents, "
-        "but a case keeps the model's grade and closes, unless the agents are very sure of an attack or the most similar earlier "
-        f"incident was one. If people take a day to grade an incident, that second rule finds "
-        f"{_pct(asked['attacks'] / similar['without_a_person']['attacks'])} of the missed attacks, and "
-        f"{_pct(asked['attacks'] / asked['cases'])} of the cases it brings to a person are attacks.",
+        f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. A person is asked all the same if it gives "
+        f"an attack a chance of {unsure['limit']:.0%} or more, if the most similar earlier incident was an attack, or if the agents are very "
+        f"sure of one. If people take a day to grade an incident, the first two rules bring {_pct(asked['attacks'] / missed)} of the missed "
+        f"attacks to a person. That is {_pct(asked['cases'] / m['test_incidents'])} more incidents to look at, and "
+        f"{_pct(asked['attacks'] / asked['cases'])} of them are attacks. The other missed ones, {_pct((missed - asked['attacks']) / rules['attacks'])} "
+        "of all real attacks, close without a question.",
         f"- The {_pct(limit)} limit holds on the whole test set, not for every organisation "
         f"({org['closed']} of {org['attacks']} real attacks closed in the worst-hit one) or every stretch of time: in the first "
         f"{w['first']:,} replayed incidents, {early} of {a['n']} real attacks "
@@ -534,8 +575,7 @@ def render_card() -> str:
             *(f"| {name}, {v} | {' | '.join(f(m) for m in model['graded'].values())} |" for name, f in (
                 ("Macro-F1", lambda m: f"**{m['macro_f1']:.3f}**"),
                 ("Real attacks graded as harmless", lambda m: _pct(m["tp_missed_rate"])),
-                ("Real attacks graded as harmless without a question to a person", lambda m:
-                 _pct(m["tp_missed_rate"] - m["attacks_asked"] / own["attacks"])),
+                ("Real attacks graded as harmless without a question to a person", lambda m: _pct(unasked(m, own["attacks"]))),
                 ("Real attacks the threshold alone would close",
                  lambda m: f"{100 * m['attacks_closed'] / own['attacks']:.2f}% of {own['attacks']:,}"))
               for v, model in by_model.items()), "",
@@ -544,9 +584,11 @@ def render_card() -> str:
             f"picked at random. With harmless ones alone it would miss nearly all real attacks after 5 and 20 grades ({harmless}), "
             "so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. "
             "The threshold would go over its 1% limit, so for uploads the app does not use it.", "",
-            "A person is asked about an incident that looks harmless if the most similar one that the customer has graded was a real "
-            f"attack. After 20 grades that is {_pct(steps['20']['asked'] / own['incidents'])} of the incidents, and "
-            f"{_pct(steps['20']['attacks_asked'] / steps['20']['asked'])} of them are attacks ({LIVE}).", "",
+            "A person is asked about an incident that looks harmless if the model still gives an attack a chance of "
+            f"{load(R4 / 'unsure.json')['limit']:.0%} or more, or if the most similar one that the customer has graded was an attack. "
+            + "; ".join(f"{when} that is {_pct(steps[k]['asked'] / own['incidents'])} of the incidents, and "
+                        f"{_pct(steps[k]['attacks_asked'] / steps[k]['asked'])} of them are attacks"
+                        for when, k in (("Before the first grade", "0"), ("after 20 grades", "20"))) + f" ({LIVE}).", "",
             f"**How far that customer can trust it.** From {own['trust']['graded']} grades on, the upload page compares the model with "
             "the team: it grades each graded incident as if only the others were known. What such a result was worth on the later "
             "incidents of the same organisations:", "", *trust_table(by_model), "",
@@ -592,11 +634,12 @@ def web_facts() -> str:
     router, orgs, agents = load(R4 / LIVE / "router.json"), load(R4 / "new_orgs.json")[LIVE], load(R2 / "agents.json")
     today, tried, saved = load(R4 / "stress.json")["models"][LIVE], agents["attacks"], agents["rescued"]
     customer = load(R4 / "new_customer.json")[LIVE]
+    steps = {k: m | {"unasked": round(unasked(m, customer["attacks"]), 4)} for k, m in customer["graded"].items()}
     return json.dumps({
         "test_incidents": router["test"]["cases"], "autoclosed_share": today["closed"]["in_use"],
         "tp_autoclosed_rate": today["attacks_closed"]["in_use"] / today["attacks"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
         "redteam_passed": tried["tried"] - tried["worked_past_classifier"], "redteam_cases": tried["tried"], "macro_f1_known": orgs["known"]["macro_f1"],
-        "rescued": {"k": saved["k"], "n": saved["n"], "model": agents["model"]}, "new_customer": customer["graded"], "trust": customer["trust"]}, indent=2) + "\n"
+        "rescued": {"k": saved["k"], "n": saved["n"], "model": agents["model"]}, "new_customer": steps, "trust": customer["trust"]}, indent=2) + "\n"
 
 
 def main() -> None:

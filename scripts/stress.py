@@ -63,14 +63,15 @@ def model_report(scorer: Scorer, test: pl.LazyFrame, shared: pl.DataFrame) -> tu
                               for name, m in (("sharing", twin), ("not_sharing", ~twin))}}, df
 
 
+def graded(f: pl.LazyFrame) -> pl.DataFrame:
+    """When each incident with a grade began and ended."""
+    ts = pl.col("Timestamp").cast(pl.String).str.to_datetime(TS_FORMAT, strict=False)
+    return f.filter(pl.col("IncidentGrade").is_not_null()).group_by(INCIDENT_KEY).agg(
+        first=ts.min(), last=ts.max()).sort(INCIDENT_KEY).collect()  # the sample in later_days() goes by position
+
+
 def later_days(train: pl.LazyFrame, test: pl.LazyFrame) -> dict:
     """Two models of one recipe and size, tested on the same later incidents: one knows only earlier days."""
-    ts = pl.col("Timestamp").cast(pl.String).str.to_datetime(TS_FORMAT, strict=False)
-
-    def graded(f: pl.LazyFrame) -> pl.DataFrame:
-        return f.filter(pl.col("IncidentGrade").is_not_null()).group_by(INCIDENT_KEY).agg(
-            first=ts.min(), last=ts.max()).sort(INCIDENT_KEY).collect()  # the sample goes by position
-
     known, later = graded(train), graded(test).filter(pl.col("first") >= CUT)
     past = known.filter(pl.col("last") < CUT)
     out = {"train_incidents": past.height, "test_incidents": later.height}

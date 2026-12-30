@@ -58,6 +58,18 @@ def test_it_counts_the_attacks_a_person_is_asked_about_as_an_earlier_one_looked_
     assert (m["tp_missed_rate"], m["asked"], m["attacks_asked"]) == (1.0, 2, 2)
 
 
+def test_it_counts_the_attacks_a_person_is_asked_about_as_the_model_was_not_sure(make_evidence, monkeypatch):
+    from scripts.new_customer import measure
+
+    tp, _, fp = LABELS
+    monkeypatch.setattr(ByHistory, "predict_proba", lambda self, X: np.asarray(X))  # the shares themselves are its chances
+    rows = incidents("1", [tp] * 8 + [fp] * 12 + [tp, fp, fp]) + incidents("2", [tp] * 2 + [fp] * 18 + [tp, fp])
+    first = [i < 20 for n in (23, 22) for i in range(n)]
+    m = measure(by_history(), make_evidence([r for r, f in zip(rows, first) if not f]).lazy(),
+                make_evidence([r for r, f in zip(rows, first) if f]).lazy())
+    assert (m["tp_missed_rate"], m["asked"], m["attacks_asked"]) == (1.0, 3, 1)  # those of the first, where 4 in 10 were attacks
+
+
 def test_new_customers_are_measured_after_the_incidents_they_grade(make_evidence):
     from scripts.new_customer import report
 

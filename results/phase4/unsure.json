@@ -1,0 +1,137 @@
+{
+  "limit": 0.3,
+  "tried": {
+    "0.20": {
+      "incidents": 48675,
+      "attacks_missed": 1994,
+      "cases": 3782,
+      "attacks": 1332,
+      "without_the_organisation_with_most": {
+        "incidents": 47351,
+        "attacks_missed": 1495,
+        "cases": 2707,
+        "attacks": 833
+      }
+    },
+    "0.25": {
+      "incidents": 48675,
+      "attacks_missed": 1994,
+      "cases": 3201,
+      "attacks": 1193,
+      "without_the_organisation_with_most": {
+        "incidents": 47351,
+        "attacks_missed": 1495,
+        "cases": 2131,
+        "attacks": 694
+      }
+    },
+    "0.30": {
+      "incidents": 48675,
+      "attacks_missed": 1994,
+      "cases": 2621,
+      "attacks": 1051,
+      "without_the_organisation_with_most": {
+        "incidents": 47351,
+        "attacks_missed": 1495,
+        "cases": 1553,
+        "attacks": 552
+      }
+    },
+    "0.35": {
+      "incidents": 48675,
+      "attacks_missed": 1994,
+      "cases": 2096,
+      "attacks": 906,
+      "without_the_organisation_with_most": {
+        "incidents": 47351,
+        "attacks_missed": 1495,
+        "cases": 1028,
+        "attacks": 407
+      }
+    },
+    "0.40": {
+      "incidents": 48675,
+      "attacks_missed": 1994,
+      "cases": 659,
+      "attacks": 283,
+      "without_the_organisation_with_most": {
+        "incidents": 48582,
+        "attacks_missed": 1972,
+        "cases": 596,
+        "attacks": 262
+      }
+    },
+    "0.45": {
+      "incidents": 48675,
+      "attacks_missed": 1994,
+      "cases": 341,
+      "attacks": 200,
+      "without_the_organisation_with_most": {
+        "incidents": 48582,
+        "attacks_missed": 1972,
+        "cases": 282,
+        "attacks": 179
+      }
+    }
+  },
+  "later_days": {
+    "incidents": 121801,
+    "attacks_missed": 4170,
+    "cases": 5267,
+    "attacks": 1786,
+    "without_the_organisation_with_most": {
+      "incidents": 119943,
+      "attacks_missed": 3564,
+      "cases": 3700,
+      "attacks": 1180
+    }
+  },
+  "models": {
+    "v3": {
+      "attacks": 62540,
+      "asked": {
+        "incidents": 303220,
+        "attacks_missed": 8178,
+        "cases": 12775,
+        "attacks": 4762,
+        "without_the_organisation_with_most": {
+          "incidents": 297483,
+          "attacks_missed": 6197,
+          "cases": 7972,
+          "attacks": 2781
+        }
+      },
+      "similar": {
+        "cases": 4029,
+        "attacks": 2012
+      },
+      "on_top": {
+        "cases": 10551,
+        "attacks": 3225
+      }
+    },
+    "v4": {
+      "attacks": 62540,
+      "asked": {
+        "incidents": 303220,
+        "attacks_missed": 8311,
+        "cases": 13208,
+        "attacks": 4665,
+        "without_the_organisation_with_most": {
+          "incidents": 297483,
+          "attacks_missed": 6321,
+          "cases": 8390,
+          "attacks": 2675
+        }
+      },
+      "similar": {
+        "cases": 4151,
+        "attacks": 1935
+      },
+      "on_top": {
+        "cases": 11016,
+        "attacks": 3290
+      }
+    }
+  }
+}

@@ -27,13 +27,16 @@ from triagecrew.crew.store import (
     NEW_ALERTS,
     OWN_GRADES,
     SIMILAR,
+    UNSURE,
     CaseStore,
     learned,
 )
 
 # People check 2% of the cases that close without them. Half at random: only that finds mistakes the model is sure of. Half
-# where it was least sure: together they find 6 times as many real attacks as random checks alone (scripts/found_attacks.py).
+# where it was least sure: together they find almost 7 times as many real attacks as random checks alone (scripts/found_attacks.py).
 SPOT_CHECK_RATE, LEAST_SURE_OF = 0.01, 100
+# From this chance of a real attack on, a person is asked even if the model grades the incident otherwise (scripts/unsure.py).
+ASK_FROM = 0.3
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
 IDLE_MAX_S = 1800  # longest wait between looks for a job: Neon's free database sleeps after 5 idle minutes
 DECIDING_S = 30  # a person is deciding on the case: look again then
@@ -173,7 +176,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             for other in linked:
                 cases.hand_over(other, LINKED, attack=case_id)
         elif (found and cases.hand_over(case_id, LINKED, attack=found[0])) or (
-                similar and cases.hand_over(case_id, SIMILAR, **similar)):
+                similar and cases.hand_over(case_id, SIMILAR, **similar)) or (unsure and cases.hand_over(case_id, UNSURE)):
             status = "escalated"
         cases.finish_job(job["job_id"], "done", status)
         # what came in meanwhile: add_alerts(), grade_again() and attack_found() pass over a job that is being worked on
@@ -190,7 +193,8 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         seen = alerts()  # before any evidence is read
         info = model_info(key, features=True)
         linked = info.pop("linked")  # the organisation's other incidents with an alert of this one; not for the audit
-        similar = info.get("similar_attack")  # a person sees this case, and what the agents have to say of it
+        similar = info.get("similar_attack")
+        unsure = info["pred"] != TP and info["p_TP"] >= ASK_FROM  # in both cases a person reads what the agents have to say
         # for drift, tagged with the model that scored it; the features stay out of the audit
         cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
         if shadow is not None and shadow.info is not None:
@@ -208,7 +212,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             return done("closed_by_person")
         if job["reason"] in (OWN_GRADES, NEW_ALERTS, FOUND) and not start_over(cases, case_id, info, job["reason"]):
             return done(cases.get(case_id)["status"])
-        if info["route"] == "fast_path" and not similar and not cases.attacks_found([case_id]):
+        if info["route"] == "fast_path" and not (similar or unsure or cases.attacks_found([case_id])):
             existing = cases.get(case_id)
             # a case left by an LLM outage or by a worker that died mid-investigation has no proposal a person
             # could have decided on, so the model's routing can still close it
@@ -233,7 +237,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         if status == "escalated" and cases.get(case_id)["reason"] == "llm_unavailable":
             cases.defer_job(job["job_id"], "llm_unavailable", defer_s)  # quota/outage: try again later
             return "deferred"
-        if status == "closed_no_action" and not similar:
+        if status == "closed_no_action" and not (similar or unsure):
             spot_check()
         return done(status)
     except DB_ERRORS:  # not this incident's fault

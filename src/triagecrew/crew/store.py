@@ -53,6 +53,7 @@ NEW_ALERTS = "new alerts"  # a job's reason: a later file added some to the inci
 FOUND = "attack found"  # a job's reason: a person called the case a real attack, or approved an action on it
 LINKED = "linked_attack"  # why a closed case waits for a person after all: it shares an alert with a found attack
 SIMILAR = "similar_attack"  # or: the most similar earlier incident was a real attack (similar.py)
+UNSURE = "model_unsure"  # or: the model sees no attack, but gives it a real chance (worker.ASK_FROM)
 GRADED = "graded_in_file"  # why a person has closed a case from the start: it came with their grade
 GRADINGS = ("routed_to_crew", "auto_closed", "graded_again", "graded_before")  # the audit events that carry the model's grade
 COMPARED = "compared"  # one more, never shown as the case's grade: what the model says now of a case that people dealt with
@@ -263,9 +264,9 @@ class CaseStore:
         again = self._x("UPDATE cases SET status = 'investigating', reason = NULL, verdict_json = NULL, "
                         "proposal_json = NULL, updated_at = ? WHERE case_id = ? AND (status IN ('auto_closed', "
                         "'closed_no_action') OR (status IN ('escalated', 'closed_by_person') "
-                        "AND reason IN (?, ?, 'disagrees_with_model')) OR (reason = ? AND 'upload' <> (SELECT source "
+                        "AND reason IN (?, ?, ?, 'disagrees_with_model')) OR (reason = ? AND 'upload' <> (SELECT source "
                         "FROM labels WHERE labels.case_id = cases.case_id ORDER BY seq DESC LIMIT 1)))",
-                        (time.time(), case_id, LINKED, SIMILAR, GRADED)) == 1
+                        (time.time(), case_id, LINKED, SIMILAR, UNSURE, GRADED)) == 1
         if again:
             self.audit(case_id, "reopened")
         return again
@@ -287,8 +288,8 @@ class CaseStore:
         return [c for c in case_ids if grades.get(c) == "TruePositive"]
 
     def hand_over(self, case_id: str, reason: str, **attack) -> bool:
-        """A case that closed without a person ever looking at it waits for one now: `reason` says what it has to do with
-        which `attack` (LINKED, SIMILAR). True if it did close that way."""
+        """A case that closed without a person ever looking at it waits for one now. `reason`: what it has to do with which
+        `attack` (LINKED, SIMILAR), or UNSURE. True if it did close that way."""
         handed = self._x("UPDATE cases SET status = 'escalated', reason = ?, updated_at = ? WHERE case_id = ? AND status "
                          "IN ('auto_closed', 'closed_no_action') AND case_id NOT IN (SELECT case_id FROM labels)",
                          (reason, time.time(), case_id)) == 1

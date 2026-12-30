@@ -428,7 +428,8 @@ def test_analyst_corrects_a_grade_and_can_correct_it_again(api):
     ("no_action", "TruePositive", "closed_by_person"), ("llm_unavailable", "TruePositive", "escalated"),
     ("disagrees_with_model", "TruePositive", "investigating"), ("linked_attack", "TruePositive", "investigating"),
     ("linked_attack", "BenignPositive", "closed_by_person"), ("similar_attack", "TruePositive", "investigating"),
-    ("similar_attack", "BenignPositive", "closed_by_person")])
+    ("similar_attack", "BenignPositive", "closed_by_person"), ("model_unsure", "TruePositive", "investigating"),
+    ("model_unsure", "FalsePositive", "closed_by_person")])
 def test_a_grade_closes_a_case_handed_to_a_person_unless_the_agents_go_on_with_it(api, reason, given, status):
     client, cases = api()
 

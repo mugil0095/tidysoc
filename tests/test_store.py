@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from triagecrew.crew.store import ACTIVITY, FOUND, GRADED, LEARN_AT, LINKED, NEW_ALERTS, SIMILAR, CaseStore
+from triagecrew.crew.store import ACTIVITY, FOUND, GRADED, LEARN_AT, LINKED, NEW_ALERTS, SIMILAR, UNSURE, CaseStore
 
 
 @pytest.fixture
@@ -382,7 +382,7 @@ def test_an_action_is_recorded_once_and_never_after_a_rejection(url):
     ("auto_closed", "model:BenignPositive", "investigating"), ("closed_no_action", None, "investigating"),
     ("escalated", LINKED, "investigating"), ("escalated", "disagrees_with_model", "investigating"),
     ("closed_by_person", LINKED, "investigating"),  # they have changed their mind
-    ("escalated", SIMILAR, "investigating"),
+    ("escalated", SIMILAR, "investigating"), ("escalated", UNSURE, "investigating"),
     ("closed_by_person", "no_action", "closed_by_person"),
     ("escalated", "no_action", "escalated"), ("escalated", "input_guard:injection", "escalated"),
     ("awaiting_approval", None, "awaiting_approval"), ("actioned", None, "actioned")])

@@ -1,8 +1,9 @@
 """How many real attacks people find among the cases that closed without them: with spot-checks, and because a case shares an
 alert with an attack they know of. Counted on GUIDE's test incidents as if the agents kept every grade of the model and people
-confirmed every attack they get to see.
+confirmed every attack they get to see. Those that a person is asked about anyway do not close: where the model is not sure
+(scripts/unsure.py), and where an earlier attack looks like it (scripts/similar_attacks.py; a grade counts after a day).
 
-  python -m scripts.found_attacks      # about 3 min -> results/phase4/found_attacks.json, then scripts/write_results.py
+  python -m scripts.found_attacks      # about 12 min -> results/phase4/found_attacks.json, then scripts/write_results.py
 """
 
 import argparse
@@ -11,10 +12,11 @@ from pathlib import Path
 
 import polars as pl
 
+from scripts.similar_attacks import hits
 from scripts.stress import closed
 from triagecrew.data.columns import INCIDENT_KEY, LABELS, TP, TS_FORMAT
 from triagecrew.score import load_bundle
-from triagecrew.worker import LEAST_SURE_OF, SPOT_CHECK_RATE
+from triagecrew.worker import ASK_FROM, LEAST_SURE_OF, SPOT_CHECK_RATE
 
 OTHER = ["OrgId", "IncidentId_other"]
 
@@ -44,15 +46,17 @@ def come_back(cases: pl.DataFrame, alerts: pl.DataFrame) -> pl.DataFrame:
 
 
 def main(data: Path, bundle: Path, out: Path) -> dict:
-    test = pl.scan_parquet(data / "test.parquet")
+    test, live, history = (pl.scan_parquet(data / f"{f}.parquet") for f in ("test", "evidence_live", "evidence_history"))
     df, proba = closed(load_bundle(bundle), test)
+    like = hits(live, history, hours=(24,)).select(*INCIDENT_KEY, like=pl.lit(True))
     last = test.group_by(INCIDENT_KEY).agg(
         last=pl.col("Timestamp").cast(pl.String).str.to_datetime(TS_FORMAT, strict=False).max()).collect()
-    cases = df.with_columns(p_TP=pl.Series(proba[:, 0]), shut=pl.Series(proba.argmax(1) != LABELS.index(TP)),
-                            attack=pl.col("label") == TP).join(last, on=INCIDENT_KEY).sort("last", *INCIDENT_KEY)
+    cases = df.with_columns(p_TP=pl.Series(proba[:, 0]), missed=pl.Series(proba.argmax(1) != LABELS.index(TP)),
+                            attack=pl.col("label") == TP).join(last, on=INCIDENT_KEY).join(like, on=INCIDENT_KEY, how="left").with_columns(
+        shut=pl.col("missed") & (pl.col("p_TP") < ASK_FROM) & pl.col("like").is_null()).sort("last", *INCIDENT_KEY)
     shut = cases.filter("shut")
     back = come_back(cases, test.select(*INCIDENT_KEY, "AlertId", "DetectorId").unique().collect())
-    report = {"model": bundle.name, "attacks": cases["attack"].sum(),
+    report = {"model": bundle.name, "attacks": cases["attack"].sum(), "missed": cases.filter("missed")["attack"].sum(),
               "closed": {"cases": shut.height, "attacks": shut["attack"].sum(),
                          "attacks_by_model": shut.filter("in_use")["attack"].sum()},
               "spot_checks": spot_checks(shut),
@@ -65,7 +69,7 @@ def main(data: Path, bundle: Path, out: Path) -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, default=Path("data/processed"))
-    ap.add_argument("--model", type=Path, default=Path("models/v3"))
+    ap.add_argument("--model", type=Path, default=Path("models/v4"))
     ap.add_argument("--out", type=Path, default=Path("results/phase4/found_attacks.json"))
     a = ap.parse_args()
     print(json.dumps(main(a.data, a.model, a.out), indent=2))
