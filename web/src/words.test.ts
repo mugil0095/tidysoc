@@ -42,16 +42,18 @@ test("uploaded cases come first, as whoever sees one can decide on it, then the 
 });
 
 test("features and evidence read as plain words", () => {
-  assert.equal(featureName("te_OrgId_TP"), "Past real attacks at this organisation");
-  assert.equal(featureName("te_top_detector_BP"), "Past harmless alerts from this detector");
+  assert.equal(featureName("te_OrgId_TP"), "How often alerts at this organisation were real attacks");
+  assert.equal(featureName("te_top_detector_BP"), "How often alerts from this detector were harmless");
   assert.equal(featureName("cat_InitialAccess"), "Alerts about initial access");
   assert.equal(featureName("mitre_T1078.004"), "ATT&CK technique T1078.004");
   assert.equal(evidenceName("ev:557:159545:summary"), "Summary of the incident");
   assert.equal(evidenceName("hist:AccountUpn:124463"), "History of account 124463");
   assert.equal(plain("Graded TruePositive; a TruePositive."), "Graded a real attack; a real attack.");
+  assert.equal(plain("The Phase 1 model agrees with the phase1 triage model (model:phase1 0.9)."), "The model agrees with the model (model:phase1 0.9).");
+  assert.equal(plain("The model's FalsePositive prediction and similar TruePositive incidents support a TruePositive grade."), "The model's false alarm prediction and similar real attack incidents support a real attack grade.");
   assert.equal(evidenceName("attck:T1078"), "ATT&CK technique T1078");
   assert.deepEqual(topReasons(["te_OrgId_TP (+3.06)", "te_top_detector_TP (-0.15)", "odd"]), [
-    { name: "Past real attacks at this organisation", value: 3.06 }, { name: "Past real attacks from this detector", value: -0.15 }]);
+    { name: "How often alerts at this organisation were real attacks", value: 3.06 }, { name: "How often alerts from this detector were real attacks", value: -0.15 }]);
   assert.deepEqual(topReasons(undefined), []);
 });
 

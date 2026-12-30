@@ -64,9 +64,11 @@ export const unsettled = (reason: string | null | undefined) =>
 export const goesBack = (c: { status: string; reason: string | null }) => ["auto_closed", "closed_no_action"].includes(c.status)
   || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "similar_attack", "model_unsure", "disagrees_with_model", "graded_in_file"].includes(c.reason ?? ""));
 
-/** The agents use the grades' technical names in their text. */
+/** The agents use the grades' technical names in their text, and the model's internal one ("the Phase 1 model"). */
 export const plain = (text: string) =>
-  text.replace(/\b(?:a )?True ?Positive\b/g, "a real attack").replace(/\b(?:a )?Benign ?Positive\b/g, "harmless").replace(/\b(?:a )?False ?Positive\b/g, "a false alarm");
+  text.replace(/\b(?:a )?True ?Positive\b/g, "a real attack").replace(/\b(?:a )?Benign ?Positive\b/g, "harmless").replace(/\b(?:a )?False ?Positive\b/g, "a false alarm")
+    .replace(/(\b(?:the|this|these|high|high-confidence|multiple|similar|past|prior|previous|historical)|'s) a (?=real attack|false alarm)/gi, "$1 ")
+    .replace(/(?<!:)\bphase ?1 (?:triage |machine learning )?/gi, "");
 
 /** Somebody's own alerts: only they and the admins get to see the case, and they decide on it. */
 export const uploaded = (c: { case_id: string }) => Number(c.case_id.split(":")[0]) >= 1_000_000;
@@ -104,12 +106,12 @@ const COUNTS: Record<string, string> = {
   n_evidence: "Amount of evidence", n_alerts: "Number of alerts", n_entity_types: "Kinds of evidence",
   n_detectors: "Number of detectors", duration_min: "How long it lasted",
 };
-const HISTORY: Record<string, string> = { TP: "real attacks", BP: "harmless alerts", FP: "false alarms" };
+const HISTORY: Record<string, string> = { TP: "real attacks", BP: "harmless", FP: "false alarms" };
 
 export function featureName(f: string): string {
   if (f in COUNTS) return COUNTS[f];
   const te = /^te_(OrgId|top_detector)_(TP|BP|FP)$/.exec(f);
-  if (te) return `Past ${HISTORY[te[2]]} ${te[1] === "OrgId" ? "at this organisation" : "from this detector"}`;
+  if (te) return `How often alerts ${te[1] === "OrgId" ? "at this organisation" : "from this detector"} were ${HISTORY[te[2]]}`;
   const [, kind, rest] = /^([a-z]+)_(.+)$/.exec(f) ?? [null, "", f];
   if (rest === "other") return "Uncommon values";
   if (kind === "cat") return `Alerts about ${spaced(rest)}`;
