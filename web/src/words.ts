@@ -48,6 +48,7 @@ const REASONS: Record<string, string> = {
   disagrees_with_model: "The agents are confident that the model's grade is wrong.",
   no_action: "This looks like a real attack, but none of the actions the agents can propose fits it.",
   linked_attack: "It was closed as harmless, but it shares an alert with a real attack that people found.",
+  similar_attack: "The model grades it as harmless, but the most similar earlier incident was a real attack.",
   graded_in_file: "It came with a person's grade, so the agents did not look at it. The model learns from it.",
   worker_error: "Something went wrong while this case was processed.",
   "input_guard:injection": "The alert contains text that looks like hidden instructions for the agents.",
@@ -56,11 +57,11 @@ const REASONS: Record<string, string> = {
 export const escalation = (reason: string | null | undefined) => REASONS[reason ?? ""] ?? "The agents handed this case over.";
 /** The headline of a case that was handed over. */
 export const unsettled = (reason: string | null | undefined) =>
-  reason === "no_action" ? "Real attack, no action fits" : reason === "linked_attack" ? "Linked to a real attack" : "No verdict yet";
+  ({ no_action: "Real attack, no action fits", linked_attack: "Linked to a real attack", similar_attack: "Similar to a real attack" }[reason ?? ""] ?? "No verdict yet");
 
 /** Whether the grade "real attack" sends the case back to the agents: reopen() in crew/store.py. */
 export const goesBack = (c: { status: string; reason: string | null }) => ["auto_closed", "closed_no_action"].includes(c.status)
-  || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "disagrees_with_model", "graded_in_file"].includes(c.reason ?? ""));
+  || (["escalated", "closed_by_person"].includes(c.status) && ["linked_attack", "similar_attack", "disagrees_with_model", "graded_in_file"].includes(c.reason ?? ""));
 
 /** The agents use the grades' technical names in their text. */
 export const plain = (text: string) =>
@@ -175,7 +176,7 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
     const step = (title: string, text = ""): Step[] => [{ title, text, ts: e.ts }];
     switch (e.event) {
       case "routed_to_crew": return ["graded_again", "reopened"].includes(audit[i - 1]?.event) ? []
-        : step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack${d.own_grades == null ? ", so it went to the agents" : ". The agents check every uploaded incident"}`);
+        : step(`Model graded it: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack${d.own_grades != null ? ". The agents check every uploaded incident" : d.similar_attack && d.route === "fast_path" ? ". But the most similar earlier incident was one, so it went to the agents" : ", so it went to the agents"}`);
       case "graded_again": return step(`Model graded it again: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack, ${d.because === "new alerts" ? `with the new alerts${audit[i + 1]?.event === "routed_to_crew" ? "" : ". It still waits for a person"}` : `now that it knows ${d.own_grades} grades of this organisation`}`);
       case "graded_before": return step(`Model graded it too: ${gradeName(d.pred as string).toLowerCase()}`, `${chance(d.p_TP as number)} chance of a real attack. The person's grade counts`);
       case "new_alerts": return step("New alerts came in", d.decided ? "Not checked again, because a person had already decided" : `${d.rows} more ${d.rows === 1 ? "row" : "rows"} of evidence`);

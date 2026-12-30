@@ -25,6 +25,7 @@ from triagecrew.model.train import feature_matrix, predict_proba
 from triagecrew.pipeline import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED, train_recipe
 from triagecrew.router.threshold import choose_threshold
 from triagecrew.score import Scorer
+from triagecrew.similar import alike, similar_attacks
 
 FILE, AFTER = 50, 100  # incidents of each organisation that it grades from, and the ones after them that are measured
 # How trust() groups the organisations. Chosen on others (crc32 % 5 == 1), before these were looked at.
@@ -51,13 +52,19 @@ def in_order(evidence: pl.LazyFrame) -> pl.DataFrame:
             .with_columns(nth=pl.int_range(pl.len()).over("OrgId")))
 
 
-def measure(scorer: Scorer, evidence: pl.LazyFrame) -> dict:
+def measure(scorer: Scorer, evidence: pl.LazyFrame, graded: pl.LazyFrame) -> dict:
+    """The model on `evidence` once it has learned from `graded`. `asked`: the incidents it sees no attack in that go to a
+    person all the same, as the most similar one in `graded` was a real attack (similar.py)."""
+    scorer = scorer.with_history(graded)
     feats, X = scorer.matrix(evidence)
     p = predict_proba(scorer.model, X)
     m = evaluate(feats["label"].to_numpy(), p, list(LABELS))
     closed = pl.Series(scorer.routes(evidence, feats, p)) == "fast_path"
+    asked = feats.filter(pl.Series(p.argmax(axis=1) != LABELS.index(TP))).join(
+        similar_attacks(alike(evidence, graded)).collect(), on=INCIDENT_KEY, how="semi")
     return {"macro_f1": round(m["macro_f1"], 4), "tp_missed_rate": round(m["tp_missed_rate"], 4),
-            "closed": round(closed.mean(), 4), "attacks_closed": int((closed & (feats["label"] == TP)).sum())}
+            "closed": round(closed.mean(), 4), "attacks_closed": int((closed & (feats["label"] == TP)).sum()),
+            "asked": asked.height, "attacks_asked": int((asked["label"] == TP).sum())}
 
 
 def trust(scorer: Scorer, evidence: pl.LazyFrame, graded: pl.DataFrame, rows: pl.LazyFrame) -> dict:
@@ -102,13 +109,13 @@ def report(scorer: Scorer, evidence: pl.LazyFrame, file: int = FILE, after: int 
     later = seen.filter(pl.col("nth").is_between(file, file + after - 1))
     # an organisation's detector numbers are its own, as in the app
     evidence = evidence.with_columns(DetectorId=pl.concat_str("OrgId", pl.lit("/"), "DetectorId"))
-    rows = evidence.join(later.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY)
+    rows = evidence.join(later.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY).collect().lazy()
     first = seen.filter((pl.col("nth") < file) & pl.col("OrgId").is_in(later["OrgId"].unique().implode())).sample(
         fraction=1, shuffle=True, seed=0)
 
     def after_grading(incidents: pl.DataFrame, k: int) -> dict:
         graded = incidents.filter(pl.int_range(pl.len()).over("OrgId") < k)
-        return measure(scorer.with_history(evidence.join(graded.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY)), rows)
+        return measure(scorer, rows, evidence.join(graded.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY).collect().lazy())
     return {"organisations": later["OrgId"].n_unique(), "incidents": later.height,
             "attacks": int((later["label"] == TP).sum()),
             "graded": {str(k): after_grading(first, k) for k in (0, *LEARN_AT, file)},

@@ -181,7 +181,8 @@ def render_phase2(results: Path = R2) -> str:
             f"attacks ({by_model('attacks_found')}) and took {_of(g['agents']['false_alarms'])} harmless incidents for attacks "
             f"({by_model('false_alarms')}). Of the attacks that {now} misses, they saw {_of(g['ask_a_person']['caught'])}. The plain rule "
             f"\"the most similar earlier incident was an attack\" sees {_of(d['most_similar']['caught'])} without an LLM, and takes "
-            f"{_of(d['most_similar']['false_alarms'])} harmless ones for attacks. So this is no reason to let the agents' view count.")
+            f"{_of(d['most_similar']['false_alarms'])} harmless ones for attacks. So the app follows that rule "
+            "([its numbers](#next-model-and-drift)), not the agents' view.")
     if others := [m for m in e["gate"].get("passed", {}) if m != e["llm"]]:
         lines.append(f"- **And with the backup model?** {', '.join(others)} passed the small set that every change to the agents has to pass.")
     gc = results / "guard_compare.json"
@@ -266,6 +267,9 @@ def render_phase4(results: Path = R4) -> str:
     found = results / "found_attacks.json"
     if found.exists():
         out += ["", render_found(json.loads(found.read_text()))]
+    similar = results / "similar_attacks.json"
+    if similar.exists():
+        out += ["", *render_similar(json.loads(similar.read_text()))]
     return "\n".join(out)
 
 
@@ -317,6 +321,28 @@ def render_found(f: dict) -> str:
         f"come back to a person too: {linked['cases']:,} cases, {linked['attacks']:,} of them real attacks "
         f"({linked['most_in_one_organisation']:,} of the cases are at one organisation). Both numbers assume that the agents "
         "never question the model's grade, the second one also that people confirm every attack they get to see.")
+
+
+def render_similar(s: dict) -> list[str]:
+    """What it finds that a person sees the incidents most like an earlier attack (scripts/similar_attacks.py)."""
+    hours, rest = list(next(iter(s["models"].values()))["asked"]), "without_the_organisation_with_most"
+
+    def rows(v: str, m: dict) -> list[str]:
+        missed = m["without_a_person"]["attacks"]
+        return [f"| {name} | {' | '.join(f(a) for a in m['asked'].values())} |" for name, f in (
+            (f"More incidents for people, {v}", lambda a: f"{a['cases']:,} ({_pct(a['cases'] / s['incidents'])})"),
+            (f"Real attacks among them, {v}", lambda a: f"{a['attacks']:,} ({_pct(a['attacks'] / a['cases'])})"),
+            (f"Share of the attacks that {v} misses", lambda a: _pct(a["attacks"] / missed)),
+            (f"These two shares without the organisation that has the most, {v}", lambda a:
+             f"{_pct(a[rest]['attacks'] / a[rest]['cases'])}, {_pct(a[rest]['attacks'] / a[rest]['attacks_missed'])}"))]
+    return [
+        "**Incidents like an earlier attack** (`python -m scripts.similar_attacks`). Where the model sees no attack, a person is asked "
+        "all the same if the most similar earlier incident was one. That is the one with the most identifiers in common (of accounts, "
+        "devices, addresses and files), at least two, and of equals the latest. Only incidents that people graded count; here GUIDE's "
+        "training incidents play them. Nobody grades an incident the moment it starts, so a grade counts only some hours after that "
+        f"({s['incidents']:,} incidents of organisations with a history; new customers are in the [model card](model-card.md#results)):", "",
+        f"| A grade counts | {' | '.join(f'after {h} hours' if int(h) else 'at once' for h in hours)} |", "|---|" + "---|" * len(hours),
+        *(row for v, m in s["models"].items() for row in rows(v, m))]
 
 
 R5 = Path("results/phase5")
@@ -387,6 +413,8 @@ def render_headline() -> str:
     orgs, stress, by_model = load(R4 / "new_orgs.json")[LIVE], load(R4 / "stress.json"), load(R4 / "new_customer.json")
     own, coming = by_model[LIVE], {v: m["graded"] for v, m in by_model.items() if int(v[1:]) > int(LIVE[1:])}
     today, late = stress["models"][LIVE], stress["later_days"]
+    similar = load(R4 / "similar_attacks.json")["models"][LIVE]
+    asked = similar["asked"]["24"]
     org, quiet = today["by_organisation"]["most"], today["noise"]["50"]
     return "\n".join([
         "| Question | Measured answer |",
@@ -425,7 +453,10 @@ def render_headline() -> str:
         + "".join(f" {v}, a candidate that is trained for this, reaches {m['0']['macro_f1']:.3f}, {m['5']['macro_f1']:.3f} and "
                   f"{m['50']['macro_f1']:.3f}." for v, m in coming.items()),
         f"- The model still grades {_pct(lgbm['tp_missed_rate'])} of real attacks as harmless. Most of those go to the agents, "
-        "but a case keeps the model's grade and closes, unless the agents are very sure of an attack.",
+        "but a case keeps the model's grade and closes, unless the agents are very sure of an attack or the most similar earlier "
+        f"incident was one. If people take a day to grade an incident, that second rule finds "
+        f"{_pct(asked['attacks'] / similar['without_a_person']['attacks'])} of the missed attacks, and "
+        f"{_pct(asked['attacks'] / asked['cases'])} of the cases it brings to a person are attacks.",
         f"- The {_pct(limit)} limit holds on the whole test set, not for every organisation "
         f"({org['closed']} of {org['attacks']} real attacks closed in the worst-hit one) or every stretch of time: in the first "
         f"{w['first']:,} replayed incidents, {early} of {a['n']} real attacks "
@@ -503,6 +534,8 @@ def render_card() -> str:
             *(f"| {name}, {v} | {' | '.join(f(m) for m in model['graded'].values())} |" for name, f in (
                 ("Macro-F1", lambda m: f"**{m['macro_f1']:.3f}**"),
                 ("Real attacks graded as harmless", lambda m: _pct(m["tp_missed_rate"])),
+                ("Real attacks graded as harmless without a question to a person", lambda m:
+                 _pct(m["tp_missed_rate"] - m["attacks_asked"] / own["attacks"])),
                 ("Real attacks the threshold alone would close",
                  lambda m: f"{100 * m['attacks_closed'] / own['attacks']:.2f}% of {own['attacks']:,}"))
               for v, model in by_model.items()), "",
@@ -511,6 +544,9 @@ def render_card() -> str:
             f"picked at random. With harmless ones alone it would miss nearly all real attacks after 5 and 20 grades ({harmless}), "
             "so the app does the picking, and it warns whoever sends a file in which only harmless ones are graded. "
             "The threshold would go over its 1% limit, so for uploads the app does not use it.", "",
+            "A person is asked about an incident that looks harmless if the most similar one that the customer has graded was a real "
+            f"attack. After 20 grades that is {_pct(steps['20']['asked'] / own['incidents'])} of the incidents, and "
+            f"{_pct(steps['20']['attacks_asked'] / steps['20']['asked'])} of them are attacks ({LIVE}).", "",
             f"**How far that customer can trust it.** From {own['trust']['graded']} grades on, the upload page compares the model with "
             "the team: it grades each graded incident as if only the others were known. What such a result was worth on the later "
             "incidents of the same organisations:", "", *trust_table(by_model), "",

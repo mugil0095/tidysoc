@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 
-from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide, run_case
+from triagecrew.crew.graph import TP, NotCounted, build_crew, case_summary, decide, run_case
 from triagecrew.crew.store import CaseStore
 
 PROCESSED = Path("data/processed")
@@ -35,6 +35,7 @@ def _model_info(bundle: Path | None = None):
     import polars as pl
 
     from triagecrew.score import load_bundle, load_scorer
+    from triagecrew.similar import alike, similar_attacks
 
     default, results = Path(os.environ.get("TRIAGECREW_MODEL_DIR", "models/phase1")), Path("results/phase1")
     if bundle is None and not default.exists():  # a local run before scripts/export_model.py
@@ -43,8 +44,9 @@ def _model_info(bundle: Path | None = None):
         scorer = load_bundle(bundle or default)
 
     def info(key, features=False, grades=None):
-        """`features`: also what only the worker needs: the model's inputs (for drift) and `linked`, the organisation's
-        other incidents that share an alert with this one. Both stay out of the crew's evidence pack.
+        """`features`: also what only the worker needs: the model's inputs (for drift), `linked`, the organisation's other
+        incidents that share an alert with this one, and `similar_attack`, if the model sees no attack but the most similar
+        earlier incident was one (similar.py). They stay out of the crew's evidence pack.
         `grades`: {incident: grade} of an organisation the model was not trained on (CaseStore.history). They are its
         history, and the agents look at every incident there: even with 20 of them the model alone would close more
         real attacks than the router's 1% limit (scripts/new_customer.py)."""
@@ -53,10 +55,11 @@ def _model_info(bundle: Path | None = None):
         files = [PROCESSED / "evidence_live.parquet", *sorted(UPLOADS.glob("*.parquet"))]  # uploads join as they come
         incident = pl.col("IncidentId").cast(pl.String)
         org = pl.scan_parquet(files).filter(pl.col("OrgId").cast(pl.String) == key[0])
-        model, own = scorer, {}
+        model, own, graded = scorer, {}, pl.scan_parquet(PROCESSED / "evidence_history.parquet")
         if grades is not None:
-            model, own = scorer.with_history(org.filter(incident.is_in(list(grades))).with_columns(
-                IncidentGrade=incident.replace_strict(grades, return_dtype=pl.String))), {"own_grades": len(grades)}
+            graded = org.filter(incident.is_in(list(grades))).with_columns(
+                IncidentGrade=incident.replace_strict(grades, return_dtype=pl.String))
+            model, own = scorer.with_history(graded), {"own_grades": len(grades)}
         row = model.score(org.filter(incident == key[1]), shap_k=5, features=features).row(0, named=True)
         if own:
             row["route"] = "crew"
@@ -67,6 +70,10 @@ def _model_info(bundle: Path | None = None):
             linked = org.filter(incident != key[1]).join(org.filter(incident == key[1]).select(alert), on=alert, how="semi")
             out |= {"features": row["features"], "linked": [
                 f"{key[0]}:{i}" for i in linked.select(incident.unique().sort()).collect()["IncidentId"]]}
+            if row["pred"] != TP:
+                graded = graded.filter(pl.col("OrgId").cast(pl.String) == key[0])
+                for hit in similar_attacks(alike(org.filter(incident == key[1]), graded)).collect().iter_rows(named=True):
+                    out["similar_attack"] = {"attack": f"{key[0]}:{hit['IncidentId_other']}", "shared": hit["shared"]}
         return out
     return info
 

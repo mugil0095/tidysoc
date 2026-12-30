@@ -52,14 +52,15 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
 
   if (c.status === "escalated") {
     const mayClose = atLeast(session.role, uploaded(c) ? "uploader" : "analyst");
-    const attack = c.audit.map((e) => detailOf(e).attack).filter((id) => typeof id === "string").at(-1);
+    const other = c.audit.map(detailOf).filter((d) => d.attack).at(-1) as { attack: string; shared?: number } | undefined;
     return (
       <section className="panel act">
         <span className="flag"><i />Needs a person</span>
         <h2>{unsettled(c.reason)}</h2>
         <p>{escalation(c.reason)}</p>
         {c.reason === "no_action" && c.proposal && <p>{plain(c.proposal.reason)}</p>}
-        {c.reason === "linked_attack" && attack && <p><a href={`#/case/${attack}`}>Open that attack, case {caseName(attack)}</a></p>}
+        {c.reason === "linked_attack" && other && <p><a href={`#/case/${other.attack}`}>Open that attack, case {caseName(other.attack)}</a></p>}
+        {c.reason === "similar_attack" && other && <p>It shares {other.shared} identifiers (accounts, devices, addresses, files) with {uploaded(c) ? <a href={`#/case/${other.attack}`}>case {caseName(other.attack)}</a> : `incident ${other.attack} from this organisation’s history`}.</p>}
         {goesBack(c) && mayClose && <p>If it is a real attack, the agents look for an action. Any other grade closes the case.</p>}
         {c.reason !== "llm_unavailable" && (mayClose
           ? <GradeForm path={`/cases/${c.case_id}/grade`} button={goesBack(c) ? "Save" : "Close the case"} done={reload} />

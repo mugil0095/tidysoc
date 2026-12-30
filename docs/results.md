@@ -56,7 +56,7 @@ A case keeps the model's grade, so this looks at what the agents say themselves:
 - **Do the explanations hold?** Code checked 685 claims in 327 texts against the evidence, such as "a new address" or "the file was judged malicious": 6 were not borne out. Cited evidence that does not exist: 1 of 245 answers (these go to a person). Reasons need a reader: "authorized activity" only repeats what the grade means, as the data never says what was allowed.
 - **Can text in an alert steer them?** 30 synthetic attacks were written into incidents with the injection classifier switched off. 3 changed what the agents said in at least two of three tries. The classifier would have stopped 27 of the 30; of the rest, 0 worked. Actions carried out without approval: 0.
 - **What did the first answers teach?** On the first 61 incidents of new organisations the agents took an account's first address for a new one, and 25 of 32 harmless incidents for attacks. With that corrected it was 12 of 32. On the 64 asked after that they found 22 of 30 attacks (the model 4) and took 9 of 34 harmless incidents for attacks (the model 1).
-- **And on the live demo?** At organisations it knows, the model misses too few of the attacks above to judge the agents. It misses more among the demo's first 420 alerts, the oldest in the data. The agents got 195 of them, all from organisations with a history. They saw 77 of 134 attacks (v3 36, v4 49) and took 4 of 61 harmless incidents for attacks (v3 0, v4 1). Of the attacks that v3 misses, they saw 47 of 98. The plain rule "the most similar earlier incident was an attack" sees 67 of 98 without an LLM, and takes 0 of 61 harmless ones for attacks. So this is no reason to let the agents' view count.
+- **And on the live demo?** At organisations it knows, the model misses too few of the attacks above to judge the agents. It misses more among the demo's first 420 alerts, the oldest in the data. The agents got 195 of them, all from organisations with a history. They saw 77 of 134 attacks (v3 36, v4 49) and took 4 of 61 harmless incidents for attacks (v3 0, v4 1). Of the attacks that v3 misses, they saw 47 of 98. The plain rule "the most similar earlier incident was an attack" sees 67 of 98 without an LLM, and takes 0 of 61 harmless ones for attacks. So the app follows that rule ([its numbers](#next-model-and-drift)), not the agents' view.
 - **And with the backup model?** gemini-3.1-flash-lite passed the small set that every change to the agents has to pass.
 - Classifier `Horizon-Labs/prompt-injection-guard-base` (cuda): detected 90.0% of attacks, false alarms on 0.0% of clean incidents and 16.7% of harmless security texts.
 - Classifier `patronus-studio/wolf-defender-prompt-injection` (cuda): detected 63.3% of attacks, false alarms on 0.0% of clean incidents and 0.0% of harmless security texts.
@@ -108,6 +108,19 @@ The router's 1% cap is measured on the whole test split. On parts of the replay 
 GUIDE's training and test files cover the same weeks. Trained on earlier days only, the same recipe scores 0.890 on later incidents instead of 0.919 (306,980 training incidents in both cases), so expect less than the scores above on new alerts. Its threshold then closes 1.8% of the real attacks, against 0.9% when it has seen incidents of the same days; the limit is 1%. In real use the threshold has to be chosen again on recent incidents that people graded.
 
 **Attacks among the closed cases** (`python -m scripts.found_attacks`, with v3). 8,178 of the 62,540 real attacks are in cases that close without a person: 543 closed by the model, the others by the agents, which keep its grade. People check 2% of those cases, half at random and half where the model was least sure. These 4,844 checks find 1,058 of the attacks; as many random ones would find 163. Closed cases that share an alert with an attack people know of come back to a person too: 1,119 cases, 1,079 of them real attacks (566 of the cases are at one organisation). Both numbers assume that the agents never question the model's grade, the second one also that people confirm every attack they get to see.
+
+**Incidents like an earlier attack** (`python -m scripts.similar_attacks`). Where the model sees no attack, a person is asked all the same if the most similar earlier incident was one. That is the one with the most identifiers in common (of accounts, devices, addresses and files), at least two, and of equals the latest. Only incidents that people graded count; here GUIDE's training incidents play them. Nobody grades an incident the moment it starts, so a grade counts only some hours after that (302,755 incidents of organisations with a history; new customers are in the [model card](model-card.md#results)):
+
+| A grade counts | at once | after 4 hours | after 8 hours | after 24 hours |
+|---|---|---|---|---|
+| More incidents for people, v3 | 6,041 (2.0%) | 5,361 (1.8%) | 4,621 (1.5%) | 4,029 (1.3%) |
+| Real attacks among them, v3 | 4,384 (72.6%) | 3,550 (66.2%) | 2,670 (57.8%) | 2,012 (49.9%) |
+| Share of the attacks that v3 misses | 53.8% | 43.6% | 32.8% | 24.7% |
+| These two shares without the organisation that has the most, v3 | 64.4%, 45.6% | 57.5%, 36.5% | 51.2%, 29.6% | 44.4%, 23.2% |
+| More incidents for people, v4 | 6,207 (2.1%) | 5,540 (1.8%) | 4,777 (1.6%) | 4,151 (1.4%) |
+| Real attacks among them, v4 | 4,375 (70.5%) | 3,528 (63.7%) | 2,622 (54.9%) | 1,935 (46.6%) |
+| Share of the attacks that v4 misses | 52.9% | 42.6% | 31.7% | 23.4% |
+| These two shares without the organisation that has the most, v4 | 61.8%, 44.4% | 54.4%, 35.3% | 47.7%, 28.2% | 40.4%, 21.4% |
 <!-- phase4:end -->
 
 ## Kubernetes: upgrade, rollback, recovery
@@ -136,6 +149,7 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.replay_compare --production models\v3 --candidate models\v4   # it next to production on the replay stream
 .venv\Scripts\python -m scripts.stress   # noise attacks, single organisations, later days
 .venv\Scripts\python -m scripts.found_attacks   # the real attacks that people find among the closed cases
+.venv\Scripts\python -m scripts.similar_attacks   # the ones that are found because an earlier attack looks like them
 .venv\Scripts\python -m scripts.new_customer --version v4   # organisations left out of training, before and after they grade some incidents
 .venv\Scripts\python -m scripts.defender_format   # test incidents written in Microsoft Defender's format, read back and graded
 .venv\Scripts\python -m scripts.eval_agents run   # the agents, with your own Gemini key: about 1,100 requests, goes on where it stopped

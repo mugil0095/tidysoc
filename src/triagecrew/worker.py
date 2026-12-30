@@ -23,8 +23,10 @@ from triagecrew.crew.store import (
     FOUND,
     GRADED,
     GRADINGS,
+    LINKED,
     NEW_ALERTS,
     OWN_GRADES,
+    SIMILAR,
     CaseStore,
     learned,
 )
@@ -169,8 +171,9 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         found = cases.attacks_found([case_id, *linked])
         if case_id in found:
             for other in linked:
-                cases.hand_over_linked(other, case_id)
-        elif found and cases.hand_over_linked(case_id, found[0]):
+                cases.hand_over(other, LINKED, attack=case_id)
+        elif (found and cases.hand_over(case_id, LINKED, attack=found[0])) or (
+                similar and cases.hand_over(case_id, SIMILAR, **similar)):
             status = "escalated"
         cases.finish_job(job["job_id"], "done", status)
         # what came in meanwhile: add_alerts(), grade_again() and attack_found() pass over a job that is being worked on
@@ -187,6 +190,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         seen = alerts()  # before any evidence is read
         info = model_info(key, features=True)
         linked = info.pop("linked")  # the organisation's other incidents with an alert of this one; not for the audit
+        similar = info.get("similar_attack")  # a person sees this case, and what the agents have to say of it
         # for drift, tagged with the model that scored it; the features stay out of the audit
         cases.add_scored(case_id, info["pred"], info["p_TP"], info.pop("features"), info.get("model_version"))
         if shadow is not None and shadow.info is not None:
@@ -204,7 +208,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             return done("closed_by_person")
         if job["reason"] in (OWN_GRADES, NEW_ALERTS, FOUND) and not start_over(cases, case_id, info, job["reason"]):
             return done(cases.get(case_id)["status"])
-        if info["route"] == "fast_path" and not cases.attacks_found([case_id]):
+        if info["route"] == "fast_path" and not similar and not cases.attacks_found([case_id]):
             existing = cases.get(case_id)
             # a case left by an LLM outage or by a worker that died mid-investigation has no proposal a person
             # could have decided on, so the model's routing can still close it
@@ -229,7 +233,7 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
         if status == "escalated" and cases.get(case_id)["reason"] == "llm_unavailable":
             cases.defer_job(job["job_id"], "llm_unavailable", defer_s)  # quota/outage: try again later
             return "deferred"
-        if status == "closed_no_action":
+        if status == "closed_no_action" and not similar:
             spot_check()
         return done(status)
     except DB_ERRORS:  # not this incident's fault

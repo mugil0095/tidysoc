@@ -15,8 +15,8 @@ random ([results.md](results.md#agent-crew-and-guardrails)). So the answer was a
 
 At organisations with a history the agents did better: among the live demo's first alerts they saw about half of the attacks that v3
 misses, and took few harmless incidents for attacks. But they mostly read it off one lookup. The plain rule "the most similar earlier
-incident was an attack" sees two thirds of them, without an LLM and without a false alarm there. So the next thing to test is such a
-rule, not a say for the agents.
+incident was an attack" sees two thirds of them, without an LLM and without a false alarm there. So the app follows that rule (number
+10), and the agents still have no say.
 
 ### 2. The threshold for closing incidents is calculated
 A fixed cut-off such as 5% was the first idea. Instead it is calculated on validation data so that at most 1% of real attacks are
@@ -84,3 +84,11 @@ model is sure of.
 An attack that people find also brings back the closed cases that share an alert with it. The first idea was the other way round:
 to copy the grade to every later incident with the same alert. But the next one usually comes within hours, before anybody has
 graded the first. **Cost:** with fewer random checks, the estimate of what slips through is less exact.
+
+### 10. A person sees what looks like an earlier attack
+In the live demo some real attacks closed as harmless although the agents had written that the most similar earlier incidents were
+attacks: a case keeps the model's grade. Now such a case goes to a person, after the agents have looked at it. The incidents have to
+share at least two identifiers, such as an account and a device, because one alone can be an address that everybody uses. Copying the
+earlier grade instead would be wrong about every second time ([results.md](results.md#next-model-and-drift)). It works for a new
+customer too, from the first incidents they grade. **Cost:** people look at 1 to 2% more incidents, and it only finds attacks that
+resemble one that people have graded before.

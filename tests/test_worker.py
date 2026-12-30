@@ -24,6 +24,7 @@ from triagecrew.crew.store import (
     LINKED,
     NEW_ALERTS,
     OWN_GRADES,
+    SIMILAR,
     CaseStore,
 )
 from triagecrew.llm.client import LLMUnavailable
@@ -456,6 +457,38 @@ def test_an_incident_that_shares_an_alert_with_a_found_attack_does_not_close_by_
     assert take(cases, graph, model) == "escalated" and llm.calls == len(answers)
     assert cases.get("1:2")["reason"] == LINKED and cases.jobs()[0]["reason"] == "escalated"
     assert all("linked" not in user for _, user, _ in llm.prompts)  # the agents are not told
+
+
+LIKE = {"attack": "1:77", "shared": 3}  # the most similar earlier incident was a real attack
+
+
+def like_an_attack(model):
+    return lambda key, features=False: model(key, features) | ({"similar_attack": LIKE} if features else {})
+
+
+@pytest.mark.parametrize("fast", [{"1:2"}, set()])
+def test_a_case_like_an_earlier_attack_waits_for_a_person_whatever_the_model_and_the_agents_say(env, fast):
+    graph, cases, llm = env([FINISH, BP])
+    route = info_for(fast)
+    model = like_an_attack(lambda key, features=False: route(key, features) | {"pred": BP.grade})
+    cases.enqueue(("1", "2"), "replay")
+    assert process(cases.claim_job("w"), cases, model, graph, random.Random(0), spot_rate=1) == "escalated"
+    assert llm.calls == 2  # the person gets to read what the agents found, also where the model alone would have closed it
+    assert cases.get("1:2")["reason"] == SIMILAR and case_summary(cases, "1:2")["verdict"]["grade"] == BP.grade
+    log = {e["event"]: json.loads(e["detail_json"]) for e in cases.audit_log("1:2")}
+    assert log["routed_to_crew"]["similar_attack"] == LIKE and log["escalated"] == {"reason": SIMILAR} | LIKE
+    assert cases.spot_checks() == []  # a person looks at it anyway
+    assert all("1:77" not in user for _, user, _ in llm.prompts)  # the agents are not told
+    cases.record_grades({"1:2": BP.grade}, "carol", "analyst", "correction")
+    assert cases.run_again("1:2") and take(cases, graph, model) == "closed_by_person" and llm.calls == 2
+
+
+def test_a_closed_case_waits_for_a_person_once_an_earlier_incident_like_it_is_graded_an_attack(env):
+    graph, cases, llm = env([FINISH, BP9])
+    assert work(cases, graph, says(BP.grade, own_grades=0)) == "closed_no_action"
+    assert work(cases, graph, like_an_attack(says(BP.grade)), OWN_GRADES) == "escalated" and llm.calls == 2
+    assert cases.get(f"{NEW}:9")["reason"] == SIMILAR
+    assert work(cases, graph, says(BP.grade), NEW_ALERTS) == "escalated"  # harmless noise does not take it away again
 
 
 def test_the_agents_need_not_look_at_what_came_with_a_persons_grade(env):

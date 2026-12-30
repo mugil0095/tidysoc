@@ -1,0 +1,130 @@
+{
+  "incidents": 302755,
+  "attacks": 62476,
+  "models": {
+    "v3": {
+      "without_a_person": {
+        "cases": 243068,
+        "attacks": 8142,
+        "by_model": 186411,
+        "attacks_by_model": 542
+      },
+      "asked": {
+        "0": {
+          "cases": 6041,
+          "attacks": 4384,
+          "by_model": 503,
+          "attacks_by_model": 147,
+          "without_the_organisation_with_most": {
+            "cases": 4362,
+            "attacks": 2811,
+            "by_model": 503,
+            "attacks_by_model": 147,
+            "attacks_missed": 6161
+          }
+        },
+        "4": {
+          "cases": 5361,
+          "attacks": 3550,
+          "by_model": 516,
+          "attacks_by_model": 109,
+          "without_the_organisation_with_most": {
+            "cases": 3909,
+            "attacks": 2248,
+            "by_model": 516,
+            "attacks_by_model": 109,
+            "attacks_missed": 6161
+          }
+        },
+        "8": {
+          "cases": 4621,
+          "attacks": 2670,
+          "by_model": 488,
+          "attacks_by_model": 66,
+          "without_the_organisation_with_most": {
+            "cases": 3559,
+            "attacks": 1823,
+            "by_model": 488,
+            "attacks_by_model": 66,
+            "attacks_missed": 6161
+          }
+        },
+        "24": {
+          "cases": 4029,
+          "attacks": 2012,
+          "by_model": 518,
+          "attacks_by_model": 34,
+          "without_the_organisation_with_most": {
+            "cases": 3214,
+            "attacks": 1427,
+            "by_model": 518,
+            "attacks_by_model": 34,
+            "attacks_missed": 6161
+          }
+        }
+      }
+    },
+    "v4": {
+      "without_a_person": {
+        "cases": 243614,
+        "attacks": 8277,
+        "by_model": 185301,
+        "attacks_by_model": 508
+      },
+      "asked": {
+        "0": {
+          "cases": 6207,
+          "attacks": 4375,
+          "by_model": 486,
+          "attacks_by_model": 140,
+          "without_the_organisation_with_most": {
+            "cases": 4519,
+            "attacks": 2792,
+            "by_model": 486,
+            "attacks_by_model": 140,
+            "attacks_missed": 6287
+          }
+        },
+        "4": {
+          "cases": 5540,
+          "attacks": 3528,
+          "by_model": 500,
+          "attacks_by_model": 102,
+          "without_the_organisation_with_most": {
+            "cases": 4082,
+            "attacks": 2219,
+            "by_model": 500,
+            "attacks_by_model": 102,
+            "attacks_missed": 6287
+          }
+        },
+        "8": {
+          "cases": 4777,
+          "attacks": 2622,
+          "by_model": 484,
+          "attacks_by_model": 61,
+          "without_the_organisation_with_most": {
+            "cases": 3711,
+            "attacks": 1770,
+            "by_model": 484,
+            "attacks_by_model": 61,
+            "attacks_missed": 6287
+          }
+        },
+        "24": {
+          "cases": 4151,
+          "attacks": 1935,
+          "by_model": 531,
+          "attacks_by_model": 35,
+          "without_the_organisation_with_most": {
+            "cases": 3332,
+            "attacks": 1345,
+            "by_model": 531,
+            "attacks_by_model": 35,
+            "attacks_missed": 6287
+          }
+        }
+      }
+    }
+  }
+}

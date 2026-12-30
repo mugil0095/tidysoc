@@ -3,8 +3,11 @@ import polars as pl
 import pytest
 
 from tests.test_pipeline import _evidence_rows
+from triagecrew.crew.store import FIRST_UPLOAD_ORG
 from triagecrew.pipeline import run
 from triagecrew.score import load_scorer
+
+NEW = str(FIRST_UPLOAD_ORG)  # an uploader's organisation
 
 
 def test_saved_model_reproduces_pipeline_scores(make_evidence, tmp_path):
@@ -126,6 +129,39 @@ def test_model_info_returns_the_features_and_linked_incidents_only_when_asked(tm
     asked = info(("1", "2"), features=True)
     assert asked["features"] == [1.0, 2.0] and asked["linked"] == ["1:3"]  # for the worker: drift, and linked cases
     assert not {"features", "linked"} & set(info(("1", "2")))  # the crew's evidence pack gets neither
+
+
+@pytest.mark.parametrize("pred, attack", [("BenignPositive", {"attack": "1:9", "shared": 2}), ("TruePositive", None)])
+def test_model_info_names_the_attack_that_a_harmless_looking_incident_is_most_like(
+        make_evidence, tmp_path, monkeypatch, pred, attack):
+    import triagecrew.crew.cli as cli
+    import triagecrew.ingest as ingest
+    import triagecrew.score as score
+
+    class Scorer:
+        def with_history(self, graded):
+            return self
+
+        def score(self, lf, shap_k=3, features=False):
+            row = {"p_TP": 0.1, "p_BP": 0.8, "p_FP": 0.1, "pred": pred, "top_features": [], "route": "fast_path"}
+            return pl.DataFrame([row | {"features": [1.0]}])
+
+    def row(org, incident, hour, grade=None):
+        return {"OrgId": org, "IncidentId": incident, "AlertId": incident, "Timestamp": f"2024-06-04T{hour:02}:00:00.000Z",
+                "IncidentGrade": grade, "AccountUpn": "A", "DeviceId": "D"}
+    make_evidence([row(1, 2, 9), row(1, 8, 7), row(NEW, 2, 9), row(NEW, 3, 8)]).write_parquet(tmp_path / "evidence_live.parquet")
+    make_evidence([row(1, 9, 8, "TruePositive"), row(1, 7, 7, "BenignPositive"), row(NEW, 4, 8, "TruePositive")]).write_parquet(
+        tmp_path / "evidence_history.parquet")
+    monkeypatch.setattr(cli, "PROCESSED", tmp_path)
+    monkeypatch.setattr(ingest, "UPLOADS", tmp_path / "uploads")
+    monkeypatch.setattr(score, "load_bundle", lambda bundle: Scorer())
+    info = cli._model_info(tmp_path)
+    assert info(("1", "2"), features=True).get("similar_attack") == attack
+    assert "similar_attack" not in info(("1", "2"))  # the crew's evidence pack does not get it
+    own = attack and {"attack": f"{NEW}:3", "shared": 2}  # at an uploader's organisation only their own grades count
+    assert info((NEW, "2"), features=True, grades={"3": "TruePositive"}).get("similar_attack") == own
+    assert "similar_attack" not in info((NEW, "2"), features=True, grades={"3": "BenignPositive"})
+    assert "similar_attack" not in info((NEW, "2"), features=True, grades={})
 
 
 def test_an_upload_is_scored_with_its_organisations_grades_and_never_closed_by_the_model(tmp_path, monkeypatch):

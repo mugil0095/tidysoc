@@ -112,9 +112,9 @@ test("an attack that a person finds among the closed cases goes back to the agen
 });
 
 test("the page says which cases the grade real attack sends back to the agents", () => {
-  const cases = [["auto_closed", null], ["closed_no_action", null], ["escalated", "linked_attack"], ["closed_by_person", "disagrees_with_model"],
+  const cases = [["auto_closed", null], ["closed_no_action", null], ["escalated", "linked_attack"], ["escalated", "similar_attack"], ["closed_by_person", "disagrees_with_model"],
     ["closed_by_person", "graded_in_file"], ["escalated", "no_action"], ["closed_by_person", "no_action"], ["actioned", null]] as const;
-  assert.deepEqual(cases.map(([status, reason]) => goesBack({ status, reason })), [true, true, true, true, true, false, false, false]);
+  assert.deepEqual(cases.map(([status, reason]) => goesBack({ status, reason })), [true, true, true, true, true, true, false, false, false]);
 });
 
 test("a closed case that shares an alert with a found attack says why it is back", () => {
@@ -122,6 +122,15 @@ test("a closed case that shares an alert with a found attack says why it is back
   assert.deepEqual(s.map((x) => x.title), ["Closed automatically", "Handed to a person", "Waiting for a person"]);
   assert.match(s[1].text, /shares an alert with a real attack/);
   assert.equal(unsettled("linked_attack"), "Linked to a real attack");
+});
+
+test("an incident like an earlier attack says why the agents and a person look at it", () => {
+  const like = { attack: "288:1", shared: 3 }, graded = { pred: "BenignPositive", p_TP: 0.004, route: "fast_path", similar_attack: like };
+  const s = steps([ev("routed_to_crew", graded), ev("escalated", { reason: "similar_attack", ...like })], "escalated", 0, 1);
+  assert.equal(s[0].text, "<1% chance of a real attack. But the most similar earlier incident was one, so it went to the agents");
+  assert.match(s[1].text, /most similar earlier incident was a real attack/);
+  assert.equal(unsettled("similar_attack"), "Similar to a real attack");
+  assert.match(steps([ev("routed_to_crew", { ...graded, route: "crew" })], "investigating", 0, 1)[0].text, /attack, so it went to the agents$/);
 });
 
 test("an incident that came with a person's grade says why the agents did not look at it", () => {

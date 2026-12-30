@@ -10,11 +10,14 @@ the proposed action, then approve or reject. Rejecting ends the case with no act
 proposal that was on screen: API clients send the case's `proposal_id` with it, the command line takes `--proposal`.
 
 **Cases handed to a person (`escalated`):** open the case, read why, and grade it: that closes it (`closed_by_person`).
-Analysts, approvers and admins can do that, and whoever uploaded the alerts for their own cases. Four reasons are special:
+Analysts, approvers and admins can do that, and whoever uploaded the alerts for their own cases. Five reasons are special:
 - `no_action`: it looks like a real attack, but none of the agents' actions fits it, for example because hundreds of addresses
   are involved and there is no single target. Deal with it in your own tools before you close it.
 - `linked_attack`: it had closed without a person, but shares an alert with an attack that people know of. Open that one first
   (`attack` in the audit trail). Graded as a real attack, the case goes back to the agents, who look for an action.
+- `similar_attack`: it looks harmless to the model, but the most similar earlier incident was a real attack (`attack` in the
+  audit trail; `shared` counts the identifiers of accounts, devices, addresses and files that both have). In our tests about
+  half of these were attacks. Read what the agents found, and grade it: a real attack goes back to them for an action.
 - `disagrees_with_model`: the agents are confident that the model is wrong. Graded as a real attack, it goes back to them too.
 - `llm_unavailable`: the agents try again by themselves (see `llm-quota.md`). A grade is kept, but does not close the case.
 

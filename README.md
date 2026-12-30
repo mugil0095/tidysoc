@@ -28,7 +28,7 @@ The model numbers are those of v4, which runs in the live demo. A fresh install 
 
 - **It is weak on organisations it has never seen:** macro-F1 0.621 instead of 0.922, and 54.4% of their real attacks graded as harmless (557 test incidents). It closes only 2.9% of their incidents by itself, so nearly all still reach the agents.
 - **A new customer has to teach it first.** Where it knows neither the organisation nor its detectors, macro-F1 is 0.509. Once people there have graded 5 of their own incidents it is 0.822, and with an export of 50 that they had graded before it is 0.854 (measured on 285 organisations left out of training). It then still grades 18.8% of their real attacks as harmless. The agents look at every uploaded incident without a grade, but only 2 of 52 attacks that v3 missed reached a person that way.
-- The model still grades 13.3% of real attacks as harmless. Most of those go to the agents, but a case keeps the model's grade and closes, unless the agents are very sure of an attack.
+- The model still grades 13.3% of real attacks as harmless. Most of those go to the agents, but a case keeps the model's grade and closes, unless the agents are very sure of an attack or the most similar earlier incident was one. If people take a day to grade an incident, that second rule finds 23.4% of the missed attacks, and 46.6% of the cases it brings to a person are attacks.
 - The 1.0% limit holds on the whole test set, not for every organisation (121 of 279 real attacks closed in the worst-hit one) or every stretch of time: in the first 2,000 replayed incidents, 19 of 399 real attacks (4.8%) were closed by mistake. That is why people spot-check closed cases.
 - **New alerts will score lower.** The test data covers the same weeks as the training data. Trained on earlier days only, the same recipe drops from 0.919 to 0.890, and closes 1.8% of the real attacks instead of 0.9%. In real use the threshold has to be chosen again on recent incidents.
 - The agents add explanations and a proposed action, not a better grade. Their own was right on 49 of 60 incidents, v3's on 52; at organisations no model had seen, on 77 of 125, v3's on 67 and v4's on 82. So a case keeps the model's grade.
@@ -42,9 +42,9 @@ and how to reproduce them.
 2. **Route.** A threshold chosen on validation data closes clear noise without any LLM call.
 3. **Investigate.** Three agents (LangGraph) gather evidence, reach a verdict and propose an action. The evidence
    they cite must exist in the case; otherwise it goes to a person.
-4. **Approve.** Containing an account or a device needs one approver, or two when it would affect many others. A real
-   attack that none of the actions fits goes to a person too. Actions are simulated and logged: TidySOC is not connected to
-   any real system.
+4. **Approve.** Containing an account or a device needs one approver, or two when it would affect many others. A person also
+   gets the real attacks that none of the actions fits, and what looks harmless although the most similar earlier incident was
+   a real attack. Actions are simulated and logged: TidySOC is not connected to any real system.
 5. **Check.** People check 2% of the cases that closed without them: half at random, half where the model was least sure. If
    one was a real attack, the agents look for an action, and closed cases that share an alert with it come back to a person.
 6. **Learn.** People's corrections become training labels. A new model first runs in shadow next to the current one, and only

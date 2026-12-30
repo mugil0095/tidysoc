@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from triagecrew.crew.store import ACTIVITY, FOUND, GRADED, LEARN_AT, LINKED, NEW_ALERTS, CaseStore
+from triagecrew.crew.store import ACTIVITY, FOUND, GRADED, LEARN_AT, LINKED, NEW_ALERTS, SIMILAR, CaseStore
 
 
 @pytest.fixture
@@ -382,6 +382,7 @@ def test_an_action_is_recorded_once_and_never_after_a_rejection(url):
     ("auto_closed", "model:BenignPositive", "investigating"), ("closed_no_action", None, "investigating"),
     ("escalated", LINKED, "investigating"), ("escalated", "disagrees_with_model", "investigating"),
     ("closed_by_person", LINKED, "investigating"),  # they have changed their mind
+    ("escalated", SIMILAR, "investigating"),
     ("closed_by_person", "no_action", "closed_by_person"),
     ("escalated", "no_action", "escalated"), ("escalated", "input_guard:injection", "escalated"),
     ("awaiting_approval", None, "awaiting_approval"), ("actioned", None, "actioned")])
@@ -421,7 +422,7 @@ def test_grades_that_come_together_count_for_each_case_as_if_given_alone(url):
     assert {j["case_key"]: j["reason"] for j in s.jobs()} == dict.fromkeys(grades) | {"1:1": FOUND}
 
 
-def test_only_cases_that_closed_without_a_person_are_handed_over_for_a_linked_attack(url):
+def test_only_cases_that_closed_without_a_person_are_handed_over_for_another_attack(url):
     s, attack = CaseStore(url), "1:1"
     for i, status in enumerate(("auto_closed", "closed_no_action", "auto_closed", "closed_by_person", "investigating",
                                 "awaiting_approval")):
@@ -429,7 +430,7 @@ def test_only_cases_that_closed_without_a_person_are_handed_over_for_a_linked_at
         s.update(f"1:{i + 2}", status=status)
     s.add_label("1:4", "BenignPositive", "carol", "analyst", "spot_check")  # a person looked at this one
     for _ in range(2):  # a second time changes nothing
-        handed = [s.hand_over_linked(f"1:{i}", attack) for i in range(2, 9)]
+        handed = [s.hand_over(f"1:{i}", LINKED, attack=attack) for i in range(2, 9)]
     assert handed == [False] * 7 and [c["case_id"] for c in s.list_cases("escalated")] == ["1:2", "1:3"]
     assert {c["reason"] for c in s.list_cases("escalated")} == {LINKED}
     [entry] = s.audit_log("1:2")

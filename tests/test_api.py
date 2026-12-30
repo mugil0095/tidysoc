@@ -427,7 +427,8 @@ def test_analyst_corrects_a_grade_and_can_correct_it_again(api):
 @pytest.mark.parametrize("reason, given, status", [
     ("no_action", "TruePositive", "closed_by_person"), ("llm_unavailable", "TruePositive", "escalated"),
     ("disagrees_with_model", "TruePositive", "investigating"), ("linked_attack", "TruePositive", "investigating"),
-    ("linked_attack", "BenignPositive", "closed_by_person")])
+    ("linked_attack", "BenignPositive", "closed_by_person"), ("similar_attack", "TruePositive", "investigating"),
+    ("similar_attack", "BenignPositive", "closed_by_person")])
 def test_a_grade_closes_a_case_handed_to_a_person_unless_the_agents_go_on_with_it(api, reason, given, status):
     client, cases = api()
 
@@ -482,9 +483,20 @@ def test_visitors_see_which_case_a_linked_one_was_handed_over_for(api):
     client, cases = api()
     cases.create("5:6", "5", "6")
     cases.update("5:6", status="auto_closed")
-    assert cases.hand_over_linked("5:6", "5:7")
+    assert cases.hand_over("5:6", "linked_attack", attack="5:7")
     audit = client.get("/cases/5:6", headers=tok(GUEST, "viewer")).json()["audit"]
     assert json.loads(audit[-1]["detail_json"]) == {"reason": "linked_attack", "attack": "5:7"}
+
+
+def test_visitors_see_which_attack_a_case_is_most_like(api):
+    client, cases = api()
+    cases.create("5:6", "5", "6")
+    cases.update("5:6", status="closed_no_action")
+    cases.audit("5:6", "routed_to_crew", pred="BenignPositive", route="fast_path", similar_attack={"attack": "5:4", "shared": 3})
+    assert cases.hand_over("5:6", "similar_attack", attack="5:4", shared=3)
+    routed, handed = (json.loads(e["detail_json"]) for e in client.get("/cases/5:6", headers=tok(GUEST, "viewer")).json()["audit"])
+    assert routed["similar_attack"] == {"attack": "5:4", "shared": 3}  # why the agents looked at it at all
+    assert handed == {"reason": "similar_attack", "attack": "5:4", "shared": 3}
 
 
 def test_nobody_grades_someone_elses_upload(api):

@@ -52,6 +52,7 @@ OWN_GRADES = "own grades"  # a job's reason: score the finished case again with 
 NEW_ALERTS = "new alerts"  # a job's reason: a later file added some to the incident, so investigate it again
 FOUND = "attack found"  # a job's reason: a person called the case a real attack, or approved an action on it
 LINKED = "linked_attack"  # why a closed case waits for a person after all: it shares an alert with a found attack
+SIMILAR = "similar_attack"  # or: the most similar earlier incident was a real attack (similar.py)
 GRADED = "graded_in_file"  # why a person has closed a case from the start: it came with their grade
 GRADINGS = ("routed_to_crew", "auto_closed", "graded_again", "graded_before")  # the audit events that carry the model's grade
 COMPARED = "compared"  # one more, never shown as the case's grade: what the model says now of a case that people dealt with
@@ -262,9 +263,9 @@ class CaseStore:
         again = self._x("UPDATE cases SET status = 'investigating', reason = NULL, verdict_json = NULL, "
                         "proposal_json = NULL, updated_at = ? WHERE case_id = ? AND (status IN ('auto_closed', "
                         "'closed_no_action') OR (status IN ('escalated', 'closed_by_person') "
-                        "AND reason IN (?, 'disagrees_with_model')) OR (reason = ? AND 'upload' <> (SELECT source "
+                        "AND reason IN (?, ?, 'disagrees_with_model')) OR (reason = ? AND 'upload' <> (SELECT source "
                         "FROM labels WHERE labels.case_id = cases.case_id ORDER BY seq DESC LIMIT 1)))",
-                        (time.time(), case_id, LINKED, GRADED)) == 1
+                        (time.time(), case_id, LINKED, SIMILAR, GRADED)) == 1
         if again:
             self.audit(case_id, "reopened")
         return again
@@ -285,14 +286,14 @@ class CaseStore:
             f"SELECT case_id, grade FROM labels WHERE {some} ORDER BY seq", tuple(case_ids))}
         return [c for c in case_ids if grades.get(c) == "TruePositive"]
 
-    def hand_over_linked(self, case_id: str, attack: str) -> bool:
-        """A case that closed without a person ever looking at it waits for one now, as it shares an alert with
-        `attack`. True if it did close that way."""
+    def hand_over(self, case_id: str, reason: str, **attack) -> bool:
+        """A case that closed without a person ever looking at it waits for one now: `reason` says what it has to do with
+        which `attack` (LINKED, SIMILAR). True if it did close that way."""
         handed = self._x("UPDATE cases SET status = 'escalated', reason = ?, updated_at = ? WHERE case_id = ? AND status "
                          "IN ('auto_closed', 'closed_no_action') AND case_id NOT IN (SELECT case_id FROM labels)",
-                         (LINKED, time.time(), case_id)) == 1
+                         (reason, time.time(), case_id)) == 1
         if handed:
-            self.audit(case_id, "escalated", reason=LINKED, attack=attack)
+            self.audit(case_id, "escalated", reason=reason, **attack)
         return handed
 
     def requeue_own(self, worker: str) -> int:
