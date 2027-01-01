@@ -31,6 +31,7 @@ TP = "TruePositive"
 # never changes the grade: a confident disagreement backed by evidence beyond the model score goes to a
 # human; any other disagreement keeps the model's grade. Threshold fixed a priori.
 OVERRIDE_CONFIDENCE = 0.9
+SAME_AT_ONCE = 150  # shortcut: one request has to name them all (MAX_BODY in api/app.py), the rest wait for the next click
 
 
 class NotCounted(RuntimeError):
@@ -272,10 +273,10 @@ def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
     return cases.get(case_id)["status"]
 
 
-def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool, seen: str) -> str:
+def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool, seen: str, **where) -> str:
     """Records one person's decision on the proposal they saw (`seen`, its proposal_id) and lets the crew act on it.
     Returns the case's new status, or raises NotCounted if the decision has no effect; after any other error the same
-    person may simply decide again."""
+    person may simply decide again. `where`, for the audit trail: the cases it counts for `also`, or the one it was given `on`."""
     approver = approver.strip().casefold()  # "Alice " and "alice" are one person
     if not approver:
         raise ValueError("approver name is required")
@@ -305,7 +306,7 @@ def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool, 
                         status=f"already chose {earlier}")
             raise NotCounted(f"Your decision was not recorded: you already chose '{earlier}' on this case, and one "
                              "person's first decision stands.")
-        cases.audit(case_id, "decision", approver=approver, approve=approve)
+        cases.audit(case_id, "decision", approver=approver, approve=approve, **where)
         cases.add_approval(case_id, approver, answer)  # before the crew resumes: it only reads this table
         # the crew ignores the value; the release before this one (447be5d) reads it, should we have to go back to it
         graph.invoke(Command(resume={"approver": approver, "approve": approve}), _config(case_id))
@@ -317,6 +318,32 @@ def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool, 
         raise NotCounted("Your rejection came too late: the approved action had already run when you decided. The case "
                          "is now actioned.")
     return status
+
+
+def same_action(cases: CaseStore, case: dict) -> dict[str, str]:
+    """The other cases that wait for the very action `case` waits for, on the same thing at the same organisation:
+    {case: proposal_id}, the oldest first. Not those that need more people than it does, or that a person graded as harmless."""
+    def wanted(c: dict) -> tuple:
+        p = json.loads(c["proposal_json"] or "{}")
+        return p.get("action"), p.get("target_col"), p.get("target_value")
+    graded = cases.own_grades(case["org_id"])
+    same = [c for c in cases.waiting(case["org_id"]) if wanted(c) == wanted(case) and c["case_id"] != case["case_id"]
+            and c["approvers_needed"] <= case["approvers_needed"] and graded.get(c["case_id"], TP) == TP]
+    return {c["case_id"]: proposal_id(c) for c in same[:SAME_AT_ONCE]}
+
+
+def settle(graph, cases: CaseStore, case_id: str, others: dict[str, str]) -> None:
+    """The approved action of `case_id` has run: its approvals count for the `others` too, which wait for the same one
+    (same_action()). Each goes the usual way, so whatever stops a decision there keeps that case waiting."""
+    people = [a["approver"] for a in cases.approvals(case_id) if a["decision"] == "approve"]
+    for other, seen in others.items():
+        for person in reversed(people):  # the last one first: their page listed it
+            if cases.get(other)["status"] != "awaiting_approval":
+                break  # settled, or somebody was faster
+            try:
+                decide(graph, cases, other, person, True, seen, on=case_id)
+            except NotCounted:  # its history says why
+                break
 
 
 def proposal_id(case: dict) -> str:

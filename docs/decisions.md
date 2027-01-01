@@ -111,3 +111,11 @@ attacks, the same bar as in number 1. A model that knew only older days then tri
 and was tested on the days after them, where a third were attacks again ([results.md](results.md#next-model-and-drift)). Grading them
 all as attacks would be wrong two times in three, so the model's grade stays. **Cost:** people look at about 4% more incidents, and
 most are harmless. About a third of them come from a single organisation.
+
+### 12. One approval settles all cases that wait for the same action
+An attack on one device often comes in as several incidents, and each of them asked for the same action. Now an approval counts for
+all that wait for it at that moment and were on the page. A rejection counts only for its own case, because the reason may lie in
+that incident. A later case asks again, because the device may be in use again by then. Every case still goes through the step that
+counts approvals, so nothing runs with too few people, and the audit trail says on which case the approval was given. Nearly all
+cases that were settled like this in a test were real attacks ([results.md](results.md#next-model-and-drift)). **Cost:** nobody
+reads the other cases before they are settled, and a few of them are harmless.

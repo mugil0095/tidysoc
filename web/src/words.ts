@@ -86,6 +86,20 @@ type Waiting = Pick<CaseRow, "case_id" | "p_tp">;
 /** Sorts what waits for a person: uploaded cases first, then the likeliest attacks. */
 export const firstToDecide = (a: Waiting, b: Waiting) => Number(uploaded(b)) - Number(uploaded(a)) || (b.p_tp ?? 0) - (a.p_tp ?? 0);
 
+/** What waits for a person, a line for each decision: cases that wait for the same action on the same thing share one. It
+ * leads to the one that needs the most people, whose approval settles the others: same_action() in crew/graph.py. */
+export function decisions<T extends Pick<CaseRow, "case_id" | "status" | "proposal" | "approvers_needed">>(waiting: T[]): T[][] {
+  const lines = new Map<string, T[]>();
+  for (const c of waiting) {
+    const p = c.status === "escalated" ? null : c.proposal;
+    const line = p ? JSON.stringify([c.case_id.split(":")[0], p.action, p.target_col, p.target_value]) : c.case_id;
+    lines.set(line, [...(lines.get(line) ?? []), c]);
+  }
+  return [...lines.values()].map((l) => l.sort((a, b) => (b.approvers_needed ?? 0) - (a.approvers_needed ?? 0)));
+}
+
+export const others = (n: number) => `${n} other ${n === 1 ? "case" : "cases"} with the same action`;
+
 /** Which of the four groups on the wall a case belongs to. */
 export type Kind = "auto" | "agents" | "done" | "need" | "busy";
 const KINDS: Record<string, Kind> = {
@@ -203,7 +217,8 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
       }
       case "proposal": return step(d.action === "none" ? "Agents found no action that fits" : "Agents proposed an action");
       case "escalated": return step("Handed to a person", escalation(d.reason as string));
-      case "decision": return step(`${who(d.approver)} ${d.approve ? "approved" : "rejected"} it`);
+      case "decision": return step(`${who(d.approver)} ${d.approve ? "approved" : "rejected"} it`,
+        d.on ? `On case ${caseName(d.on as string)}, which waited for the same action` : Array.isArray(d.also) ? `Also for ${others(d.also.length)}` : "");
       case "decision_ignored":
       case "decision_not_counted": return step("A decision did not count");
       case "action_simulated": return step("Action done", "Simulated: no real system was touched");

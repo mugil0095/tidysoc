@@ -182,6 +182,11 @@ class CaseStore:
             return self._rows("SELECT * FROM cases WHERE status = ? ORDER BY created_at", (status,))
         return self._rows("SELECT * FROM cases ORDER BY created_at")
 
+    def waiting(self, org_id: str) -> list[dict]:
+        """An organisation's cases that wait for approval, the oldest first."""
+        return self._rows("SELECT * FROM cases WHERE org_id = ? AND status = 'awaiting_approval' "
+                          "ORDER BY created_at, case_id", (org_id,))
+
     def audit(self, case_id: str, event: str, **detail) -> None:
         self._x("INSERT INTO audit (case_id, ts, event, detail_json) VALUES (?, ?, ?, ?)",
                 (case_id, time.time(), event, json.dumps(detail, default=str)))

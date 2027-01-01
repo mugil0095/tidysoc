@@ -273,6 +273,9 @@ def render_phase4(results: Path = R4) -> str:
     found = results / "found_attacks.json"
     if found.exists():
         out += ["", *render_found(json.loads(found.read_text()))]
+    same = results / "same_action.json"
+    if same.exists():
+        out += ["", *render_same_action(json.loads(same.read_text()))]
     return "\n".join(out)
 
 
@@ -349,6 +352,33 @@ def render_found(f: dict) -> list[str]:
         "In that way a case comes back only if it began at most a day after the last trace that both share (an account, a device, an "
         f"address or a file). Without this limit {later['cases']:,} more would come back in the first column, {later['attacks']:,} of them real "
         "attacks. All this assumes that the agents never question the model's grade, and that people confirm every attack they get to see."]
+
+
+def render_same_action(s: dict) -> list[str]:
+    """What people save when one approval settles all cases that wait for the same action (scripts/same_action.py)."""
+    by_hours, rest, orgs, live = s["hours"].values(), s["without_the_ten_biggest"], s["organisations"], s["live"]
+
+    def fewer(decisions: int, cases: int) -> str:
+        return f"{_pct(1 - decisions / cases)} fewer"
+
+    def row(name: str, cell) -> str:
+        return f"| {name} | {' | '.join(cell(h) for h in by_hours)} |"
+    return [
+        "**One approval for the same action** (`python -m scripts.same_action`). An attack often comes in as several incidents, and each "
+        "asks for the same action on the same device, account or address. One approval settles all that wait for it. The longer cases "
+        f"wait, the more that saves. This is an estimate on {s['with_a_target']:,} of the {s['graded_as_attacks']:,} test incidents that "
+        f"{s['model']} grades as attacks: the agents cannot run on that many, so a fixed rule picks the action (isolate the device, else "
+        "contain the account, else block the address; the others have none of these). People approve it for a real attack and reject it "
+        "for anything else:", "",
+        f"| People decide | {' | '.join(f'after {h} hours' for h in s['hours'])} |", "|---|" + "---|" * len(by_hours),
+        row("Decisions they have to make", lambda h: f"{h['decisions']:,} ({fewer(h['decisions'], h['cases'])})"),
+        row("Cases settled along with another", lambda h: f"{h['along']:,}"),
+        row("Real attacks among those", lambda h: _pct(h["attacks"] / h["along"])), "",
+        f"Without the ten organisations with the most such cases it is {fewer(rest['decisions'], rest['cases'])} after 24 hours, and "
+        f"{_pct(rest['attacks'] / rest['along'])} of the cases settled along are attacks. Of the {orgs['number']:,} organisations with at least "
+        f"{orgs['with_at_least']} such cases, the middle one saves {_pct(orgs['median_saving'])}. On the live demo, where the agents chose, "
+        f"{live['waiting']:,} cases wait for {live['actions']:,} different actions ({fewer(live['actions'], live['waiting'])} decisions); the rule "
+        f"comes to {live['actions_by_the_rule']:,} there."]
 
 
 def render_similar(s: dict) -> list[str]:

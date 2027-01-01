@@ -1,7 +1,7 @@
 import { type CSSProperties, useMemo, useState } from "react";
 import type { CaseRow } from "./api.ts";
 import { Loaded, useData } from "./ui.tsx";
-import { actionName, caseName, chance, escalation, firstToDecide, gradeName, type Kind, kindOf, outcome, plain, unsettled } from "./words.ts";
+import { actionName, caseName, chance, decisions, escalation, firstToDecide, gradeName, type Kind, kindOf, outcome, plain, unsettled } from "./words.ts";
 
 const ON_WALL = 800; // the latest ones; the table below has them all
 const PAGE = 25;
@@ -47,6 +47,7 @@ export function Cases() {
   const [shown, setShown] = useState(PAGE);
   const cases = useMemo(() => data ?? [], [data]);
   const waiting = useMemo(() => cases.filter((c) => kindOf(c.status) === "need").sort(firstToDecide), [cases]);
+  const lines = useMemo(() => decisions(waiting), [waiting]);
   const picked = cases.find((c) => c.case_id === pickedId) ?? waiting[0] ?? cases.at(-1);
   const count = (k: Kind) => cases.filter((c) => kindOf(c.status) === k).length;
   const groups = GROUPS.filter(([k]) => count(k));
@@ -73,9 +74,10 @@ export function Cases() {
           {waiting.length > 0 && (
             <section className="part">
               <h2>Waiting for a person</h2>
-              <ul className="tasks">{waiting.map((c) => (
+              {lines.length < waiting.length && <p className="soft">Cases that wait for the same action share a line. One approval settles them all.</p>}
+              <ul className="tasks">{lines.map(([c, ...more]) => (
                 <li key={c.case_id}><a href={`#/case/${c.case_id}`}>
-                  <i /><span><b>{headline(c)}</b><span className="mono">{caseName(c.case_id)}</span></span><em>{chance(c.p_tp)}</em>
+                  <i /><span><b>{headline(c)}</b><span className="mono">{caseName(c.case_id)}{more.length > 0 && ` and ${more.length} more`}</span></span><em>{chance(c.p_tp)}</em>
                 </a></li>
               ))}</ul>
             </section>

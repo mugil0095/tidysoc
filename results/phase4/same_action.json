@@ -1,0 +1,44 @@
+{
+  "model": "v4",
+  "graded_as_attacks": 59193,
+  "attacks": 54229,
+  "with_a_target": 58643,
+  "hours": {
+    "4": {
+      "cases": 58643,
+      "decisions": 42312,
+      "along": 16331,
+      "attacks": 16239
+    },
+    "24": {
+      "cases": 58643,
+      "decisions": 35649,
+      "along": 22994,
+      "attacks": 22807
+    },
+    "72": {
+      "cases": 58643,
+      "decisions": 32059,
+      "along": 26584,
+      "attacks": 26203
+    }
+  },
+  "without_the_ten_biggest": {
+    "cases": 37710,
+    "decisions": 25160,
+    "along": 12550,
+    "attacks": 12391
+  },
+  "organisations": {
+    "with_at_least": 20,
+    "number": 347,
+    "median_saving": 0.18546132339235788
+  },
+  "live": {
+    "waiting": 89,
+    "actions": 57,
+    "attacks": 83,
+    "mixed": 0,
+    "actions_by_the_rule": 55
+  }
+}

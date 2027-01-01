@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, named, outcome, plain, received, remember, steps, topReasons, unsettled, worth } from "./words.ts";
+import type { Proposal } from "./api.ts";
+import { actionName, caseName, chance, decisions, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, named, others, outcome, plain, received, remember, steps, topReasons, unsettled, worth } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -193,4 +194,21 @@ test("without names (the public demo) a decision is still told", () => {
   assert.equal(steps([ev("decision", { approve: true })], "actioned", 1, 1)[0].title, "A person approved it");
   assert.equal(steps([ev("decision", { approve: false, approver: "alice" })], "rejected", 0, 1)[0].title, "alice rejected it");
   assert.ok(escalation("a_new_reason").length > 10);
+});
+
+test("cases that wait for the same action are one line, led by one whose approval settles them all", () => {
+  const isolate = { action: "isolate_device", target_col: "DeviceName", target_value: "72", reason: "r" };
+  const none = { action: "none", target_col: null, target_value: null, reason: "r" };
+  const wait = (case_id: string, proposal: Proposal = isolate, approvers_needed = 1, status = "awaiting_approval") => ({ case_id, proposal, approvers_needed, status });
+  const lines = decisions([wait("14:1"), wait("9:1"), wait("14:2", { ...isolate, reason: "other words" }), wait("14:3", { ...isolate, target_value: "73" }),
+    wait("14:4", isolate, 2), wait("14:5", none, 0, "escalated"), wait("14:6", none, 0, "escalated")]);
+  assert.deepEqual(lines.map((l) => l.map((c) => c.case_id)), [["14:4", "14:1", "14:2"], ["9:1"], ["14:3"], ["14:5"], ["14:6"]]);
+});
+
+test("the story says for which cases an approval counted, and where it was given", () => {
+  const text = (detail: object) => steps([ev("decision", { approve: true, ...detail })], "actioned", 1, 1)[0].text;
+  assert.equal(text({ also: ["14:2", "14:3"] }), "Also for 2 other cases with the same action");
+  assert.equal(text({ on: "14:1" }), "On case 14:1, which waited for the same action");
+  assert.equal(text({}), "");
+  assert.equal(others(1), "1 other case with the same action");
 });

@@ -5,7 +5,7 @@ const STEPS = [
   ["A model grades it", "It reads each alert and gives the chance that it is a real attack."],
   ["Clear noise is closed", "Only when that chance is very low."],
   ["Agents investigate the rest", "They gather evidence, write down what they found and propose an action."],
-  ["A person decides", "Nothing happens without an approval. Two people are needed when many others would be affected. A person also looks at what seems harmless when the model still sees a real chance of an attack, or when the most similar earlier incident was one, even if that is only found out later. People check 2% of the cases that closed without them."],
+  ["A person decides", "Nothing happens without an approval. Two people are needed when many others would be affected. One approval settles every case that waits for the same action on the same account, device or address. A person also looks at what seems harmless when the model still sees a real chance of an attack, or when the most similar earlier incident was one, even if that is only found out later. People check 2% of the cases that closed without them."],
 ];
 
 export function About() {

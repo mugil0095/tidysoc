@@ -307,6 +307,12 @@ def by_similar(runs: list[dict], grade_of) -> list[dict]:
     return [{**r, "verdict": {"grade": grade_of(r["key"]) or "FalsePositive"}} for r in runs]
 
 
+def visit(app: str, path: str, token: str = ""):
+    """What the live demo answers."""
+    with urllib.request.urlopen(urllib.request.Request(app + path, headers={"Authorization": f"Bearer {token}"}), timeout=60) as r:
+        return json.loads(r.read())
+
+
 def live(app: str, versions: list[str]) -> dict:
     """The live demo gets the test incidents in the order they began, so first the few that are months older than the rest. The agents
     had the grades of the model of that day in front of them; here `versions` grade the same cases."""
@@ -316,12 +322,9 @@ def live(app: str, versions: list[str]) -> dict:
         found = store.similar_incidents(tuple(key.split(":"))).facts["incidents"]
         return found[0]["grade"] if found else None
 
-    def get(path: str, token: str = ""):
-        with urllib.request.urlopen(urllib.request.Request(app + path, headers={"Authorization": f"Bearer {token}"}), timeout=60) as r:
-            return json.loads(r.read())
-    token = get("/session")["token"]  # a visitor's
-    alerts = get("/api/cases?limit=1000", token)
-    cases = [get(f"/api/cases/{c['case_id']}", token) for c in alerts if c["status"] != "auto_closed"]
+    token = visit(app, "/session")["token"]  # a visitor's
+    alerts = visit(app, "/api/cases?limit=1000", token)
+    cases = [visit(app, f"/api/cases/{c['case_id']}", token) for c in alerts if c["status"] != "auto_closed"]
     graded = pl.scan_parquet("data/processed/test.parquet").group_by(INCIDENT_KEY).agg(pl.col("IncidentGrade").drop_nulls().mode().sort().first())
     truth = {f"{org}:{incident}": g for org, incident, g in graded.collect().iter_rows()}
     store, runs = _store(), {}

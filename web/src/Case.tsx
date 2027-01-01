@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ApiError, atLeast, call, type CaseDetail, type Grade, type Session } from "./api.ts";
 import { Loaded, useAction, useData } from "./ui.tsx";
-import { actionName, caseName, chance, detailOf, escalation, evidenceName, goesBack, GRADES, gradeName, grading, kindOf, named, outcome, percent, plain, steps, topReasons, unsettled, uploaded, when } from "./words.ts";
+import { actionName, caseName, chance, detailOf, escalation, evidenceName, goesBack, GRADES, gradeName, grading, kindOf, named, others, outcome, percent, plain, steps, topReasons, unsettled, uploaded, when } from "./words.ts";
 
 export function GradeForm({ path, button, done }: { path: string; button: string; done: () => void }) {
   const [grade, setGrade] = useState<Grade | "">("");
@@ -37,15 +37,17 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
   const needed = c.approvers_needed || 1;
   const yes = c.approvals.filter((a) => a.decision === "approve").length;
   const open = c.status === "awaiting_approval";
+  const same = Object.keys(c.same_action);
   const decided = c.approvals.some((a) => a.approver && a.approver === session.name?.toLowerCase()); // names are stored in lower case
   const may = atLeast(session.role, uploaded(c) ? "uploader" : "approver") && !decided;
 
   // sends the id of the proposal on screen: the server refuses it if the case has changed since
   const decide = (approve: boolean) => run(async () => {
     try {
-      const r = await call<{ status: string }>(`/cases/${c.case_id}/decision`, { approve, proposal_id: c.proposal_id });
+      const r = await call<{ status: string; also?: number }>(`/cases/${c.case_id}/decision`, { approve, proposal_id: c.proposal_id, same_action: c.same_action });
       if (r.status === "awaiting_approval") return "Your approval is recorded.";
-      return r.status === "rejected" ? "Rejected. Nothing was done." : "Approved. The action was simulated.";
+      if (r.status === "rejected") return "Rejected. Nothing was done.";
+      return `Approved. The action was simulated.${r.also ? ` ${others(r.also)} ${r.also === 1 ? "is" : "are"} being settled now.` : ""}`;
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 0) throw e;
       throw new Error("No answer, so your decision may or may not have been recorded. Decide again: that is safe, nobody is counted twice.");
@@ -77,6 +79,12 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
       {open && <span className="flag"><i />{may ? "Needs your decision" : "Needs a decision"}</span>}
       <h2>{open ? actionName(c.proposal) : outcome(c.status, c.proposal)}</h2>
       {c.proposal && <p>{plain(c.proposal.reason)}</p>}
+      {same.length > 0 && (
+        <details>
+          <summary>{needed > 1 ? "The last approval" : "Approving"} also settles <b>{others(same.length)}</b></summary>
+          <p className="fine">{same.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<a href={`#/case/${id}`}>{caseName(id)}</a></Fragment>)}. Rejecting counts only for this case.</p>
+        </details>
+      )}
       {open && may && (
         <div className="two">
           <button className="btn main" disabled={busy} onClick={() => decide(true)}>Approve</button>

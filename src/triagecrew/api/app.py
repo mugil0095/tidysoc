@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
-from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide
+from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide, same_action, settle
 from triagecrew.crew.store import ACTIVITY, DB_ERRORS, FIRST_UPLOAD_ORG, LABEL_ROLES, LEARN_AT, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import (
@@ -47,7 +47,7 @@ UPLOADS_A_DAY, INCIDENTS_A_FILE = 5, 50
 GUEST = "public:guest"  # every visitor of the public demo; ":" is never in a Hugging Face user name
 PUBLIC_DETAIL = {"pred", "p_TP", "top_features", "route", "own_grades", "flagged", "evidence_items", "grade", "llm_grade",
                  "confidence", "action", "target", "approvers_needed", "approve", "reason", "status", "because", "rows",
-                 "decided", "attack", "shared", "case", "similar_attack"}
+                 "decided", "attack", "shared", "case", "similar_attack", "also", "on"}
 DIGITS = r"^\d{1,15}$"  # GUIDE ids, uploaders' organisations (1,000,000+) and pseudonymised ids (13-15 digits)
 
 
@@ -61,6 +61,7 @@ class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approve: bool
     proposal_id: str = Field(max_length=64)  # of the case as the person saw it (GET /cases/{id})
+    same_action: dict[str, str] = {}  # as it listed them: an approval counts for these too
 
 
 class Grade(BaseModel):
@@ -240,21 +241,38 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.get("/cases/{case_id}")
     def get_case(case_id: str, user: User = Depends(require("viewer"))):
-        existing(case_id, user)
+        case = existing(case_id, user)
         parts = {"audit": cases.audit_log(case_id), "approvals": cases.approvals(case_id),
                  "actions": cases.actions(case_id), "labels": cases.labels(case_id)}
-        return case_summary(cases, case_id) | (
+        same = same_action(cases, case) if case["status"] == "awaiting_approval" else {}
+        return case_summary(cases, case_id) | {"same_action": same} | (
             without_names(parts, user.sub) if user.sub == GUEST or user.role == "uploader" else parts)
 
+    def settle_others(case_id: str, also: dict[str, str]) -> None:
+        try:
+            settle(graph, cases, case_id, also)
+        except DB_ERRORS:  # those left wait on
+            traceback.print_exc()
+
     @app.post("/cases/{case_id}/decision")
-    def decision(case_id: str, body: Decision, user: User = Depends(require("uploader"))):
-        """Approvers decide on every case they can see, others who may upload only on what they uploaded."""
+    def decision(case_id: str, body: Decision, later: BackgroundTasks, user: User = Depends(require("uploader"))):
+        """Approvers decide on every case they can see, others who may upload only on what they uploaded. Once an approved
+        action has run, that settles the other cases which the page listed, if they still wait for the same one: after the
+        answer, as each takes about a second. Should the app stop meanwhile, the rest wait on in everybody's list."""
         rate_limited(user)
         try:
-            existing(case_id, user)
+            case = existing(case_id, user)
             if user.role not in ("approver", "admin") and case_id not in cases.incidents(own_org(user)):
                 raise HTTPException(403, "you can decide only on the incidents you uploaded")
-            return {"status": decide(graph, cases, case_id, user.sub, body.approve, body.proposal_id)}
+            people = {a["approver"] for a in cases.approvals(case_id)} | {user.sub}
+            listed = body.same_action if body.approve and len(people) >= case["approvers_needed"] else {}  # the action runs now
+            also = {c: seen for c, seen in same_action(cases, case).items() if listed.get(c) == seen} if listed else {}
+            status = decide(graph, cases, case_id, user.sub, body.approve, body.proposal_id,
+                            **({"also": list(also)} if also else {}))
+            if also and status == "actioned":
+                later.add_task(settle_others, case_id, also)
+                return {"status": status, "also": len(also)}
+            return {"status": status}
         except NotCounted as e:
             raise HTTPException(409, str(e)) from None
         except DB_ERRORS:

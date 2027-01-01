@@ -145,6 +145,16 @@ When people find an attack, closed cases come back to them: those that share an 
 | Real attacks that close without a question: at first, in the end | 4.9%, 3.4% | 5.4%, 5.0% |
 
 In that way a case comes back only if it began at most a day after the last trace that both share (an account, a device, an address or a file). Without this limit 104 more would come back in the first column, 3 of them real attacks. All this assumes that the agents never question the model's grade, and that people confirm every attack they get to see.
+
+**One approval for the same action** (`python -m scripts.same_action`). An attack often comes in as several incidents, and each asks for the same action on the same device, account or address. One approval settles all that wait for it. The longer cases wait, the more that saves. This is an estimate on 58,643 of the 59,193 test incidents that v4 grades as attacks: the agents cannot run on that many, so a fixed rule picks the action (isolate the device, else contain the account, else block the address; the others have none of these). People approve it for a real attack and reject it for anything else:
+
+| People decide | after 4 hours | after 24 hours | after 72 hours |
+|---|---|---|---|
+| Decisions they have to make | 42,312 (27.8% fewer) | 35,649 (39.2% fewer) | 32,059 (45.3% fewer) |
+| Cases settled along with another | 16,331 | 22,994 | 26,584 |
+| Real attacks among those | 99.4% | 99.2% | 98.6% |
+
+Without the ten organisations with the most such cases it is 33.3% fewer after 24 hours, and 98.7% of the cases settled along are attacks. Of the 347 organisations with at least 20 such cases, the middle one saves 18.5%. On the live demo, where the agents chose, 89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55 there.
 <!-- phase4:end -->
 
 ## Kubernetes: upgrade, rollback, recovery
@@ -175,6 +185,7 @@ One run of the `k8s` workflow on a throwaway k3d cluster (Kubernetes v1.36.8+k3s
 .venv\Scripts\python -m scripts.found_attacks   # the real attacks that people find among the closed cases
 .venv\Scripts\python -m scripts.similar_attacks   # the ones that are found because an earlier attack looks like them
 .venv\Scripts\python -m scripts.unsure   # and because the model was not sure
+.venv\Scripts\python -m scripts.same_action --app https://mugil3007-tidysoc.hf.space   # how many decisions one approval for the same action saves
 .venv\Scripts\python -m scripts.new_customer --version v4   # organisations left out of training, before and after they grade some incidents
 .venv\Scripts\python -m scripts.defender_format   # test incidents written in Microsoft Defender's format, read back and graded
 .venv\Scripts\python -m scripts.eval_agents run   # the agents, with your own Gemini key: about 1,100 requests, goes on where it stopped

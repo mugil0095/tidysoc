@@ -9,6 +9,15 @@ file seen on 5 or more of either. Nobody but the uploader and admins sees an upl
 the proposed action, then approve or reject. Rejecting ends the case with no action. A decision counts only for the
 proposal that was on screen: API clients send the case's `proposal_id` with it, the command line takes `--proposal`.
 
+**Several cases that wait for the same action** on the same target at the same organisation share a line on the first page. One
+approval settles them all. The case page lists them above the buttons, and the approval reaches only the cases on that list, up to
+150 at once. Not on it: a case that needs more people, and one that a person has graded as harmless. A case that came in after the
+page was opened, or whose proposal has changed since, waits on. So does one that comes in later: the device may be in use again.
+Where two people have to approve, nothing is settled before the second has, and the list on the second one's page counts. The
+others follow after the click, about a second each; if the app stops meanwhile, the rest stay in the list. In the audit trail,
+`decision` names the cases that an approval counted for (`also`), and in those cases the one it was given on (`on`). A rejection
+counts only for its own case, and so does an approval on the command line; API clients send back the `same_action` they were shown.
+
 **Cases handed to a person (`escalated`):** open the case, read why, and grade it: that closes it (`closed_by_person`).
 Analysts, approvers and admins can do that, and whoever uploaded the alerts for their own cases. Six reasons are special:
 - `no_action`: it looks like a real attack, but none of the agents' actions fits it, for example because hundreds of addresses

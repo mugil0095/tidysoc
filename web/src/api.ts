@@ -12,6 +12,7 @@ export type CaseDetail = {
   case_id: string; status: string; reason: string | null; approvers_needed: number | null; proposal_id: string;
   verdict: { grade: Grade; llm_grade?: Grade; confidence?: number; summary?: string; cited_evidence?: string[] } | null;
   proposal: Proposal | null; audit: AuditEvent[];
+  same_action: Record<string, string>; // the other cases an approval settles: their proposal_id
   approvals: { decision: string; approver?: string; ts: number }[];
   labels: { grade: Grade; analyst?: string; source: string; ts: number }[];
 };
