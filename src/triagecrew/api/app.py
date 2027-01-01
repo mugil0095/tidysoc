@@ -34,6 +34,7 @@ from triagecrew.ingest import (
     parse_upload,
     save,
     typed_ids,
+    typed_names,
 )
 from triagecrew.ingest import MAX_BYTES as MAX_UPLOAD
 from triagecrew.router.threshold import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED
@@ -442,7 +443,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         cases.audit(f"upload:{org}", "uploaded", owner=user.sub, rows=df.height, incidents=len(keys), graded=len(grades))
         return {"org_id": org, "rows": df.height, "incidents": [k[1] for k in keys], "decided": decided,
                 "graded": Counter(grades.values()),
-                "typed": {f"{org}:{number}": typed for number, typed in typed_ids(body).items()}}
+                "typed": {f"{org}:{number}": typed for number, typed in typed_ids(body).items()},
+                "names": typed_names(body)}
 
     return app
 

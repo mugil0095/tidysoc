@@ -66,6 +66,11 @@ def test_tokens_are_never_cached_and_pages_always_fresh(site):
     assert "immutable" in site.get("/assets/app-1.js").headers["cache-control"]
 
 
+def test_signing_out_removes_the_names_that_the_browser_kept(site):
+    assert site.get("/logout").headers["clear-site-data"] == '"storage"'
+    assert not any("clear-site-data" in site.get(path).headers for path in ("/", "/session"))
+
+
 def test_only_hugging_face_may_frame_the_page_and_only_our_scripts_run(site):
     for path in ("/", "/session"):
         h = site.get(path).headers

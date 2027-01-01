@@ -68,6 +68,8 @@ def attach(app: FastAPI) -> None:
         # Gradio's own page needs inline scripts
         r.headers["Content-Security-Policy"] = FRAMES if request.url.path.startswith("/gradio") else CSP
         r.headers["X-Content-Type-Options"] = "nosniff"
+        if request.url.path == "/logout":  # the page keeps the names in this person's files: web/src/words.ts
+            r.headers["Clear-Site-Data"] = '"storage"'
         return r
 
     @app.get("/session")

@@ -1,8 +1,9 @@
 // Turns what the server stores into words a person can read. No React here, so `npm test` can check it.
 import type { AuditEvent, CaseRow, Grade, Proposal } from "./api.ts";
 
-// The incident ids as typed in this person's files, by case id. The server has only numbers for them, so this browser
-// keeps them; where it may not, they are known until the page is closed.
+// What this person typed in their files: incident ids by case id, all other names by number. The server has only numbers
+// for them, so this browser keeps them until the sign-out; where it may not, they are known until the page is closed.
+// shortcut: a browser keeps 5 MB, about 100 full files; drop the oldest once somebody gets there
 const TYPED = "tidysoc-typed-ids";
 let typed: Record<string, string> = {};
 try { typed = JSON.parse(localStorage.getItem(TYPED) ?? "{}"); } catch { /* see above */ }
@@ -10,6 +11,13 @@ export function remember(more: Record<string, string>) {
   typed = { ...typed, ...more };
   try { localStorage.setItem(TYPED, JSON.stringify(typed)); } catch { /* see above */ }
 }
+
+/** The text with those names in place of their numbers, which have 13 digits or more: _pseudonym() in ingest.py. A name of
+ * several words gets quotes: it may come from an attacker, and must not read like a part of the sentence. */
+export const named = (text: string) => text.replace(/\d{13,}/g, (n) => {
+  const name = typed[n] ?? n;
+  return /\s/.test(name) ? `“${name}”` : name;
+});
 
 /** What a person knows a case by: the id they typed, else its number. */
 export const caseName = (id: string) => typed[id] ?? id;
@@ -32,10 +40,11 @@ const TARGETS: Record<string, string> = { IpAddress: "IP address", Url: "link", 
 
 export function actionName(p: Proposal | null): string {
   if (!p || p.action === "none") return "No action";
-  if (p.action === "contain_account") return `Contain account ${p.target_value}`;
-  if (p.action === "isolate_device") return `Isolate device ${p.target_value}`;
-  if (p.action === "block_indicator") return `Block ${TARGETS[p.target_col ?? ""] ?? p.target_col} ${p.target_value}`;
-  return `${spaced(p.action.replaceAll("_", " "))} ${p.target_value ?? ""}`.trim();
+  const target = named(p.target_value ?? "");
+  if (p.action === "contain_account") return `Contain account ${target}`;
+  if (p.action === "isolate_device") return `Isolate device ${target}`;
+  if (p.action === "block_indicator") return `Block ${TARGETS[p.target_col ?? ""] ?? p.target_col} ${target}`;
+  return `${spaced(p.action.replaceAll("_", " "))} ${target}`.trim();
 }
 
 const REASONS: Record<string, string> = {
@@ -66,9 +75,9 @@ export const goesBack = (c: { status: string; reason: string | null }) => ["auto
 
 /** The agents use the grades' technical names in their text, and the model's internal one ("the Phase 1 model"). */
 export const plain = (text: string) =>
-  text.replace(/\b(?:a )?True ?Positive\b/g, "a real attack").replace(/\b(?:a )?Benign ?Positive\b/g, "harmless").replace(/\b(?:a )?False ?Positive\b/g, "a false alarm")
+  named(text.replace(/\b(?:a )?True ?Positive\b/g, "a real attack").replace(/\b(?:a )?Benign ?Positive\b/g, "harmless").replace(/\b(?:a )?False ?Positive\b/g, "a false alarm")
     .replace(/(\b(?:the|this|these|high|high-confidence|multiple|similar|past|prior|previous|historical)|'s) a (?=real attack|false alarm)/gi, "$1 ")
-    .replace(/(?<!:)\bphase ?1 (?:triage |machine learning )?/gi, "");
+    .replace(/(?<!:)\bphase ?1 (?:triage |machine learning )?/gi, ""));
 
 /** Somebody's own alerts: only they and the admins get to see the case, and they decide on it. */
 export const uploaded = (c: { case_id: string }) => Number(c.case_id.split(":")[0]) >= 1_000_000;
@@ -96,7 +105,7 @@ export function evidenceName(id: string): string {
   if (parts[0] === "model") return "The model's grade";
   if (parts[0] === "person") return "A person's grade";
   if (parts[0] === "ev") return parts[3] === "summary" ? "Summary of the incident" : `Alert evidence ${parts[3] ?? ""}`.trim();
-  if (parts[0] === "hist") return `History of ${/Account/.test(parts[1]) ? "account" : /Device/.test(parts[1]) ? "device" : TARGETS[parts[1]] ?? parts[1]} ${parts.slice(2).join(":")}`;
+  if (parts[0] === "hist") return `History of ${/Account/.test(parts[1]) ? "account" : /Device/.test(parts[1]) ? "device" : TARGETS[parts[1]] ?? parts[1]} ${named(parts.slice(2).join(":"))}`;
   if (parts[0] === "sim") return "Similar past incidents";
   if (parts[0] === "attck") return `ATT&CK technique ${parts.slice(1).join(":")}`;
   return "Other evidence";

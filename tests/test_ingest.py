@@ -5,7 +5,7 @@ import pytest
 
 from triagecrew.crew.store import LEARN_AT
 from triagecrew.data.columns import GUIDE_COLUMNS, MISSING_IDS
-from triagecrew.ingest import SCHEMA, TEMPLATE, grades_in, parse_upload, typed_ids
+from triagecrew.ingest import SCHEMA, STRING_COLS, TEMPLATE, grades_in, parse_upload, typed_ids, typed_names
 
 GOOD = (b"IncidentId,AlertId,Timestamp,DetectorId,Category,EntityType,EvidenceRole,AccountUpn,IncidentGrade\n"
         b"5,1,2024-06-04T06:05:15.000Z,7,InitialAccess,User,Impacted,alice@corp.com,TruePositive\n"
@@ -50,6 +50,34 @@ def test_the_uploader_gets_back_which_number_is_which_incident():
     typed = typed_ids(body)
     assert typed["5"] == "5" and set(typed.values()) == {"5", "INC-7"}
     assert set(typed) == {str(i) for i in parse_upload(body, org_id=1)["IncidentId"]}
+
+
+def test_every_number_that_stands_for_a_text_comes_back_with_it():
+    text = {c: f" x-{c} " for c in GUIDE_COLUMNS} | {"Timestamp": "2024-06-04T06:05:15.000Z", "IncidentGrade": ""}
+    body = "\n".join(map(",".join, (text, text.values()))).encode()
+    [stored], names = parse_upload(body, org_id=1).to_dicts(), typed_names(body)
+    for c in set(GUIDE_COLUMNS) - STRING_COLS - {"Id", "OrgId"}:  # these two are the app's own
+        assert names[f"{stored[c]:.0f}"] == ("x-DeviceName" if c == "DeviceId" else f"x-{c}"), c
+    assert not {f"x-{c}" for c in STRING_COLS} & set(names.values())
+
+
+def test_numbers_and_empty_cells_need_no_name():
+    assert set(typed_names(GOOD).values()) == {"alice@corp.com"}
+    assert typed_names(GOOD.replace(b"AccountUpn", b"EmailClusterId").replace(b"alice@corp.com", b"inf")) == {}
+
+
+def test_the_names_need_no_device_name_and_ignore_columns_that_the_app_does_not_read():
+    assert set(typed_names(GOOD.replace(b"AccountUpn", b"DeviceId")).values()) == {"alice@corp.com"}
+    assert typed_names(GOOD.replace(b"AccountUpn", b"Comment")) == {}
+
+
+def test_a_device_goes_by_its_name_where_any_row_has_one():
+    row = "5,1,2024-06-04T06:05:15.000Z,7,Ransomware,Machine,Impacted,"
+    body = "\n".join(["IncidentId,AlertId,Timestamp,DetectorId,Category,EntityType,EvidenceRole,DeviceId,DeviceName",
+                      row + "id-1,laptop-14", row + "id-1,", row + "id-2,", row + "id-2,server-02", row + "id-3,"]).encode()
+    names = typed_names(body)
+    assert [names[str(n)] for n in parse_upload(body, org_id=1)["DeviceId"]] == [
+        "laptop-14", "laptop-14", "server-02", "server-02", "id-3"]
 
 
 def test_an_incident_with_a_grade_on_every_row_is_graded():

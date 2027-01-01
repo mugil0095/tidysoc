@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ApiError, atLeast, call, type CaseDetail, type Grade, type Session } from "./api.ts";
 import { Loaded, useAction, useData } from "./ui.tsx";
-import { actionName, caseName, chance, detailOf, escalation, evidenceName, goesBack, GRADES, gradeName, grading, kindOf, outcome, percent, plain, steps, topReasons, unsettled, uploaded, when } from "./words.ts";
+import { actionName, caseName, chance, detailOf, escalation, evidenceName, goesBack, GRADES, gradeName, grading, kindOf, named, outcome, percent, plain, steps, topReasons, unsettled, uploaded, when } from "./words.ts";
 
 export function GradeForm({ path, button, done }: { path: string; button: string; done: () => void }) {
   const [grade, setGrade] = useState<Grade | "">("");
@@ -27,6 +27,10 @@ export function GradeForm({ path, button, done }: { path: string; button: string
     </>
   );
 }
+
+/** For uploaded cases in a browser that did not send the file, or forgot it when its person signed out. */
+export const NameHint = ({ cases }: { cases: string[] }) => cases.some((id) => caseName(id) === id)
+  && <p>Numbers instead of names? Only the browser that uploaded the file knows them. Upload it again to see them here. Nothing is counted twice.</p>;
 
 function Decision({ c, session, reload }: { c: CaseDetail; session: Session; reload: () => void }) {
   const { busy, run, message } = useAction();
@@ -107,6 +111,7 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
       <div>
         <h1>{gradeName(v?.grade ?? (c.reason === "graded_in_file" ? label?.grade : model.pred))}{target}</h1>
         <p className="soft">Case <span className="mono">{caseName(c.case_id)}</span> from organisation {c.case_id.split(":")[0]}</p>
+        {uploaded(c) && <NameHint cases={[c.case_id]} />}
         <p className="lead">{lead}</p>
         {v?.summary && <p className="soft">Written by the agents{v.confidence != null && `, who are ${percent(v.confidence)} confident`}. {v.llm_grade && v.llm_grade !== v.grade && `They grade it “${gradeName(v.llm_grade).toLowerCase()}”${label ? "" : ", but the model’s grade counts"}. `}The model gives it a {chance(model.p_TP)} chance of being a real attack.</p>}
         {label && <p className="soft">A person graded it “{gradeName(label.grade).toLowerCase()}”{label.analyst && ` (${label.analyst})`}.</p>}
@@ -114,7 +119,7 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
         {!!v?.cited_evidence?.length && (
           <section className="sec">
             <h2>Evidence the agents cite</h2>
-            <dl>{v.cited_evidence.map((id, i) => <div key={i}><dt>{evidenceName(id)}</dt><dd className="mono">{id}</dd></div>)}</dl>
+            <dl>{v.cited_evidence.map((id, i) => <div key={i}><dt>{evidenceName(id)}</dt><dd className="mono">{named(id)}</dd></div>)}</dl>
           </section>
         )}
         {reasons.length > 0 && (

@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
@@ -270,6 +271,19 @@ def test_analyst_uploads_alerts_into_their_own_org(api, tmp_path, monkeypatch):
     assert bad.status_code == 422 and "missing columns" in bad.json()["detail"]
     big = client.post("/alerts", content=b"x" * (MAX_BYTES + 1), headers=headers)
     assert big.status_code == 413
+
+
+def test_the_names_in_a_file_go_back_to_the_uploader_and_are_not_stored(api, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    client, cases = api()
+    body = (CSV.replace(b"EvidenceRole", b"EvidenceRole,AccountUpn").replace(b"Impacted", b"Impacted,bob@corp.com")
+            .replace(b"Related", b"Related,"))
+    got = client.post("/alerts", content=body, headers=tok("alice", "uploader") | {"Content-Type": "text/csv"}).json()
+    [file] = (tmp_path / "data" / "uploads").glob("*.parquet")
+    stored = pl.read_parquet(file)
+    assert got["names"] == {str(stored["AccountUpn"][0]): "bob@corp.com", got["incidents"][0]: "INC-9"}
+    kept = f"{stored.to_dicts()} {cases.jobs()} {cases._rows('SELECT * FROM audit')}"
+    assert "uploaded" in kept and "bob@corp.com" not in kept and "INC-9" not in kept
 
 
 def test_an_upload_names_the_incidents_whose_new_alerts_are_not_checked(api, tmp_path, monkeypatch):

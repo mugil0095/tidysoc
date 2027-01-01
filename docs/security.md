@@ -26,13 +26,17 @@ could be hostile. Actions are simulated: it has no access to any real system.
 | **Leaked secrets** | Secrets live in the host's settings. gitleaks scans the whole history on every push. The metrics page needs its own token and shows totals only. | `.github/workflows/ci.yml`, `tests/test_api_metrics.py` |
 | **Tampered dependencies** | The image is scanned with Trivy. Tools downloaded by the Kubernetes workflow are checked by SHA-256. | `.github/workflows/` |
 
-The agents' text is shown as plain text, never as HTML, so it cannot put anything into the page. Every step of a case is written to an audit trail with the person's name.
+The agents' text and the names in an uploaded file are shown as plain text, never as HTML, so they cannot put anything into the page. Every step of a case is written to an audit trail with the person's name.
 
 ## Uploaded data
 Names, addresses and titles are replaced by numbers before anything is stored. Code columns such as `Category` or `ThreatFamily`
 are kept as typed; the upload page lists them. Of a Microsoft Defender export only what fits GUIDE's columns is read: command
-lines, mail subjects, display names and the rest are never stored. The incident ids as typed go back to the uploader's browser and are kept only there. Cases that go to the agents are sent to Google's Gemini API in this form. Do not
-upload real company data to the public demo.
+lines, mail subjects, display names and the rest are never stored. Cases that go to the agents are sent to Google's Gemini API in this form.
+
+The names and incident ids as typed go back to the uploader's browser once, in the answer to the upload. Only that browser keeps
+them, and the page shows them in place of the numbers. Everybody else, admins and agents included, sees the numbers. Signing out
+deletes them from the browser; closing a page that was opened with a pasted token does not. Do not upload real company data to the
+public demo.
 
 ## Open gaps
 - **One person can use up the day's LLM quota.** Someone who uploads all they may in a day (5 files with 50 incidents each) needs

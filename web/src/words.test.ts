@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, outcome, plain, received, remember, steps, topReasons, unsettled, worth } from "./words.ts";
+import { actionName, caseName, chance, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, named, outcome, plain, received, remember, steps, topReasons, unsettled, worth } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -19,6 +19,17 @@ test("an uploaded case goes by the id its owner typed, any other by its number",
   remember({ "1000000:23047806655842": "INC-1001" }); // Node has no localStorage: it must work without
   remember({ "1000000:5": "5" });
   assert.deepEqual(["1000000:23047806655842", "1000000:5", "288:580954"].map(caseName), ["INC-1001", "5", "288:580954"]);
+});
+
+test("the numbers of an uploaded file read as the names its owner typed, wherever the agents use them", () => {
+  remember({ "174532496770366": "laptop-14", "91004112870523": "Sign-in, new country", "1000000000007": "FalsePositive-pc" });
+  const p = { action: "isolate_device", target_col: "DeviceId", target_value: "174532496770366", reason: "r" };
+  assert.equal(actionName(p), "Isolate device laptop-14");
+  assert.equal(evidenceName("hist:DeviceId:174532496770366"), "History of device laptop-14");
+  assert.equal(plain("This is a TruePositive on DeviceId 174532496770366 (alert 91004112870523)."), "This is a real attack on DeviceId laptop-14 (alert “Sign-in, new country”).");
+  assert.equal(plain("Device 1000000000007 is harmless."), "Device FalsePositive-pc is harmless."); // shown as typed, not translated
+  const unknown = "174532496770367, 1174532496770366, 1745324967703661 and 42";
+  assert.equal(named(unknown), unknown);
 });
 
 test("a case graded twice shows the latest grading", () => {

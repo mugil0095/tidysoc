@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { atLeast, call, type Session } from "./api.ts";
-import { GradeForm } from "./Case.tsx";
+import { GradeForm, NameHint } from "./Case.tsx";
 import defenderExample from "./defender-example.json?url";
 import r from "./results.json"; // written by scripts/write_results.py from results/
 import { Loaded, useAction, useData } from "./ui.tsx";
@@ -14,7 +14,7 @@ function Handful({ next, graded }: { next: string[]; graded: () => void }) {
   const [cases] = useState(next);
   return (
     <>
-      {cases.some((id) => caseName(id) === id) && <p>Numbers instead of your own ids? This browser does not know them. Upload the file again to see them. Nothing is counted twice.</p>}
+      <NameHint cases={cases} />
       <ul className="teach">{cases.map((id) => (
         <li key={id}>
           <h3 className="mono">{caseName(id)}</h3>
@@ -73,8 +73,9 @@ export function Upload({ session }: { session: Session }) {
   const send = () => run(async () => {
     if (!file) throw new Error("Choose a file first.");
     if (f && file.size > f.max_bytes) throw new Error(`This file is too big. The limit is ${Math.round(f.max_bytes / 1024 / 1024)} MB.`);
-    const got = await call<Received & { typed: Record<string, string> }>("/alerts", file);
-    remember(got.typed);
+    const got = await call<Received & Record<"typed" | "names", Record<string, string>>>("/alerts", file);
+    remember(got.typed); // first: these always fit into the browser's storage, a large file's names may not
+    remember(got.names);
     setUploads(uploads + 1);
     return received(got);
   });
@@ -87,7 +88,7 @@ export function Upload({ session }: { session: Session }) {
             <p className="lead">Upload an export from Microsoft Defender or a CSV file, with up to {f.max_rows.toLocaleString()} rows of evidence{f.max_incidents && ` and ${f.max_incidents} incidents, ${f.files_a_day} files a day`}. Only you and the admins can see your cases and decide on them.</p>
             <section className="sec">
               <h2>Before you upload</h2>
-              <p><b>Do not use real company data in this demo.</b> Names, addresses and titles are replaced by numbers before anything is stored. These columns are kept exactly as typed: {f.kept_as_typed.join(", ")}. Your incident ids are kept in this browser only, so you can recognise them.</p>
+              <p><b>Do not use real company data in this demo.</b> Names, addresses and titles are replaced by numbers before anything is stored. These columns are kept exactly as typed: {f.kept_as_typed.join(", ")}. Only this browser keeps your own names and incident ids, so that you can read your cases.{session.can_sign_in && " Signing out deletes them."}</p>
               <p>The model has never seen your organisation. In a test, {percent(r.new_customer[0].unasked)} of the real attacks at such organisations closed as harmless without a question to a person. With 5 incidents graded by their own people it was {percent(r.new_customer[5].unasked)}, with 20 it was {percent(r.new_customer[20].unasked)}, and with a file of 50 it was {percent(r.new_customer[50].unasked)}. The agents check every incident that your team has not graded yet, but do not rely on them for what the model misses: only {r.rescued.k} of {r.rescued.n} attacks that model {r.rescued.model} missed reached a person that way. So grade about 20 incidents first.</p>
             </section>
             <section className="sec">

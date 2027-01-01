@@ -11,7 +11,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; background: var(--night); color: var(--text); font: 400 16px/1.5 Plex, system-ui, sans-serif; }
+body { margin: 0; min-height: 100vh; background: var(--night); color: var(--text); font: 400 16px/1.5 Plex, system-ui, sans-serif; overflow-wrap: break-word; }
 #root { min-height: 100vh; display: flex; flex-direction: column; }
 h1, h2 { font-family: Montserrat, system-ui, sans-serif; font-weight: 700; margin: 0; letter-spacing: -.02em; line-height: 1.14; text-wrap: balance; }
 h1 { font-size: clamp(30px, 4vw, 44px); }
@@ -114,6 +114,7 @@ footer label { display: grid; gap: 4px; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; color: var(--soft); font-size: 14.5px; }
 th, td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); }
+td { max-width: 46ch; } /* a long link in an action wraps instead of stretching the table */
 tbody tr:hover { background: #10202a; }
 .p { display: flex; align-items: center; gap: 12px; }
 .p b { font-weight: 400; width: 42px; text-align: right; font-variant-numeric: tabular-nums; }

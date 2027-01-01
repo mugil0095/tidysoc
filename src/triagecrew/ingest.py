@@ -123,6 +123,20 @@ def typed_ids(body: bytes) -> dict[str, str]:
     return {str(_number("IncidentId", v)): v.strip() for v in _read(body)["IncidentId"].unique()}
 
 
+def typed_names(body: bytes) -> dict[str, str]:
+    """{number: the text it stands for} of a valid upload, for the uploader's own screen. Never stored here."""
+    raw, names = _read(body), {}
+    for col in set(raw.columns) & set(GUIDE_COLUMNS) - STRING_COLS:
+        # a device goes by its name: the agents propose its id as often, and no person knows that one
+        shown = "DeviceName" if col == "DeviceId" and "DeviceName" in raw.columns else col
+        for typed, name in raw.select(col, pl.col(shown).alias("name")).unique(maintain_order=True).iter_rows():
+            typed = (typed or "").strip()
+            number = _pseudonym(col, typed)
+            if _number(col, typed) == number:  # else it was empty, or a number already
+                names[str(number)] = (name or "").strip() or names.get(str(number), typed)
+    return names
+
+
 def grades_in(body: bytes) -> dict[str, str]:
     """{incident number: grade} of the incidents in a valid upload that the uploader's people have graded already: those
     with a grade on every row. One real attack among them is enough."""
