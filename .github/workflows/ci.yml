@@ -28,10 +28,10 @@ jobs:
         run: ruff check src tests scripts evals
       - name: Tests (SQLite)
         run: pytest -q -p no:warnings
-      - name: Tests on Postgres (store, crew, API, worker)
+      - name: Tests (Postgres)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # one push shows both results
         env: {TEST_DATABASE_URL: "postgresql://postgres:test@localhost:5432/test"}
-        run: pytest -q -p no:warnings tests/test_store.py tests/test_crew_graph.py tests/test_api.py tests/test_api_metrics.py tests/test_worker.py
+        run: pytest -q -p no:warnings  # all of them: a list of files misses the next new one
 
   web:
     runs-on: ubuntu-latest
