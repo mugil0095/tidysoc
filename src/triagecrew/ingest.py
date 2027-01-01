@@ -65,7 +65,7 @@ def _number(col: str, value: str | None):
             return float(value)
         except ValueError:
             return float(_pseudonym(col, value))
-    return int(value) if value.isdigit() and len(value) < 18 else _pseudonym(col, value)
+    return int(value) if value.isdecimal() and len(value) < 18 else _pseudonym(col, value)
 
 
 def _read(body: bytes) -> pl.DataFrame:

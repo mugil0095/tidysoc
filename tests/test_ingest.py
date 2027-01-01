@@ -71,6 +71,11 @@ def test_the_names_need_no_device_name_and_ignore_columns_that_the_app_does_not_
     assert typed_names(GOOD.replace(b"AccountUpn", b"Comment")) == {}
 
 
+def test_a_name_that_only_looks_like_a_number_does_not_block_the_file():
+    body = GOOD.replace(b"alice@corp.com", "12\u00b2".encode())  # 12 squared: isdigit() says yes, int() fails
+    assert typed_names(body) == {str(parse_upload(body, org_id=1)["AccountUpn"][0]): "12\u00b2"}
+
+
 def test_a_device_goes_by_its_name_where_any_row_has_one():
     row = "5,1,2024-06-04T06:05:15.000Z,7,Ransomware,Machine,Impacted,"
     body = "\n".join(["IncidentId,AlertId,Timestamp,DetectorId,Category,EntityType,EvidenceRole,DeviceId,DeviceName",
