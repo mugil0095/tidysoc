@@ -3,6 +3,8 @@
   "graded_as_attacks": 59193,
   "attacks": 54229,
   "with_a_target": 58643,
+  "targets": 27111,
+  "harmless": 3201,
   "hours": {
     "4": {
       "cases": 58643,
@@ -36,7 +38,8 @@
   },
   "live": {
     "waiting": 89,
-    "actions": 57,
+    "targets": 57,
+    "harmless": 5,
     "attacks": 83,
     "mixed": 0,
     "actions_by_the_rule": 55

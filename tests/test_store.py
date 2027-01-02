@@ -454,11 +454,24 @@ def test_people_find_an_attack_with_their_latest_grade_or_an_approved_action(url
     for case, grades in {"1:1": [attack], "1:2": [attack, harmless], "1:3": [harmless, attack], "1:5": [harmless]}.items():
         for g in grades:
             s.add_label(case, g, "carol", "analyst", "correction")
-    for case in ("1:4", "1:5"):
+    for case in ("1:4", "1:5", "1:6"):
         s.add_action(case, "contain_account", "AccountUpn", "A", "alice")
+    s.create("1:6", "1", "6", "undone")
     s.add_label("11:1", attack, "carol", "analyst", "correction")
     assert s.attacks_found([f"1:{i}" for i in range(1, 7)]) == ["1:1", "1:3", "1:4"] and s.attacks_found([]) == []
     assert sorted(s.found("1")) == ["1", "3", "4"]
+
+
+def test_an_action_stands_in_the_cases_of_its_organisation_that_have_the_very_same_one(url):
+    s, same = CaseStore(url), ("isolate_device", "DeviceName", "72")
+    for case, action, status in (
+            ("1:1", same, "actioned"), ("1:3", same, "actioned"), ("1:2", same, "actioned"), ("1:4", same, "undone"),
+            ("1:5", same, "deciding"), ("1:6", (*same[:2], "73"), "actioned"), ("1:7", ("isolate_device", "DeviceId", "72"), "actioned"),
+            ("1:8", ("block_indicator", *same[1:]), "actioned"), ("11:1", same, "actioned")):
+        s.create(case, *case.split(":"), status)
+        s.add_action(case, *action, "alice")
+        time.sleep(.002)  # the Windows clock moves in ~1 ms steps
+    assert s.stands_in(s.get("1:1")) == ["1:3", "1:2"]
 
 
 def test_the_least_sure_of_every_few_cases_that_closed_without_a_person(url):

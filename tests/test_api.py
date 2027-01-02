@@ -237,7 +237,7 @@ def test_decisions_are_rate_limited_per_person(api):
     client, _ = api(per_minute=2)
     codes = [choose(client, "alice", False).status_code
              for _ in range(3)]
-    assert codes[-1] == 429
+    assert codes[-1] == 429 == client.post(f"/cases/{CASE}/undo", headers=tok("alice", "approver")).status_code
 
 
 def test_health_shows_worker_stage_and_status_needs_login(env, monkeypatch):

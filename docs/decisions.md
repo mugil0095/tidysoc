@@ -119,3 +119,12 @@ that incident. A later case asks again, because the device may be in use again b
 counts approvals, so nothing runs with too few people, and the audit trail says on which case the approval was given. Nearly all
 cases that were settled like this in a test were real attacks ([results.md](results.md#next-model-and-drift)). **Cost:** nobody
 reads the other cases before they are settled, and a few of them are harmless.
+
+### 13. One person can undo an approved action
+For about one in nine devices, accounts and addresses that an action would hit, no case that asks for it is a real attack
+([results.md](results.md#next-model-and-drift)). Some of those will be approved all the same, and then somebody cannot work. So one
+person is enough to take an action back, even where two had to approve it: anybody who may decide on the case. The undo counts in
+every case in which the action stands, since a device cannot be free in one case and isolated in another. The case does not go back
+to waiting: a person has just said no to that action, and the next case with that device asks again. It also stops counting as an
+attack that people found, which would bring closed cases back (number 10), until somebody grades it as one. Who did it is written
+down before anything changes. **Cost:** one person can free a device that two others had good reason to isolate. The history says who.

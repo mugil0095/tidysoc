@@ -218,7 +218,26 @@ class CaseStore:
                        (case_id, action, target_col, target_value, approved_by, time.time(), case_id)) == 1
 
     def actions(self, case_id: str) -> list[dict]:
+        """The action that was approved on the case, also if it has been undone since (its status says so)."""
         return self._rows("SELECT * FROM actions WHERE case_id = ?", (case_id,))
+
+    def stands_in(self, case: dict) -> list[str]:
+        """The other cases at its organisation in which the very action stands that was approved on `case`, the oldest first."""
+        return [r["case_id"] for r in self._rows(
+            "SELECT c.case_id FROM actions this JOIN actions a ON (a.action, a.target_col, a.target_value) = "
+            "(this.action, this.target_col, this.target_value) JOIN cases c ON c.case_id = a.case_id WHERE this.case_id = ? "
+            "AND c.case_id <> this.case_id AND c.org_id = ? AND c.status = 'actioned' ORDER BY c.created_at, c.case_id",
+            (case["case_id"], case["org_id"]))]
+
+    def undo(self, case_id: str, others: list[str], person: str) -> None:
+        """The approved action of the case is taken back, and so it is in the `others`."""
+        now, also = time.time(), {"also": others} if others else {}
+        # first who did it: should the database fail in between, the person tries again, and nothing is undone without a name
+        self._insert("INTO audit (case_id, ts, event, detail_json)", [
+            (case, now, "undone", json.dumps({"approver": person} | (also if case == case_id else {"on": case_id})))
+            for case in (case_id, *others)])
+        self._x("UPDATE cases SET status = 'undone', updated_at = ? WHERE status = 'actioned' "
+                f"AND case_id IN ({', '.join('?' * (1 + len(others)))})", (now, case_id, *others))
 
     # ---------- job queue ----------
     def enqueue(self, key: tuple[str, str], source: str) -> str:
@@ -284,7 +303,8 @@ class CaseStore:
         self.reopen(case_id)
 
     def attacks_found(self, case_ids: list[str]) -> list[str]:
-        """Those among them that people found to be real attacks: by their latest grade, else by an approved action."""
+        """Those among them that people found to be real attacks: by their latest grade, else by an approved action that
+        nobody has undone."""
         if not case_ids:
             return []
         found = self._found(f"case_id IN ({', '.join('?' * len(case_ids))})", *case_ids)
@@ -295,7 +315,8 @@ class CaseStore:
         return [c.split(":")[1] for c in self._found("case_id LIKE ?", f"{org_id}:%")]
 
     def _found(self, some: str, *values: str) -> list[str]:
-        grades = {r["case_id"]: "TruePositive" for r in self._rows(f"SELECT case_id FROM actions WHERE {some}", values)}
+        grades = {r["case_id"]: "TruePositive" for r in self._rows(
+            f"SELECT case_id FROM actions WHERE {some} AND case_id NOT IN (SELECT case_id FROM cases WHERE status = 'undone')", values)}
         grades |= {r["case_id"]: r["grade"] for r in self._rows(
             f"SELECT case_id, grade FROM labels WHERE {some} ORDER BY seq", values)}
         return [c for c, grade in grades.items() if grade == "TruePositive"]

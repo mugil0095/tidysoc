@@ -377,8 +377,11 @@ def render_same_action(s: dict) -> list[str]:
         f"Without the ten organisations with the most such cases it is {fewer(rest['decisions'], rest['cases'])} after 24 hours, and "
         f"{_pct(rest['attacks'] / rest['along'])} of the cases settled along are attacks. Of the {orgs['number']:,} organisations with at least "
         f"{orgs['with_at_least']} such cases, the middle one saves {_pct(orgs['median_saving'])}. On the live demo, where the agents chose, "
-        f"{live['waiting']:,} cases wait for {live['actions']:,} different actions ({fewer(live['actions'], live['waiting'])} decisions); the rule "
-        f"comes to {live['actions_by_the_rule']:,} there."]
+        f"{live['waiting']:,} cases wait for {live['targets']:,} different actions ({fewer(live['targets'], live['waiting'])} decisions); the rule "
+        f"comes to {live['actions_by_the_rule']:,} there.", "",
+        f"Some actions should not run at all. For {_pct(s['harmless'] / s['targets'])} of the {s['targets']:,} devices, accounts and addresses that the "
+        f"rule picks, no case that asks for the action is a real attack ({live['harmless']:,} of the {live['targets']:,} on the live demo). People can "
+        "reject those, or undo one that they approved by mistake."]
 
 
 def render_similar(s: dict) -> list[str]:

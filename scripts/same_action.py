@@ -1,5 +1,5 @@
 """How many decisions people save when one approval settles every case that waits for the same action (same_action() in
-crew/graph.py), and how often the cases settled along with another are real attacks.
+crew/graph.py), how often the cases settled along with another are real attacks, and how many actions should not run at all.
 
 - hours: all test incidents that the model grades as real attacks. The agents cannot run on that many, so a fixed rule picks the
   action: isolate the device, else contain the account, else block the address or link, and of several the one in most rows.
@@ -57,6 +57,12 @@ def people(cases: pl.DataFrame, hours: float) -> pl.DataFrame:
     return pl.DataFrame(out, ["OrgId", "cases", "decisions", "along", "attacks"], orient="row").group_by("OrgId").sum()
 
 
+def targets(cases: pl.DataFrame) -> dict:
+    """How many different things the actions are on, and for how many none of the cases that ask for the action is a real attack."""
+    attacks = cases.group_by(ACTION).agg(pl.col("attack").any())["attack"]
+    return {"targets": attacks.len(), "harmless": (~attacks).sum()}
+
+
 def waiting(app: str) -> pl.DataFrame:
     """What waits for approval on the live demo: the action that its agents proposed."""
     alerts = visit(app, "/api/cases", visit(app, "/session")["token"])
@@ -77,11 +83,11 @@ def main(data: Path, bundle: Path, app: str, out: Path) -> dict:
     def total(some: pl.DataFrame) -> dict:
         return some.drop("OrgId").sum().row(0, named=True)
     now = waiting(app).join(cases.select(*INCIDENT_KEY, "attack"), on=INCIDENT_KEY)
-    result = {"model": bundle.name, "graded_as_attacks": found.height, "attacks": found["attack"].sum(), "with_a_target": known.height,
+    result = {"model": bundle.name, "graded_as_attacks": found.height, "attacks": found["attack"].sum(), "with_a_target": known.height, **targets(known),
               "hours": {str(h): total(some) for h, some in by_hours.items()}, "without_the_ten_biggest": total(day[10:]),
               "organisations": {"with_at_least": BIG, "number": big.height,
                                 "median_saving": (1 - big["decisions"] / big["cases"]).median()},
-              "live": {"waiting": now.height, "actions": now.select(ACTION).n_unique(), "attacks": now["attack"].sum(),
+              "live": {"waiting": now.height, **targets(now), "attacks": now["attack"].sum(),
                        "mixed": now.group_by(ACTION).agg(pl.col("attack").n_unique()).filter(pl.col("attack") > 1).height,
                        "actions_by_the_rule": likely(evidence, now.select(INCIDENT_KEY)).select(ACTION).n_unique()}}
     out.write_text(json.dumps(result, indent=2))

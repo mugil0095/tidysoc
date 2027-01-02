@@ -1,4 +1,5 @@
-"""One approval settles every case that waits for the same action: same_action() and settle() in crew/graph.py."""
+"""One approval settles every case that waits for the same action, and one undo takes it back in all of them: same_action(),
+settle() and undo() in crew/graph.py."""
 
 import json
 
@@ -11,8 +12,8 @@ from tests.test_crew_graph import CONTAIN, FINISH, TP, fails_once
 from triagecrew.api import app as api
 from triagecrew.api.app import GUEST
 from triagecrew.crew import graph as crew
-from triagecrew.crew.graph import run_case, settle
-from triagecrew.crew.store import FOUND
+from triagecrew.crew.graph import run_case, settle, undo
+from triagecrew.crew.store import DB_ERRORS, FOUND
 
 A, B, C = "1:2", "1:3", "1:4"
 
@@ -208,3 +209,104 @@ def test_one_click_settles_only_as_many_as_a_request_can_name(waiting, monkeypat
     longest = {f"{10**15 - 1}:{10**15 - n}": "f" * 16 for n in range(1, crew.SAME_AT_ONCE + 1)}
     sent = json.dumps({"approve": True, "proposal_id": "f" * 16, "same_action": longest}, separators=(",", ":"))
     assert len(longest) >= 100 and len(sent) <= api.MAX_BODY
+
+
+def take_back(client, case, who="alice", role="approver"):
+    return client.post(f"/cases/{case}/undo", headers=tok(who, role))
+
+
+def test_an_undo_counts_in_every_case_in_which_the_action_stands(waiting):
+    client, cases, _, come_in = waiting(A, B, "2:3")
+    decide(client, page(client, A))
+    come_in(C)
+    for case in (C, "2:3"):  # approved by themselves: the same account, and another organisation's
+        decide(client, page(client, case), "bob")
+    assert page(client, B)["stands_in"] == [A, C]
+    assert take_back(client, B, "carol").json() == {"status": "undone", "also": 2}
+    assert {cases.get(case)["status"] for case in (A, B, C)} == {"undone"} and cases.get("2:3")["status"] == "actioned"
+    assert told(cases, B, "undone") == [{"approver": "carol", "also": [A, C]}]
+    assert told(cases, A, "undone") == told(cases, C, "undone") == [{"approver": "carol", "on": B}]
+    assert page(client, A)["stands_in"] == []
+
+
+def test_a_case_that_waits_for_the_same_action_waits_on_after_an_undo(waiting):
+    client, cases, _, come_in = waiting(A)
+    decide(client, page(client, A))
+    come_in(B)
+    assert take_back(client, A).json() == {"status": "undone", "also": 0} and untouched(cases, B)
+    assert decide(client, page(client, B)) == {"status": "actioned"}  # somebody may have got into the account again
+    assert cases.get(A)["status"] == "undone"
+
+
+def test_only_an_action_that_stands_can_be_undone(waiting):
+    client, cases, *_ = waiting(A)
+    seen = page(client, A)
+    assert take_back(client, A).status_code == 409 and untouched(cases, A)
+    decide(client, seen), take_back(client, A)
+    assert take_back(client, A, "bob").json() == {"detail": "There is no action to undo: the case is undone."}
+    assert told(cases, A, "undone") == [{"approver": "alice"}]
+    assert "not recorded" in decide(client, seen, "bob")["detail"]  # this case is finished
+
+
+def test_whoever_may_decide_on_a_case_may_undo_its_action_alone(waiting):
+    client, cases, _, come_in = waiting(A, far=(A,))  # two people had to approve it
+    come_in(mine := f"{cases.tenant_org('dora')}:5")
+    for case, *who in ((A, "alice"), (A, "bob"), (mine, "dora", "uploader")):
+        decide(client, page(client, case, *who), *who)
+    assert [take_back(client, case, *who).status_code for case, *who in (
+        (A, GUEST, "viewer"), (A, "carol", "analyst"), (A, "dora", "uploader"), (mine, "alice"))] == [403, 403, 403, 404]
+    assert cases.get(A)["status"] == cases.get(mine)["status"] == "actioned"
+    assert take_back(client, A, "carol").json() == take_back(client, mine, "dora", "uploader").json() == {"status": "undone", "also": 0}
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_an_undo_stops_an_approval_that_is_still_settling_other_cases(waiting, monkeypatch, rejected):
+    client, cases, *_ = waiting(A, B, C)
+    add = cases.add_action
+
+    def meanwhile(case, *action):
+        if case == B:
+            cases.audit(A, "undone", approver="carol")  # tried, but the database failed then
+            undo(cases, A, "bob")
+            if rejected:
+                cases.add_approval(B, "carol", "reject")
+        return add(case, *action)
+    monkeypatch.setattr(cases, "add_action", meanwhile)
+    assert decide(client, page(client, A)) == {"status": "actioned", "also": 2}
+    assert cases.get(A)["status"] == "undone" and untouched(cases, C)
+    assert cases.get(B)["status"] == ("rejected" if rejected else "undone")
+    assert told(cases, B, "undone") == ([] if rejected else [{"approver": "bob", "on": A}])
+
+
+def test_nothing_is_undone_without_a_name_in_the_history(waiting, monkeypatch):
+    client, cases, *_ = waiting(A, B)
+    decide(client, page(client, A))
+    fails_once(monkeypatch, cases, "_x", lambda sql, *_: "'undone'" in sql)
+    with pytest.raises(DB_ERRORS):
+        take_back(client, A)
+    assert {cases.get(case)["status"] for case in (A, B)} == {"actioned"}
+    assert told(cases, B, "undone") == [{"approver": "alice", "on": A}]  # tried
+    assert take_back(client, A).json() == {"status": "undone", "also": 1}
+
+
+def test_visitors_see_that_an_action_was_undone_but_not_by_whom(waiting):
+    client, *_ = waiting(A, B)
+    decide(client, page(client, A)), take_back(client, A)
+    for case, detail in ((A, {"also": [B]}), (B, {"on": A})):
+        seen = page(client, case, GUEST, "viewer")
+        assert [json.loads(e["detail_json"]) for e in seen["audit"] if e["event"] == "undone"] == [detail]
+        assert "alice" not in json.dumps(seen)
+
+
+def test_an_undo_reaches_a_case_that_is_settled_at_that_very_moment(waiting, monkeypatch):
+    client, cases, graph, _ = waiting(A, B)
+    seen, real = page(client, A), cases.undo
+    decide(client, seen, same_action={})
+
+    def meanwhile(*undone):
+        settle(graph, cases, A, seen["same_action"])
+        real(*undone)
+    monkeypatch.setattr(cases, "undo", meanwhile)
+    assert take_back(client, A, "bob").json() == {"status": "undone", "also": 1}
+    assert {cases.get(case)["status"] for case in (A, B)} == {"undone"}
+    assert told(cases, B, "undone") == [{"approver": "bob", "on": A}]

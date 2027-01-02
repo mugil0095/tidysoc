@@ -452,6 +452,20 @@ def test_closed_cases_that_share_an_alert_with_a_found_attack_are_handed_to_a_pe
     assert not cases.jobs("queued") and all("linked\"" not in e["detail_json"] for e in cases.audit_log("1:2"))
 
 
+def test_an_undone_action_brings_no_closed_case_back_unless_a_person_grades_it_as_an_attack(env):
+    graph, cases, _ = env([])
+    model = info_for({"1:2", "1:3"}, linked=["1:2", "1:3"])
+    for i in "23":
+        assert take(cases, graph, model, ("1", i)) == "auto_closed"
+    cases.add_approval("1:2", "alice", "approve")
+    cases.add_action("1:2", "contain_account", "AccountUpn", "A", "alice")
+    cases.attack_found("1:2")
+    cases.update("1:2", status="undone")  # before the worker got to it
+    assert take(cases, graph, model) == "undone" and cases.get("1:3")["status"] == "auto_closed"
+    cases.record_grades({"1:2": TP.grade}, "carol", "analyst", "correction")
+    assert take(cases, graph, model) == "undone" and cases.get("1:3")["reason"] == LINKED
+
+
 @pytest.mark.parametrize("answers", [[], [FINISH, BP]])
 def test_an_incident_that_shares_an_alert_with_a_found_attack_does_not_close_by_itself(env, answers):
     graph, cases, llm = env(answers)

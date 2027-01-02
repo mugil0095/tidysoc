@@ -44,6 +44,7 @@ test("every status the server writes belongs to a group, and an unknown one is n
   assert.equal(kindOf("escalated"), "need");
   assert.equal(kindOf("auto_closed"), "auto");
   assert.equal(kindOf("closed_by_person"), "done");
+  assert.equal(kindOf("undone"), "done");
   assert.equal(kindOf("something_new"), "busy");
 });
 
@@ -211,4 +212,8 @@ test("the story says for which cases an approval counted, and where it was given
   assert.equal(text({ on: "14:1" }), "On case 14:1, which waited for the same action");
   assert.equal(text({}), "");
   assert.equal(others(1), "1 other case with the same action");
+  const undone = (detail: object) => steps([ev("undone", detail)], "undone", 1, 1).map((s) => [s.title, s.text])[0];
+  assert.deepEqual(undone({ approver: "bob", also: ["14:2"] }), ["bob undid the action", "Also for 1 other case with the same action"]);
+  assert.deepEqual(undone({ on: "14:1" }), ["A person undid the action", "On case 14:1, which had the same action"]);
+  assert.equal(outcome("undone", { action: "isolate_device", target_col: "DeviceName", target_value: "72", reason: "" }), "Isolate device 72, undone");
 });

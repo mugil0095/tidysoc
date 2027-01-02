@@ -39,7 +39,9 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
   const open = c.status === "awaiting_approval";
   const same = Object.keys(c.same_action);
   const decided = c.approvals.some((a) => a.approver && a.approver === session.name?.toLowerCase()); // names are stored in lower case
-  const may = atLeast(session.role, uploaded(c) ? "uploader" : "approver") && !decided;
+  const allowed = atLeast(session.role, uploaded(c) ? "uploader" : "approver");
+  const may = allowed && !decided;
+  const links = (ids: string[]) => ids.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<a href={`#/case/${id}`}>{caseName(id)}</a></Fragment>);
 
   // sends the id of the proposal on screen: the server refuses it if the case has changed since
   const decide = (approve: boolean) => run(async () => {
@@ -53,6 +55,15 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
       throw new Error("No answer, so your decision may or may not have been recorded. Decide again: that is safe, nobody is counted twice.");
     } finally {
       reload(); // whatever happened, show the case as it is now
+    }
+  });
+
+  const undo = () => run(async () => {
+    try {
+      const r = await call<{ also: number }>(`/cases/${c.case_id}/undo`, {});
+      return `Undone${r.also ? `, also in ${others(r.also)}` : ""}. This was simulated too.`;
+    } finally {
+      reload();
     }
   });
 
@@ -82,7 +93,7 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
       {same.length > 0 && (
         <details>
           <summary>{needed > 1 ? "The last approval" : "Approving"} also settles <b>{others(same.length)}</b></summary>
-          <p className="fine">{same.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<a href={`#/case/${id}`}>{caseName(id)}</a></Fragment>)}. Rejecting counts only for this case.</p>
+          <p className="fine">{links(same)}. Rejecting counts only for this case.</p>
         </details>
       )}
       {open && may && (
@@ -91,6 +102,13 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
           <button className="btn" disabled={busy} onClick={() => decide(false)}>Reject</button>
         </div>
       )}
+      {c.status === "actioned" && (allowed ? (
+        <details onToggle={(e) => e.currentTarget.open && reload() /* right after an approval the others are still being settled */}>
+          <summary>Undo it</summary>
+          <p>This frees {actionName(c.proposal).replace(/^\S+ /, "")} again{c.stands_in.length > 0 && <>, also in <b>{others(c.stands_in.length)}</b> ({links(c.stands_in)})</>}. After that, the action cannot be approved again for {c.stands_in.length > 0 ? "these cases" : "this case"}.</p>
+          <button className="btn" disabled={busy} onClick={undo}>Undo the action</button>
+        </details>
+      ) : <p className="fine">{session.name ? "An approver can undo this." : "Approvers can undo this after signing in."}</p>)}
       {message}
       {open && (
         <p className="fine">
@@ -109,6 +127,7 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
   const v = c.verdict;
   const story = steps(c.audit, c.status, c.approvals.filter((a) => a.decision === "approve").length, c.approvers_needed || 1);
   const label = c.labels.at(-1);
+  const unanswered = c.status === "undone" && !label;
   const target = c.proposal && c.proposal.action !== "none" ? ` on ${actionName(c.proposal).replace(/^\S+ /, "")}` : "";
   const lead = v?.summary ? plain(v.summary)
     : ["escalated", "closed_by_person"].includes(c.status) ? escalation(c.reason)
@@ -155,10 +174,10 @@ function Body({ c, session, reload }: { c: CaseDetail; session: Session; reload:
             </li>
           ))}</ol>
         </section>
-        {(c.status !== "escalated" || c.reason === "llm_unavailable") && (uploaded(c) ? label : atLeast(session.role, "analyst")) && (
+        {(c.status !== "escalated" || c.reason === "llm_unavailable") && (uploaded(c) ? label || unanswered : atLeast(session.role, "analyst")) && (
           <section>
-            <h2>{uploaded(c) ? "Graded it by mistake?" : "Is the grade wrong?"}</h2>
-            <p className="soft">{uploaded(c) ? "The model learns this organisation from your grades, so save the right one." : "Your correction helps train the next model."}{goesBack(c) && " If it was a real attack, the agents look for an action."}</p>
+            <h2>{unanswered ? "Was it a real attack?" : uploaded(c) ? "Graded it by mistake?" : "Is the grade wrong?"}</h2>
+            <p className="soft">{unanswered && "Undoing the action leaves that open. "}{uploaded(c) ? "The model learns this organisation from your grades, so save the right one." : "Your correction helps train the next model."}{goesBack(c) && " If it was a real attack, the agents look for an action."}{c.status === "actioned" && " The action stays until somebody undoes it."}</p>
             <GradeForm path={`/cases/${c.case_id}/grade`} button="Save" done={reload} />
           </section>
         )}

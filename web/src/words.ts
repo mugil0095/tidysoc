@@ -103,14 +103,14 @@ export const others = (n: number) => `${n} other ${n === 1 ? "case" : "cases"} w
 /** Which of the four groups on the wall a case belongs to. */
 export type Kind = "auto" | "agents" | "done" | "need" | "busy";
 const KINDS: Record<string, Kind> = {
-  auto_closed: "auto", closed_no_action: "agents", actioned: "done", rejected: "done", closed_by_person: "done",
+  auto_closed: "auto", closed_no_action: "agents", actioned: "done", undone: "done", rejected: "done", closed_by_person: "done",
   awaiting_approval: "need", escalated: "need", deciding: "need", investigating: "busy",
 };
 export const kindOf = (status: string): Kind => KINDS[status] ?? "busy";
 
 export const outcome = (status: string, p: Proposal | null): string => ({
   auto_closed: "Closed automatically", closed_no_action: "Agents checked, no action", rejected: "A person rejected the action", closed_by_person: "A person closed it",
-  actioned: `${actionName(p)}, approved`, awaiting_approval: "Waiting for a decision", escalated: "Waiting for a person",
+  actioned: `${actionName(p)}, approved`, undone: `${actionName(p)}, undone`, awaiting_approval: "Waiting for a decision", escalated: "Waiting for a person",
   deciding: "A decision is being recorded", investigating: "Agents are working on it",
 }[status] ?? status);
 
@@ -222,6 +222,7 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
       case "decision_ignored":
       case "decision_not_counted": return step("A decision did not count");
       case "action_simulated": return step("Action done", "Simulated: no real system was touched");
+      case "undone": return step(`${who(d.approver)} undid the action`, d.on ? `On case ${caseName(d.on as string)}, which had the same action` : Array.isArray(d.also) ? `Also for ${others(d.also.length)}` : "");
       case "graded": return step(`${who(d.analyst)} graded it`, gradeName(d.grade as string));
       case "spot_check": return step(`${who(d.analyst)} spot-checked it`, gradeName(d.grade as string));
       default: return []; // bookkeeping: started, awaiting_approval, finished, rerun_refused

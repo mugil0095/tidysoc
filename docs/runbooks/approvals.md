@@ -66,8 +66,13 @@ try was recorded, it counts once.
 - Still waiting for a person: the agents look again and may propose something else. If the model no longer sees an attack, the
   case keeps its proposal and waits on, so that harmless alerts cannot close it.
 
-**Wrong approval:** actions are simulated in this project; record a note in the audit trail and reject future
-cases from the same pattern. In a real deployment, undo the action in the security tool first.
+**Wrong approval:** open the case and choose "Undo it". Whoever may decide on the case can do that, alone, even where two people
+had to approve. It counts in every case in which the same action stands on the same target; the page lists them. Cases that still
+wait for that action wait on. If the approval is still settling other cases, that stops. In the audit trail, `undone` names the
+person and the other cases (`also`; in those, `on` names the case it was done on). An undone case cannot be approved again: the
+next one with that device, account or address asks anew. It no longer counts as an attack that people found, so grade it as one if
+it was. There is no undo on the command line; API clients call `POST /cases/{case_id}/undo`. Actions are simulated in this project.
+In a real deployment, undo the action in the security tool first.
 
 **Issuing tokens:** `python -m triagecrew.api.token_cli --sub <person> --role <role>` on the server, with
 `TRIAGECREW_JWT_KEY` set. Tokens expire (default 8 hours). Rotating the key logs everyone out.

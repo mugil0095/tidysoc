@@ -241,18 +241,19 @@ def test_what_one_approval_for_the_same_action_saves_is_told_with_how_it_was_est
     def n(cases, decisions, along, attacks):
         return {"cases": cases, "decisions": decisions, "along": along, "attacks": attacks}
     rows = render_same_action({
-        "model": "v4", "graded_as_attacks": 2100, "attacks": 1900, "with_a_target": 2000,
+        "model": "v4", "graded_as_attacks": 2100, "attacks": 1900, "with_a_target": 2000, "targets": 1000, "harmless": 118,
         "hours": {"4": n(2000, 1500, 500, 495), "24": n(2000, 1200, 800, 784)}, "without_the_ten_biggest": n(1000, 700, 300, 291),
         "organisations": {"with_at_least": 20, "number": 31, "median_saving": 0.185},
-        "live": {"waiting": 89, "actions": 57, "attacks": 80, "mixed": 0, "actions_by_the_rule": 55}})
+        "live": {"waiting": 89, "attacks": 80, "mixed": 0, "targets": 57, "harmless": 5, "actions_by_the_rule": 55}})
     assert rows[0].startswith("**One approval for the same action**") and "2,000 of the 2,100 test incidents that v4 grades as attacks" in rows[0]
     assert [row for row in rows if row.startswith("| ")] == [
         "| People decide | after 4 hours | after 24 hours |",
         "| Decisions they have to make | 1,500 (25.0% fewer) | 1,200 (40.0% fewer) |",
         "| Cases settled along with another | 500 | 800 |", "| Real attacks among those | 99.0% | 98.0% |"]
-    assert "30.0% fewer after 24 hours, and 97.0% of the cases settled along are attacks" in rows[-1]
-    assert "31 organisations with at least 20 such cases, the middle one saves 18.5%" in rows[-1]
-    assert "89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55" in rows[-1]
+    assert "30.0% fewer after 24 hours, and 97.0% of the cases settled along are attacks" in rows[-3]
+    assert "31 organisations with at least 20 such cases, the middle one saves 18.5%" in rows[-3]
+    assert "89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55" in rows[-3]
+    assert "For 11.8% of the 1,000 devices, accounts and addresses" in rows[-1] and "(5 of the 57 on the live demo)" in rows[-1]
 
 
 def test_the_numbers_on_the_pages_are_the_ones_in_results():

@@ -155,6 +155,8 @@ In that way a case comes back only if it began at most a day after the last trac
 | Real attacks among those | 99.4% | 99.2% | 98.6% |
 
 Without the ten organisations with the most such cases it is 33.3% fewer after 24 hours, and 98.7% of the cases settled along are attacks. Of the 347 organisations with at least 20 such cases, the middle one saves 18.5%. On the live demo, where the agents chose, 89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55 there.
+
+Some actions should not run at all. For 11.8% of the 27,111 devices, accounts and addresses that the rule picks, no case that asks for the action is a real attack (5 of the 57 on the live demo). People can reject those, or undo one that they approved by mistake.
 <!-- phase4:end -->
 
 ## Kubernetes: upgrade, rollback, recovery

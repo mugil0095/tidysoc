@@ -344,6 +344,29 @@ def settle(graph, cases: CaseStore, case_id: str, others: dict[str, str]) -> Non
                 decide(graph, cases, other, person, True, seen, on=case_id)
             except NotCounted:  # its history says why
                 break
+        if cases.get(case_id)["status"] == "undone":  # since this one's turn began: so it is undone too, and the rest wait on
+            who = [json.loads(e["detail_json"])["approver"] for e in cases.audit_log(case_id) if e["event"] == "undone"]
+            _undo_too(cases, other, case_id, who[-1])
+            break
+
+
+def undo(cases: CaseStore, case_id: str, person: str) -> int:
+    """Takes an approved action back, on one person's word. What it was about is free again then, so this counts in every
+    case in which the action stands. Returns how many others these are, or raises NotCounted."""
+    case = cases.get(case_id)
+    if case["status"] != "actioned":
+        raise NotCounted(f"There is no action to undo: the case is {case['status']}.")
+    others = cases.stands_in(case)
+    cases.undo(case_id, others, person)
+    # an approval that is still settling cases may have reached one just now; those that it reaches from here on, settle() undoes
+    return len(others) + sum([_undo_too(cases, other, case_id, person) for other in cases.stands_in(case)])
+
+
+def _undo_too(cases: CaseStore, other: str, on: str, person: str) -> bool:
+    """`other` was settled while the person undid the action on the case `on`, so it is undone there too."""
+    if undone := cases.claim(other, "actioned", "undone"):
+        cases.audit(other, "undone", approver=person, on=on)
+    return undone
 
 
 def proposal_id(case: dict) -> str:

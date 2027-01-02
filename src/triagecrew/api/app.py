@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from triagecrew.api.auth import User, check_key, require
 from triagecrew.api.metrics import DRIFT_LEVELS, Latency, render_database, render_process
-from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide, same_action, settle
+from triagecrew.crew.graph import NotCounted, build_crew, case_summary, decide, same_action, settle, undo
 from triagecrew.crew.store import ACTIVITY, DB_ERRORS, FIRST_UPLOAD_ORG, LABEL_ROLES, LEARN_AT, CaseStore
 from triagecrew.drift import MAX_N, report
 from triagecrew.ingest import (
@@ -174,6 +174,13 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(404, "no such case")
         return case
 
+    def may_decide(case_id: str, user: User) -> dict:
+        """The case. Approvers decide on every one they can see, others who may upload only on what they uploaded."""
+        case = existing(case_id, user)
+        if user.role not in ("approver", "admin") and case_id not in cases.incidents(own_org(user)):
+            raise HTTPException(403, "you can decide only on the incidents you uploaded")
+        return case
+
     def own_org(user: User) -> int | None:
         """The organisation of what the user uploaded; None, which matches no incident, before their first upload."""
         return next((org for org, owner in cases.org_owners().items() if owner == user.sub), None)
@@ -245,7 +252,8 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
         parts = {"audit": cases.audit_log(case_id), "approvals": cases.approvals(case_id),
                  "actions": cases.actions(case_id), "labels": cases.labels(case_id)}
         same = same_action(cases, case) if case["status"] == "awaiting_approval" else {}
-        return case_summary(cases, case_id) | {"same_action": same} | (
+        stands_in = cases.stands_in(case) if case["status"] == "actioned" else []
+        return case_summary(cases, case_id) | {"same_action": same, "stands_in": stands_in} | (
             without_names(parts, user.sub) if user.sub == GUEST or user.role == "uploader" else parts)
 
     def settle_others(case_id: str, also: dict[str, str]) -> None:
@@ -256,14 +264,11 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
 
     @app.post("/cases/{case_id}/decision")
     def decision(case_id: str, body: Decision, later: BackgroundTasks, user: User = Depends(require("uploader"))):
-        """Approvers decide on every case they can see, others who may upload only on what they uploaded. Once an approved
-        action has run, that settles the other cases which the page listed, if they still wait for the same one: after the
-        answer, as each takes about a second. Should the app stop meanwhile, the rest wait on in everybody's list."""
+        """Once an approved action has run, that settles the other cases which the page listed, if they still wait for the same
+        one: after the answer, as each takes about a second. Should the app stop meanwhile, the rest wait on in everybody's list."""
         rate_limited(user)
         try:
-            case = existing(case_id, user)
-            if user.role not in ("approver", "admin") and case_id not in cases.incidents(own_org(user)):
-                raise HTTPException(403, "you can decide only on the incidents you uploaded")
+            case = may_decide(case_id, user)
             people = {a["approver"] for a in cases.approvals(case_id)} | {user.sub}
             listed = body.same_action if body.approve and len(people) >= case["approvers_needed"] else {}  # the action runs now
             also = {c: seen for c, seen in same_action(cases, case).items() if listed.get(c) == seen} if listed else {}
@@ -280,6 +285,17 @@ def create_app(cases: CaseStore, graph, decisions_per_minute: int = 30, worker: 
             raise HTTPException(503, "The database did not answer, so your decision may or may not have been recorded. "
                                      "Open the case and decide again: that is safe, nobody is counted twice. If the "
                                      "case shows 'deciding', wait 5 minutes first.") from None
+
+    @app.post("/cases/{case_id}/undo")
+    def take_back(case_id: str, user: User = Depends(require("uploader"))):
+        """Whoever may decide on a case may also undo its action, alone even if two had to approve it: somebody may be waiting
+        to get back to work."""
+        rate_limited(user)
+        may_decide(case_id, user)
+        try:
+            return {"status": "undone", "also": undo(cases, case_id, user.sub)}
+        except NotCounted as e:
+            raise HTTPException(409, str(e)) from None
 
     @app.get("/spot-checks")
     def spot_checks(user: User = Depends(require("analyst"))):
