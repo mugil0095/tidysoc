@@ -12,11 +12,23 @@ proposal that was on screen: API clients send the case's `proposal_id` with it, 
 **Several cases that wait for the same action** on the same target at the same organisation share a line on the first page. One
 approval settles them all. The case page lists them above the buttons, and the approval reaches only the cases on that list, up to
 150 at once. Not on it: a case that needs more people, and one that a person has graded as harmless. A case that came in after the
-page was opened, or whose proposal has changed since, waits on. So does one that comes in later: the device may be in use again.
+page was opened, or whose proposal has changed since, waits on.
 Where two people have to approve, nothing is settled before the second has, and the list on the second one's page counts. The
 others follow after the click, about a second each; if the app stops meanwhile, the rest stay in the list. In the audit trail,
 `decision` names the cases that an approval counted for (`also`), and in those cases the one it was given on (`on`). A rejection
 counts only for its own case, and so does an approval on the command line; API clients send back the `same_action` they were shown.
+
+**New cases that ask for an action somebody has approved already:** for 7 days after an approval they are settled without a
+person if all of this holds. Otherwise they wait as usual.
+- The model gives the new case a chance of at least 90% that it is an attack, or a person has graded it as one. In an uploader's
+  organisation, which the model does not know, only the grade counts.
+- The action stands in an earlier case. As many people as the new case needs approved it there, after the last new alerts of that
+  case. Every device and account of the new case was in that one too, so an attack that spreads still goes to a person.
+- Nobody has graded a case in which the action stands as harmless.
+
+A case settled like this does not make the 7 days longer. In its audit trail, `decision` names the case the approval was given on
+(`on`) and when that was (`since`). An undo ends the approval, and the next case asks a person again. So undo the action here too
+when you give a cleaned device or account back.
 
 **Cases handed to a person (`escalated`):** open the case, read why, and grade it: that closes it (`closed_by_person`).
 Analysts, approvers and admins can do that, and whoever uploaded the alerts for their own cases. Six reasons are special:
@@ -61,8 +73,8 @@ on any case does. Then decide again. A decision that had been recorded still cou
 try was recorded, it counts once.
 
 **New alerts for a case (`new_alerts` in the audit trail):**
-- Already decided or graded by a person (`decided: true`): that stands, and the agents do not check it again. The upload page
-  names the case to the uploader, who has the new alerts in their file.
+- Already decided, also by the approval of another case, or graded by a person (`decided: true`): that stands, and the agents do not
+  check it again. The upload page names the case to the uploader, who has the new alerts in their file.
 - Still waiting for a person: the agents look again and may propose something else. If the model no longer sees an attack, the
   case keeps its proposal and waits on, so that harmless alerts cannot close it.
 

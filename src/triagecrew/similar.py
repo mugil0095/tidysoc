@@ -10,10 +10,10 @@ TIME = pl.col("Timestamp").cast(pl.String).str.to_datetime(TS_FORMAT, strict=Fal
 SOON = pl.col("began") <= pl.col("last") + pl.duration(days=1)  # of alike(): at most a day after the last trace that both share
 
 
-def _values(rows: pl.LazyFrame) -> pl.LazyFrame:
+def _values(rows: pl.LazyFrame, cols: tuple = ENTITY_COLS) -> pl.LazyFrame:
     """One row per id of an account, device, address or file in the evidence."""
     return pl.concat([rows.filter(pl.col(c).is_not_null() & (pl.col(c).cast(pl.String) != MISSING_IDS[c])).select(
-        *INCIDENT_KEY, value=pl.concat_str(pl.lit(f"{c}:"), pl.col(c).cast(pl.String)), time=TIME) for c in ENTITY_COLS])
+        *INCIDENT_KEY, value=pl.concat_str(pl.lit(f"{c}:"), pl.col(c).cast(pl.String)), time=TIME) for c in cols])
 
 
 def alike(rows: pl.LazyFrame, graded: pl.LazyFrame) -> pl.LazyFrame:

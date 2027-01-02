@@ -170,6 +170,28 @@
         "attacks_asked": 144
       }
     },
+    "approved_before": [
+      {
+        "later": 297,
+        "later_attacks": 295
+      },
+      {
+        "later": 276,
+        "later_attacks": 274
+      },
+      {
+        "later": 319,
+        "later_attacks": 313
+      },
+      {
+        "later": 313,
+        "later_attacks": 311
+      },
+      {
+        "later": 300,
+        "later_attacks": 299
+      }
+    ],
     "trust": {
       "graded": 20,
       "agreed": 0.8912,

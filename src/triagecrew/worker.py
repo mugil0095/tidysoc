@@ -14,8 +14,8 @@ import traceback
 import uuid
 from pathlib import Path
 
-from triagecrew.crew.cli import _like_attacks
-from triagecrew.crew.graph import TP, kept_status, no_proposal_yet, run_case
+from triagecrew.crew.cli import _like_attacks, _with_all_of
+from triagecrew.crew.graph import TP, kept_status, no_proposal_yet, proposal_id, run_case, settle
 from triagecrew.crew.store import (
     ACTIVITY,
     COMPARED,
@@ -38,6 +38,8 @@ from triagecrew.crew.store import (
 SPOT_CHECK_RATE, LEAST_SURE_OF = 0.01, 100
 # From this chance of a real attack on, a person is asked even if the model grades the incident otherwise (scripts/unsure.py).
 ASK_FROM = 0.3
+# An approval also settles new cases that ask for the very same action: for this long, and from this chance on (scripts/same_action.py).
+COUNTS_S, SURE = 7 * 86400, 0.9
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
 IDLE_MAX_S = 1800  # longest wait between looks for a job: Neon's free database sleeps after 5 idle minutes
 DECIDING_S = 30  # a person is deciding on the case: look again then
@@ -155,6 +157,20 @@ def start_over(cases: CaseStore, case_id: str, info: dict, reason: str) -> bool:
     return again
 
 
+def approved_before(cases: CaseStore, case: dict, info: dict) -> str | None:
+    """The case whose approval also counts for `case`, which has come to wait for the very same action: there it still stands, as many
+    people as it takes here have approved it in the last COUNTS_S, and every device and account that this case involves was in that one.
+    None if neither the model (`info`) nor a person is sure that this is an attack, or if a person has graded a case in which the action
+    stands as harmless. At an uploader's organisation the model is not sure enough to go by (scripts/new_customer.py)."""
+    case_id, graded = case["case_id"], cases.own_grades(case["org_id"])
+    sure = graded[case_id] == TP if case_id in graded else info["p_TP"] >= SURE and "own_grades" not in info
+    stands = cases.approved(case, time.time() - COUNTS_S) if sure else {}
+    enough = [c for c, people in stands.items() if people >= case["approvers_needed"]]
+    if not enough or any(graded.get(c, TP) != TP for c in stands):
+        return None
+    return next(iter(_with_all_of(case_id, enough)), None)
+
+
 def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, spot_rate: float = SPOT_CHECK_RATE,
             defer_s: float = 600, shadow: ShadowModel | None = None) -> str:
     """Scores and routes one incident. A database error is raised and the job may run again from the start: inserts
@@ -237,6 +253,11 @@ def process(job: dict, cases: CaseStore, model_info, crew, rng: random.Random, s
             return done("auto_closed")
         cases.audit(case_id, "routed_to_crew", **info)
         status = run_case(crew, cases, key)
+        if status == "awaiting_approval":
+            case = cases.get(case_id)
+            if on := approved_before(cases, case, info):
+                settle(crew, cases, on, {case_id: proposal_id(case)}, before=True)
+                status = cases.get(case_id)["status"]
         if status == "deciding":
             cases.defer_job(job["job_id"], "deciding", DECIDING_S)
             return "deferred"

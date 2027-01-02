@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { ApiError, atLeast, call, type CaseDetail, type Grade, type Session } from "./api.ts";
+import r from "./results.json"; // written by scripts/write_results.py from results/
 import { Loaded, useAction, useData } from "./ui.tsx";
 import { actionName, caseName, chance, detailOf, escalation, evidenceName, goesBack, GRADES, gradeName, grading, kindOf, named, others, outcome, percent, plain, steps, topReasons, unsettled, uploaded, when } from "./words.ts";
 
@@ -112,7 +113,7 @@ function Decision({ c, session, reload }: { c: CaseDetail; session: Session; rel
       {message}
       {open && (
         <p className="fine">
-          {needed > 1 ? `${needed} people have to approve, because this would affect many others. ${yes} of ${needed} so far.` : "One approval is enough."} This is a simulation: no real system is touched.
+          {needed > 1 ? `${needed} people have to approve, because this would affect many others. ${yes} of ${needed} so far.` : "One approval is enough."} An approval also counts for new cases with the same action in the next {r.approval.days} days, if {uploaded(c) ? "a person has graded them as real attacks" : `the model is at least ${percent(r.approval.sure)} sure of an attack`} and no other device or account is involved. This is a simulation: no real system is touched.
         </p>
       )}
       {open && !may && <p className="fine">{decided ? `You have approved this. ${uploaded(c) && session.role !== "admin" ? "An admin" : "Someone else"} has to decide too.` : session.name ? `Your role cannot decide. An ${uploaded(c) ? "admin" : "approver"} can.` : "Approvers can decide after signing in."}</p>}

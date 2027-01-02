@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Proposal } from "./api.ts";
-import { actionName, caseName, chance, decisions, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, named, others, outcome, plain, received, remember, steps, topReasons, unsettled, worth } from "./words.ts";
+import { actionName, caseName, chance, decisions, escalation, evidenceName, featureName, firstToDecide, goesBack, grading, kindOf, named, others, outcome, plain, received, remember, steps, topReasons, unsettled, when, worth } from "./words.ts";
 
 const ev = (event: string, detail: object = {}, ts = 1) => ({ event, ts, detail_json: JSON.stringify(detail) });
 
@@ -211,6 +211,10 @@ test("the story says for which cases an approval counted, and where it was given
   assert.equal(text({ also: ["14:2", "14:3"] }), "Also for 2 other cases with the same action");
   assert.equal(text({ on: "14:1" }), "On case 14:1, which waited for the same action");
   assert.equal(text({}), "");
+  const before = (detail: object) => steps([ev("decision", { approve: true, on: "14:1", since: 1767333600, ...detail })], "actioned", 1, 1)[0];
+  assert.equal(before({ approver: "alice" }).title, "alice had already approved it");
+  assert.equal(before({}).title, "A person had already approved it");
+  assert.equal(before({}).text, `On case 14:1 (${when(1767333600)}), which asked for the same action`);
   assert.equal(others(1), "1 other case with the same action");
   const undone = (detail: object) => steps([ev("undone", detail)], "undone", 1, 1).map((s) => [s.title, s.text])[0];
   assert.deepEqual(undone({ approver: "bob", also: ["14:2"] }), ["bob undid the action", "Also for 1 other case with the same action"]);

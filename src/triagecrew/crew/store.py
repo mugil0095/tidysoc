@@ -202,10 +202,10 @@ class CaseStore:
             f"SELECT case_id, detail_json FROM audit WHERE event IN ({', '.join('?' * len(GRADINGS))}) ORDER BY seq",
             GRADINGS)}
 
-    def add_approval(self, case_id: str, approver: str, decision: str) -> bool:
-        """False when this person already decided on this case (one person never counts twice)."""
+    def add_approval(self, case_id: str, approver: str, decision: str, ts: float | None = None) -> bool:
+        """False when this person already decided on this case (one person never counts twice). `ts`: when they did, if not now."""
         return self._x("INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?)",
-                       (case_id, approver, decision, time.time())) == 1
+                       (case_id, approver, decision, ts or time.time())) == 1
 
     def approvals(self, case_id: str) -> list[dict]:
         return self._rows("SELECT * FROM approvals WHERE case_id = ? ORDER BY ts", (case_id,))
@@ -228,6 +228,17 @@ class CaseStore:
             "(this.action, this.target_col, this.target_value) JOIN cases c ON c.case_id = a.case_id WHERE this.case_id = ? "
             "AND c.case_id <> this.case_id AND c.org_id = ? AND c.status = 'actioned' ORDER BY c.created_at, c.case_id",
             (case["case_id"], case["org_id"]))]
+
+    def approved(self, case: dict, since: float) -> dict[str, int]:
+        """The cases at its organisation in which the very action stands that `case` waits for, the oldest action first: {case: how
+        many people approved it after `since`, with all the alerts that it has now}."""
+        p = json.loads(case["proposal_json"])
+        return {r["case_id"]: r["people"] for r in self._rows(
+            "SELECT case_id, SUM(CASE WHEN p.ts > ? AND NOT EXISTS (SELECT 1 FROM audit n WHERE n.case_id = a.case_id "
+            "AND n.event = 'new_alerts' AND n.ts > p.ts) THEN 1 ELSE 0 END) AS people "
+            "FROM actions a JOIN cases USING (case_id) JOIN approvals p USING (case_id) WHERE (action, target_col, target_value) "
+            "= (?, ?, ?) AND org_id = ? AND status = 'actioned' AND decision = 'approve' GROUP BY case_id ORDER BY MIN(a.ts)",
+            (since, p["action"], p["target_col"], p["target_value"], case["org_id"]))}
 
     def undo(self, case_id: str, others: list[str], person: str) -> None:
         """The approved action of the case is taken back, and so it is in the `others`."""

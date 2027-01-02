@@ -276,7 +276,8 @@ def run_case(graph, cases: CaseStore, key: tuple[str, str]) -> str:
 def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool, seen: str, **where) -> str:
     """Records one person's decision on the proposal they saw (`seen`, its proposal_id) and lets the crew act on it.
     Returns the case's new status, or raises NotCounted if the decision has no effect; after any other error the same
-    person may simply decide again. `where`, for the audit trail: the cases it counts for `also`, or the one it was given `on`."""
+    person may simply decide again. `where`, for the audit trail: the cases it counts for `also`, or the one it was given `on`, and
+    `since` when if this case came in later."""
     approver = approver.strip().casefold()  # "Alice " and "alice" are one person
     if not approver:
         raise ValueError("approver name is required")
@@ -307,7 +308,7 @@ def decide(graph, cases: CaseStore, case_id: str, approver: str, approve: bool, 
             raise NotCounted(f"Your decision was not recorded: you already chose '{earlier}' on this case, and one "
                              "person's first decision stands.")
         cases.audit(case_id, "decision", approver=approver, approve=approve, **where)
-        cases.add_approval(case_id, approver, answer)  # before the crew resumes: it only reads this table
+        cases.add_approval(case_id, approver, answer, where.get("since"))  # before the crew resumes: it only reads this table
         # the crew ignores the value; the release before this one (447be5d) reads it, should we have to go back to it
         graph.invoke(Command(resume={"approver": approver, "approve": approve}), _config(case_id))
     finally:
@@ -332,16 +333,17 @@ def same_action(cases: CaseStore, case: dict) -> dict[str, str]:
     return {c["case_id"]: proposal_id(c) for c in same[:SAME_AT_ONCE]}
 
 
-def settle(graph, cases: CaseStore, case_id: str, others: dict[str, str]) -> None:
+def settle(graph, cases: CaseStore, case_id: str, others: dict[str, str], before: bool = False) -> None:
     """The approved action of `case_id` has run: its approvals count for the `others` too, which wait for the same one
-    (same_action()). Each goes the usual way, so whatever stops a decision there keeps that case waiting."""
-    people = [a["approver"] for a in cases.approvals(case_id) if a["decision"] == "approve"]
+    (same_action()), or came in later (`before`: approved_before() in worker.py). Each goes the usual way, so whatever stops a decision there
+    keeps that case waiting."""
+    people = [a for a in cases.approvals(case_id) if a["decision"] == "approve"]
     for other, seen in others.items():
-        for person in reversed(people):  # the last one first: their page listed it
+        for a in reversed(people):  # the last one first: their page listed it
             if cases.get(other)["status"] != "awaiting_approval":
                 break  # settled, or somebody was faster
             try:
-                decide(graph, cases, other, person, True, seen, on=case_id)
+                decide(graph, cases, other, a["approver"], True, seen, on=case_id, **({"since": a["ts"]} if before else {}))
             except NotCounted:  # its history says why
                 break
         if cases.get(case_id)["status"] == "undone":  # since this one's turn began: so it is undone too, and the rest wait on

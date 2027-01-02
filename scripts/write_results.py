@@ -275,7 +275,7 @@ def render_phase4(results: Path = R4) -> str:
         out += ["", *render_found(json.loads(found.read_text()))]
     same = results / "same_action.json"
     if same.exists():
-        out += ["", *render_same_action(json.loads(same.read_text()))]
+        out += ["", *render_same_action(json.loads(same.read_text()), json.loads((results / "new_customer.json").read_text()))]
     return "\n".join(out)
 
 
@@ -354,15 +354,24 @@ def render_found(f: dict) -> list[str]:
         "attacks. All this assumes that the agents never question the model's grade, and that people confirm every attack they get to see."]
 
 
-def render_same_action(s: dict) -> list[str]:
-    """What people save when one approval settles all cases that wait for the same action (scripts/same_action.py)."""
-    by_hours, rest, orgs, live = s["hours"].values(), s["without_the_ten_biggest"], s["organisations"], s["live"]
+def render_same_action(s: dict, customers: dict) -> list[str]:
+    """What people save when one approval settles all cases that wait for the same action, and later ones too (scripts/same_action.py).
+    `customers`: how each model does at organisations that it has never seen (scripts/new_customer.py)."""
+    by_hours, rest, orgs, live, later = s["hours"].values(), s["without_the_ten_biggest"], s["organisations"], s["live"], s["later"]
+    tested, before, free, big = later["others"], later["others_before"], later["no_limits"], "without_the_ten_biggest"
+    new, graded = customers[s["model"]]["approved_before"], customers[s["model"]]["trust"]["graded"]
 
     def fewer(decisions: int, cases: int) -> str:
         return f"{_pct(1 - decisions / cases)} fewer"
 
-    def row(name: str, cell) -> str:
+    def row(name: str, cell, by_hours=by_hours) -> str:
         return f"| {name} | {' | '.join(cell(h) for h in by_hours)} |"
+
+    def right(n: dict) -> float:
+        return n["later_attacks"] / n["later"]
+
+    def harmless(n: dict) -> int:
+        return n["later"] - n["later_attacks"]
     return [
         "**One approval for the same action** (`python -m scripts.same_action`). An attack often comes in as several incidents, and each "
         "asks for the same action on the same device, account or address. One approval settles all that wait for it. The longer cases "
@@ -373,12 +382,30 @@ def render_same_action(s: dict) -> list[str]:
         f"| People decide | {' | '.join(f'after {h} hours' for h in s['hours'])} |", "|---|" + "---|" * len(by_hours),
         row("Decisions they have to make", lambda h: f"{h['decisions']:,} ({fewer(h['decisions'], h['cases'])})"),
         row("Cases settled along with another", lambda h: f"{h['along']:,}"),
-        row("Real attacks among those", lambda h: _pct(h["attacks"] / h["along"])), "",
+        row("Real attacks among those", lambda h: _pct(h["attacks"] / h["along"])),
+        row(f"Decisions if an approval counts for {later['days']} days", lambda h: f"{h['decisions']:,} ({fewer(h['decisions'], h['cases'])})",
+            later["all"].values()),
+        row("Later cases that it settles", lambda h: f"{h['later']:,}", later["all"].values()),
+        row("Real attacks among those", lambda h: _pct(right(h)), later["all"].values()), "",
         f"Without the ten organisations with the most such cases it is {fewer(rest['decisions'], rest['cases'])} after 24 hours, and "
         f"{_pct(rest['attacks'] / rest['along'])} of the cases settled along are attacks. Of the {orgs['number']:,} organisations with at least "
         f"{orgs['with_at_least']} such cases, the middle one saves {_pct(orgs['median_saving'])}. On the live demo, where the agents chose, "
         f"{live['waiting']:,} cases wait for {live['targets']:,} different actions ({fewer(live['targets'], live['waiting'])} decisions); the rule "
         f"comes to {live['actions_by_the_rule']:,} there.", "",
+        f"**Later cases.** An approval also settles cases that come in up to {later['days']} days later and ask for the same action, if the model "
+        f"gives them a chance of at least {later['sure']:.0%} and every device and account in them was in a case that was approved. Nobody reads "
+        f"them, so at least {later['bar']:.0%} of them have to be real attacks, also without the ten organisations with the most cases. Of 1 to 7 "
+        "days and chances up to 95% these two limits save the most under that condition, on the organisations with even numbers. On the others "
+        f"it takes {fewer(tested['24']['decisions'], tested['24']['cases'])} decisions after 24 hours instead of "
+        f"{_pct(1 - before['decisions'] / before['cases'])}, and at least {_pct(min(map(right, tested.values())))} of the later cases are attacks, however "
+        f"fast people decide ({_pct(min(right(t[big]) for t in tested.values()))} without its ten biggest organisations). The condition about devices and accounts was "
+        "added for safety after a first test without it, which had passed too. Without any of these limits an "
+        f"approval would save more, but at a price: after 24 hours {fewer(free['decisions'], free['cases'])} decisions, but {harmless(free):,} harmless "
+        f"cases settled unread instead of {harmless(later['all']['24']):,}. The incidents cover little more than two weeks, so more than 7 days was not tried.", "",
+        f"At organisations that the model has never seen, with {graded} of their incidents graded, {_pct(min(map(right, new)))} to "
+        f"{_pct(max(map(right, new)))} of the later cases would have been attacks ({len(new)} draws of these {graded}, "
+        f"{min(n['later'] for n in new):,} to {max(n['later'] for n in new):,} cases each). That is not reliably {later['bar']:.0%}, so in an uploader's "
+        "organisation the chance does not count: a later case is settled there only if a person has graded it as an attack.", "",
         f"Some actions should not run at all. For {_pct(s['harmless'] / s['targets'])} of the {s['targets']:,} devices, accounts and addresses that the "
         f"rule picks, no case that asks for the action is a real attack ({live['harmless']:,} of the {live['targets']:,} on the live demo). People can "
         "reject those, or undo one that they approved by mistake."]
@@ -703,7 +730,8 @@ def web_facts() -> str:
         "test_incidents": router["test"]["cases"], "autoclosed_share": today["closed"]["in_use"],
         "tp_autoclosed_rate": today["attacks_closed"]["in_use"] / today["attacks"], "tp_autoclosed_limit": router["max_tp_autoclosed"],
         "redteam_passed": tried["tried"] - tried["worked_past_classifier"], "redteam_cases": tried["tried"], "macro_f1_known": orgs["known"]["macro_f1"],
-        "rescued": {"k": saved["k"], "n": saved["n"], "model": agents["model"]}, "new_customer": steps, "trust": customer["trust"]}, indent=2) + "\n"
+        "rescued": {"k": saved["k"], "n": saved["n"], "model": agents["model"]}, "new_customer": steps, "trust": customer["trust"],
+        "approval": {k: load(R4 / "same_action.json")["later"][k] for k in ("days", "sure")}}, indent=2) + "\n"
 
 
 def main() -> None:

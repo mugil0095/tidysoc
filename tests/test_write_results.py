@@ -238,21 +238,34 @@ def test_closed_cases_that_come_back_are_counted_for_both_ways_of_grading():
 def test_what_one_approval_for_the_same_action_saves_is_told_with_how_it_was_estimated():
     from scripts.write_results import render_same_action
 
-    def n(cases, decisions, along, attacks):
-        return {"cases": cases, "decisions": decisions, "along": along, "attacks": attacks}
+    def n(cases, decisions, along, attacks, later=0, later_attacks=0, **rest):
+        return {"cases": cases, "decisions": decisions, "along": along, "attacks": attacks, "later": later, "later_attacks": later_attacks} | rest
     rows = render_same_action({
         "model": "v4", "graded_as_attacks": 2100, "attacks": 1900, "with_a_target": 2000, "targets": 1000, "harmless": 118,
         "hours": {"4": n(2000, 1500, 500, 495), "24": n(2000, 1200, 800, 784)}, "without_the_ten_biggest": n(1000, 700, 300, 291),
         "organisations": {"with_at_least": 20, "number": 31, "median_saving": 0.185},
-        "live": {"waiting": 89, "attacks": 80, "mixed": 0, "targets": 57, "harmless": 5, "actions_by_the_rule": 55}})
+        "later": {"days": 7, "sure": 0.9, "bar": 0.99, "all": {"4": n(2000, 1100, 500, 495, 400, 399), "24": n(2000, 1000, 800, 784, 200, 198)},
+                  "others": {"4": n(900, 500, 200, 198, 200, 199, without_the_ten_biggest=n(400, 250, 90, 90, 60, 60)),
+                             "24": n(900, 540, 260, 255, 100, 100, without_the_ten_biggest=n(400, 280, 90, 90, 30, 29))},
+                  "others_before": n(900, 630, 270, 265), "no_limits": n(2000, 900, 800, 784, 300, 280)},
+        "live": {"waiting": 89, "attacks": 80, "mixed": 0, "targets": 57, "harmless": 5, "actions_by_the_rule": 55}},
+        {"v3": {}, "v4": {"trust": {"graded": 20}, "approved_before": [
+            {"later": 300, "later_attacks": 297}, {"later": 200, "later_attacks": 195}, {"later": 310, "later_attacks": 308}]}})
     assert rows[0].startswith("**One approval for the same action**") and "2,000 of the 2,100 test incidents that v4 grades as attacks" in rows[0]
     assert [row for row in rows if row.startswith("| ")] == [
         "| People decide | after 4 hours | after 24 hours |",
         "| Decisions they have to make | 1,500 (25.0% fewer) | 1,200 (40.0% fewer) |",
-        "| Cases settled along with another | 500 | 800 |", "| Real attacks among those | 99.0% | 98.0% |"]
-    assert "30.0% fewer after 24 hours, and 97.0% of the cases settled along are attacks" in rows[-3]
-    assert "31 organisations with at least 20 such cases, the middle one saves 18.5%" in rows[-3]
-    assert "89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55" in rows[-3]
+        "| Cases settled along with another | 500 | 800 |", "| Real attacks among those | 99.0% | 98.0% |",
+        "| Decisions if an approval counts for 7 days | 1,100 (45.0% fewer) | 1,000 (50.0% fewer) |",
+        "| Later cases that it settles | 400 | 200 |", "| Real attacks among those | 99.8% | 99.0% |"]
+    text = "\n".join(rows)
+    assert "30.0% fewer after 24 hours, and 97.0% of the cases settled along are attacks" in text
+    assert "31 organisations with at least 20 such cases, the middle one saves 18.5%" in text
+    assert "89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55" in text
+    assert "it takes 40.0% fewer decisions after 24 hours instead of 30.0%, and at least 99.5% of the later cases are attacks" in text
+    assert "(96.7% without its ten biggest organisations)" in text
+    assert "55.0% fewer decisions, but 20 harmless cases settled unread instead of 2" in text
+    assert "with 20 of their incidents graded, 97.5% to 99.4% of the later cases would have been attacks (3 draws of these 20, 200 to 310 cases each)" in text
     assert "For 11.8% of the 1,000 devices, accounts and addresses" in rows[-1] and "(5 of the 57 on the live demo)" in rows[-1]
 
 
@@ -261,6 +274,14 @@ def test_the_numbers_on_the_pages_are_the_ones_in_results():
     pages = [p.read_text(encoding="utf-8") for p in PAGES]
     assert START0 in pages[0] and all(fill(p) == p for p in pages)  # stale: run scripts/write_results.py
     assert WEB.read_text(encoding="utf-8") == web_facts()
+
+
+def test_the_worker_lets_an_approval_count_as_far_as_it_was_measured():
+    from scripts.write_results import R4
+    from triagecrew.worker import COUNTS_S, SURE
+
+    used = json.loads((R4 / "same_action.json").read_text())["later"]
+    assert (COUNTS_S, SURE) == (used["days"] * 86400, used["sure"])
 
 
 @pytest.mark.parametrize(("live", "f1", "closed", "asked"), [("v3", "0.921", "61.5%", "64.0%"), ("v4", "0.922", "61.1%", "62.9%")])

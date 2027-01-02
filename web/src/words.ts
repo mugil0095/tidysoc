@@ -217,7 +217,9 @@ export function steps(audit: AuditEvent[], status: string, approvals: number, ne
       }
       case "proposal": return step(d.action === "none" ? "Agents found no action that fits" : "Agents proposed an action");
       case "escalated": return step("Handed to a person", escalation(d.reason as string));
-      case "decision": return step(`${who(d.approver)} ${d.approve ? "approved" : "rejected"} it`,
+      case "decision": return d.since // it came in later: approved_before() in worker.py
+        ? step(`${who(d.approver)} had already approved it`, `On case ${caseName(d.on as string)} (${when(d.since as number)}), which asked for the same action`)
+        : step(`${who(d.approver)} ${d.approve ? "approved" : "rejected"} it`,
         d.on ? `On case ${caseName(d.on as string)}, which waited for the same action` : Array.isArray(d.also) ? `Also for ${others(d.also.length)}` : "");
       case "decision_ignored":
       case "decision_not_counted": return step("A decision did not count");

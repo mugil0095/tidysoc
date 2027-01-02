@@ -153,8 +153,15 @@ In that way a case comes back only if it began at most a day after the last trac
 | Decisions they have to make | 42,312 (27.8% fewer) | 35,649 (39.2% fewer) | 32,059 (45.3% fewer) |
 | Cases settled along with another | 16,331 | 22,994 | 26,584 |
 | Real attacks among those | 99.4% | 99.2% | 98.6% |
+| Decisions if an approval counts for 7 days | 33,066 (43.6% fewer) | 31,334 (46.6% fewer) | 29,883 (49.0% fewer) |
+| Later cases that it settles | 20,669 | 15,395 | 10,691 |
+| Real attacks among those | 99.6% | 99.6% | 99.6% |
 
 Without the ten organisations with the most such cases it is 33.3% fewer after 24 hours, and 98.7% of the cases settled along are attacks. Of the 347 organisations with at least 20 such cases, the middle one saves 18.5%. On the live demo, where the agents chose, 89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55 there.
+
+**Later cases.** An approval also settles cases that come in up to 7 days later and ask for the same action, if the model gives them a chance of at least 90% and every device and account in them was in a case that was approved. Nobody reads them, so at least 99% of them have to be real attacks, also without the ten organisations with the most cases. Of 1 to 7 days and chances up to 95% these two limits save the most under that condition, on the organisations with even numbers. On the others it takes 41.5% fewer decisions after 24 hours instead of 34.7%, and at least 99.7% of the later cases are attacks, however fast people decide (99.3% without its ten biggest organisations). The condition about devices and accounts was added for safety after a first test without it, which had passed too. Without any of these limits an approval would save more, but at a price: after 24 hours 50.0% fewer decisions, but 417 harmless cases settled unread instead of 60. The incidents cover little more than two weeks, so more than 7 days was not tried.
+
+At organisations that the model has never seen, with 20 of their incidents graded, 98.1% to 99.7% of the later cases would have been attacks (5 draws of these 20, 276 to 319 cases each). That is not reliably 99%, so in an uploader's organisation the chance does not count: a later case is settled there only if a person has graded it as an attack.
 
 Some actions should not run at all. For 11.8% of the 27,111 devices, accounts and addresses that the rule picks, no case that asks for the action is a real attack (5 of the 57 on the live demo). People can reject those, or undo one that they approved by mistake.
 <!-- phase4:end -->

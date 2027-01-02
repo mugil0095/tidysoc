@@ -70,6 +70,20 @@ def test_it_counts_the_attacks_a_person_is_asked_about_as_the_model_was_not_sure
     assert (m["tp_missed_rate"], m["asked"], m["attacks_asked"]) == (1.0, 3, 1)  # those of the first, where 4 in 10 were attacks
 
 
+def test_it_counts_the_later_cases_that_an_approval_would_settle_by_the_models_word(make_evidence, monkeypatch):
+    from scripts.new_customer import settled
+
+    tp, _, fp = LABELS
+    monkeypatch.setattr(ByHistory, "predict_proba", lambda self, X: np.asarray(X))
+    graded = make_evidence(incidents("1", [tp] * 300) + incidents("2", [tp] * 200 + [fp] * 100))
+
+    def later(org):
+        return [r | {"AccountUpn": "5", "Timestamp": f"2024-06-{day}T00:00:00.000Z"}
+                for r, day in zip(incidents(org, [tp, tp, fp, tp]), (20, 22, 23, 29))]
+    got = settled(by_history().with_history(graded.lazy()), make_evidence(later("1") + later("2")).lazy())
+    assert got == {"later": 2, "later_attacks": 1}  # none on the 29th, and none in 2, where it is not sure
+
+
 def test_new_customers_are_measured_after_the_incidents_they_grade(make_evidence):
     from scripts.new_customer import report
 
@@ -87,3 +101,4 @@ def test_new_customers_are_measured_after_the_incidents_they_grade(make_evidence
     assert (harmless["tp_missed_rate"], harmless["attacks_closed"]) == (1.0, 12)
     assert [sum(group[what] for group in r["trust"]["same"]) for what in ("organisations", "n")] == [3, 18]
     assert r["trust"]["graded"] == 20  # the page compares from the last step on
+    assert r["approved_before"] == [{"later": 0, "later_attacks": 0}] * 5  # nothing to act on in these

@@ -106,5 +106,9 @@
       "later": 0.0758,
       "same_later": 0.8978
     }
+  },
+  "approval": {
+    "days": 7,
+    "sure": 0.9
   }
 }

@@ -60,6 +60,19 @@ def _like_attacks(org_id: str, incidents: list[str], attacks: list[str]) -> dict
             for hit in similar_attacks(alike(org.filter(incident.is_in(incidents)), earlier)).filter(SOON).collect().iter_rows(named=True)}
 
 
+def _with_all_of(case_id: str, others: list[str]) -> list[str]:
+    """Those of the `others`, cases of the same organisation, that involve every device and every account that this one does."""
+    import polars as pl
+
+    from triagecrew.data.columns import ACCOUNT_COLS, DEVICE_COLS, INCIDENT_KEY
+    from triagecrew.similar import _values
+
+    rows = _evidence(case_id.split(":")[0]).filter(pl.concat_str("OrgId", pl.lit(":"), "IncidentId").is_in([case_id, *others]))
+    has = {f"{org}:{incident}": set(values) for org, incident, values in _values(rows, (*DEVICE_COLS, *ACCOUNT_COLS)).group_by(
+        INCIDENT_KEY).agg("value").collect().iter_rows()}
+    return [other for other in others if has.get(case_id, set()) <= has.get(other, set())]
+
+
 def _model_info(bundle: Path | None = None):
     """Scores one incident with `bundle` (default TRIAGECREW_MODEL_DIR, else the local Phase 1 MLflow run)."""
     import polars as pl

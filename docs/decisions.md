@@ -115,10 +115,10 @@ most are harmless. About a third of them come from a single organisation.
 ### 12. One approval settles all cases that wait for the same action
 An attack on one device often comes in as several incidents, and each of them asked for the same action. Now an approval counts for
 all that wait for it at that moment and were on the page. A rejection counts only for its own case, because the reason may lie in
-that incident. A later case asks again, because the device may be in use again by then. Every case still goes through the step that
-counts approvals, so nothing runs with too few people, and the audit trail says on which case the approval was given. Nearly all
-cases that were settled like this in a test were real attacks ([results.md](results.md#next-model-and-drift)). **Cost:** nobody
-reads the other cases before they are settled, and a few of them are harmless.
+that incident. At first every later case asked again; number 14 says which ones no longer do. Every case still goes through the step
+that counts approvals, so nothing runs with too few people, and the audit trail says on which case the approval was given. Nearly all
+cases that were settled like this in a test were real attacks ([results.md](results.md#next-model-and-drift)). **Cost:** nobody reads
+the other cases before they are settled, and a few of them are harmless.
 
 ### 13. One person can undo an approved action
 For about one in nine devices, accounts and addresses that an action would hit, no case that asks for it is a real attack
@@ -128,3 +128,15 @@ every case in which the action stands, since a device cannot be free in one case
 to waiting: a person has just said no to that action, and the next case with that device asks again. It also stops counting as an
 attack that people found, which would bring closed cases back (number 10), until somebody grades it as one. Who did it is written
 down before anything changes. **Cost:** one person can free a device that two others had good reason to isolate. The history says who.
+
+### 14. An approval also counts for new cases, for a week
+The same attack often comes in again a day later and asks for the action that somebody has just approved. Such a case is now settled
+at once. Nobody reads it first, so the limits are strict. At least 99 of 100 of these cases had to be real attacks in the test. Of
+all the limits I tried on half of the organisations, 7 days and a chance of at least 90% save the most under that condition, and they
+held on the other half ([results.md](results.md#next-model-and-drift)). I then added two conditions for safety. Every device and
+account in the new case must have been in the approved one, so that an attack that spreads still goes to a person. And in an
+uploader's organisation the model's chance does not count, only a person's grade: even with 20 of their grades, the cases settled by
+it did not reliably reach 99 of 100. The time runs from the click, so that settled cases cannot keep an approval alive. An undo, or
+one case with that action graded as harmless, ends it. **Cost:** a few of these cases are harmless and nobody notices at first. And
+whoever gives a cleaned device back has to undo the action here too, or the next case isolates it again without a question. The data
+covers two weeks, so nobody knows how safe more than 7 days would be.

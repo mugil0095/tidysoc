@@ -26,12 +26,13 @@ from triagecrew.pipeline import CAP_CONFIDENCE, MAX_TP_AUTOCLOSED, train_recipe
 from triagecrew.router.threshold import choose_threshold
 from triagecrew.score import Scorer
 from triagecrew.similar import alike, similar_attacks
-from triagecrew.worker import ASK_FROM
+from triagecrew.worker import ASK_FROM, COUNTS_S, SURE
 
 FILE, AFTER = 50, 100  # incidents of each organisation that it grades from, and the ones after them that are measured
 # How trust() groups the organisations. Chosen on others (crc32 % 5 == 1), before these were looked at.
 SAME, FOUND = (0.95, 0.8, 0.6, 0), (0.8, 0.5, 0)
 FEW_ATTACKS = 3  # with fewer among its grades the model hardly found any later on, even where it had found those
+DRAWS = 5  # of the incidents that people grade, for settled(): these are few cases, and one organisation can change a lot
 
 
 def train_scorer(evidence: pl.LazyFrame) -> Scorer:
@@ -67,6 +68,18 @@ def measure(scorer: Scorer, evidence: pl.LazyFrame, graded: pl.LazyFrame) -> dic
     return {"macro_f1": round(m["macro_f1"], 4), "tp_missed_rate": round(m["tp_missed_rate"], 4),
             "closed": round(closed.mean(), 4), "attacks_closed": int((closed & (feats["label"] == TP)).sum()),
             "asked": asked.height, "attacks_asked": int((asked["label"] == TP).sum())}
+
+
+def settled(model: Scorer, rows: pl.LazyFrame) -> dict:
+    """How many `later` cases in `rows` an approval would settle if the model's chance counted there as it does elsewhere
+    (approved_before() in worker.py, estimated as in scripts/same_action.py), and how many of them are attacks."""
+    from scripts.same_action import DAY, involved, likely, people  # these three use this file
+    from scripts.stress import graded
+    from scripts.unsure import scored
+
+    cases = scored(model, rows).filter(~pl.col("shut")).join(graded(rows), on=INCIDENT_KEY)
+    got = people(involved(rows, likely(rows, cases)), DAY, COUNTS_S / 86400, SURE)
+    return {what: int(got[what].sum() or 0) for what in ("later", "later_attacks")}
 
 
 def trust(scorer: Scorer, evidence: pl.LazyFrame, graded: pl.DataFrame, rows: pl.LazyFrame) -> dict:
@@ -115,13 +128,18 @@ def report(scorer: Scorer, evidence: pl.LazyFrame, file: int = FILE, after: int 
     first = seen.filter((pl.col("nth") < file) & pl.col("OrgId").is_in(later["OrgId"].unique().implode())).sample(
         fraction=1, shuffle=True, seed=0)
 
-    def after_grading(incidents: pl.DataFrame, k: int) -> dict:
+    def of(incidents: pl.DataFrame, k: int) -> pl.LazyFrame:
         graded = incidents.filter(pl.int_range(pl.len()).over("OrgId") < k)
-        return measure(scorer, rows, evidence.join(graded.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY).collect().lazy())
+        return evidence.join(graded.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY).collect().lazy()
+
+    def after_grading(incidents: pl.DataFrame, k: int) -> dict:
+        return measure(scorer, rows, of(incidents, k))
     return {"organisations": later["OrgId"].n_unique(), "incidents": later.height,
             "attacks": int((later["label"] == TP).sum()),
             "graded": {str(k): after_grading(first, k) for k in (0, *LEARN_AT, file)},
             "graded_harmless_only": {str(k): after_grading(first.filter(pl.col("label") != TP), k) for k in LEARN_AT},
+            "approved_before": [settled(scorer.with_history(of(first.sample(fraction=1, shuffle=True, seed=draw), LEARN_AT[-1])), rows)
+                                for draw in range(DRAWS)],
             "trust": trust(scorer, evidence, first.filter(pl.int_range(pl.len()).over("OrgId") < LEARN_AT[-1]), rows)}
 
 

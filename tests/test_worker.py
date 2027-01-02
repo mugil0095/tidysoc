@@ -452,6 +452,18 @@ def test_closed_cases_that_share_an_alert_with_a_found_attack_are_handed_to_a_pe
     assert not cases.jobs("queued") and all("linked\"" not in e["detail_json"] for e in cases.audit_log("1:2"))
 
 
+def test_a_case_that_an_earlier_approval_settles_brings_closed_ones_back_like_any_other_attack(env):
+    cited = {"cited_evidence": ["ev:1:3:7"]}
+    model = info_for({"1:4"}, linked=["1:3", "1:4"])
+    graph, cases, _ = env([FINISH, TP.model_copy(update=cited), CONTAIN.model_copy(update=cited)])
+    cases.create("1:2", "1", "2", "actioned")
+    cases.add_approval("1:2", "alice", "approve")
+    cases.add_action("1:2", "contain_account", "AccountUpn", "A", "alice")
+    assert take(cases, graph, model, ("1", "4")) == "auto_closed"
+    assert take(cases, graph, model, ("1", "3")) == "actioned"
+    assert cases.get("1:4")["reason"] == LINKED and {j["status"] for j in cases.jobs()} == {"done"}
+
+
 def test_an_undone_action_brings_no_closed_case_back_unless_a_person_grades_it_as_an_attack(env):
     graph, cases, _ = env([])
     model = info_for({"1:2", "1:3"}, linked=["1:2", "1:3"])
