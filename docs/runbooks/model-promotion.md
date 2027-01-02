@@ -15,7 +15,10 @@ Everything else here is read-only and anyone can look (Model page).
    `--production` has to be the current production model's folder, or the first check below fails.
 3. Read `candidate_metrics.json`: `gates` must all be true before shipping it. Keep at most three model folders in
    the repo (production, candidate, previous; up to 64 MB each); delete older ones in the same commit.
-4. Commit `models/<new>/` and `results/phase4/<new>/`, push. After the deploy, the status line shows `Shadow: <new>`.
+4. Two rules in `worker.py` go by the model's chance of a real attack: from `ASK_FROM` on a person is asked, and from `SURE` on
+   an earlier approval counts. Check that both limits still hold: `python -m scripts.unsure --models models/<new> --out new1.json`
+   and `python -m scripts.same_action --model models/<new> --app <address of the demo> --out new2.json`, about half an hour each.
+5. Commit `models/<new>/` and `results/phase4/<new>/`, push. After the deploy, the status line shows `Shadow: <new>`.
 
 ## 2. Shadow run
 - The worker scores every new incident with the candidate too; the candidate never routes, closes or audits

@@ -358,8 +358,10 @@ def render_same_action(s: dict, customers: dict) -> list[str]:
     """What people save when one approval settles all cases that wait for the same action, and later ones too (scripts/same_action.py).
     `customers`: how each model does at organisations that it has never seen (scripts/new_customer.py)."""
     by_hours, rest, orgs, live, later = s["hours"].values(), s["without_the_ten_biggest"], s["organisations"], s["live"], s["later"]
-    tested, before, free, big = later["others"], later["others_before"], later["no_limits"], "without_the_ten_biggest"
-    new, graded = customers[s["model"]]["approved_before"], customers[s["model"]]["trust"]["graded"]
+    model, tests, big = s["model"], later["tests"], "without_the_ten_biggest"
+    new, graded = customers[model]["approved_before"], customers[model]["trust"]["graded"]
+    names = {t: f"{model}, on all test incidents" if t == model else f"One that knows only the days before {t}, from then on" for t in tests}
+    chances = [c for c in tests[model]["chances"] if not 0 < float(c) < 0.9]
 
     def fewer(decisions: int, cases: int) -> str:
         return f"{_pct(1 - decisions / cases)} fewer"
@@ -370,8 +372,9 @@ def render_same_action(s: dict, customers: dict) -> list[str]:
     def right(n: dict) -> float:
         return n["later_attacks"] / n["later"]
 
-    def harmless(n: dict) -> int:
-        return n["later"] - n["later_attacks"]
+    others = [n for t in tests.values() for n in t["others"].values()]
+    alone = min(float(c) for c, n in tests[model]["chances"].items() if min(right(n), right(n[big])) >= later["bar"])
+    without = [fewer(t["before"]["decisions"], t["before"]["cases"]) for t in tests.values()]
     return [
         "**One approval for the same action** (`python -m scripts.same_action`). An attack often comes in as several incidents, and each "
         "asks for the same action on the same device, account or address. One approval settles all that wait for it. The longer cases "
@@ -386,7 +389,7 @@ def render_same_action(s: dict, customers: dict) -> list[str]:
         row(f"Decisions if an approval counts for {later['days']} days", lambda h: f"{h['decisions']:,} ({fewer(h['decisions'], h['cases'])})",
             later["all"].values()),
         row("Later cases that it settles", lambda h: f"{h['later']:,}", later["all"].values()),
-        row("Real attacks among those", lambda h: _pct(right(h)), later["all"].values()), "",
+        row("Harmless ones among those", lambda h: f"{h['later'] - h['later_attacks']:,}", later["all"].values()), "",
         f"Without the ten organisations with the most such cases it is {fewer(rest['decisions'], rest['cases'])} after 24 hours, and "
         f"{_pct(rest['attacks'] / rest['along'])} of the cases settled along are attacks. Of the {orgs['number']:,} organisations with at least "
         f"{orgs['with_at_least']} such cases, the middle one saves {_pct(orgs['median_saving'])}. On the live demo, where the agents chose, "
@@ -394,18 +397,24 @@ def render_same_action(s: dict, customers: dict) -> list[str]:
         f"comes to {live['actions_by_the_rule']:,} there.", "",
         f"**Later cases.** An approval also settles cases that come in up to {later['days']} days later and ask for the same action, if the model "
         f"gives them a chance of at least {later['sure']:.0%} and every device and account in them was in a case that was approved. Nobody reads "
-        f"them, so at least {later['bar']:.0%} of them have to be real attacks, also without the ten organisations with the most cases. Of 1 to 7 "
-        "days and chances up to 95% these two limits save the most under that condition, on the organisations with even numbers. On the others "
-        f"it takes {fewer(tested['24']['decisions'], tested['24']['cases'])} decisions after 24 hours instead of "
-        f"{_pct(1 - before['decisions'] / before['cases'])}, and at least {_pct(min(map(right, tested.values())))} of the later cases are attacks, however "
-        f"fast people decide ({_pct(min(right(t[big]) for t in tested.values()))} without its ten biggest organisations). The condition about devices and accounts was "
-        "added for safety after a first test without it, which had passed too. Without any of these limits an "
-        f"approval would save more, but at a price: after 24 hours {fewer(free['decisions'], free['cases'])} decisions, but {harmless(free):,} harmless "
-        f"cases settled unread instead of {harmless(later['all']['24']):,}. The incidents cover little more than two weeks, so more than 7 days was not tried.", "",
+        f"them, so at least {later['bar']:.0%} of them have to be real attacks, also without the ten organisations with the most cases. {model} has "
+        "learned from incidents of the same days as the test, but in real use a model is older than the incidents it grades. So the limits have "
+        f"to hold for {len(tests) - 1} more model{'s' * (len(tests) > 2)} of its recipe too, trained on earlier days only. What each chance would give if people decide after 24 hours: how "
+        "many decisions fewer, and how many of the later cases are attacks (in brackets: without these ten organisations):", "",
+        f"| An approval counts | {' | '.join(f'from {float(c):.0%}' if float(c) else 'whatever the chance' for c in chances)} |",
+        "|---|" + "---|" * len(chances),
+        *(row(names[t], lambda n: f"{fewer(n['decisions'], n['cases'])}, {right(n):.2%} ({right(n[big]):.2%})", [test["chances"][c] for c in chances])
+          for t, test in tests.items()), "",
+        f"Without later cases it would be {', '.join(without[:-1])} and {without[-1]}. Of 1 to 7 days and chances up to {float(chances[-1]):.0%}, {later['days']} days and "
+        f"{later['sure']:.0%} save the most if the condition has to hold in every test, on the organisations with even numbers. On the others at least "
+        f"{min(map(right, others)):.2%} of the later cases are attacks in each test, however fast people decide ({min(right(n[big]) for n in others):.2%} without "
+        f"the ten biggest of them). {model} alone would have allowed {alone:.0%}. The incidents cover little more than two weeks, so more than 7 days was "
+        "not tried.", "",
         f"At organisations that the model has never seen, with {graded} of their incidents graded, {_pct(min(map(right, new)))} to "
         f"{_pct(max(map(right, new)))} of the later cases would have been attacks ({len(new)} draws of these {graded}, "
-        f"{min(n['later'] for n in new):,} to {max(n['later'] for n in new):,} cases each). That is not reliably {later['bar']:.0%}, so in an uploader's "
-        "organisation the chance does not count: a later case is settled there only if a person has graded it as an attack.", "",
+        f"{min(n['later'] for n in new):,} to {max(n['later'] for n in new):,} cases each). That is too few to be sure of {later['bar']:.0%} (it would take about "
+        "300 without a single harmless one), so in an uploader's organisation the chance does not count: a later case is settled there only if "
+        "a person has graded it as an attack.", "",
         f"Some actions should not run at all. For {_pct(s['harmless'] / s['targets'])} of the {s['targets']:,} devices, accounts and addresses that the "
         f"rule picks, no case that asks for the action is a real attack ({live['harmless']:,} of the {live['targets']:,} on the live demo). People can "
         "reject those, or undo one that they approved by mistake."]

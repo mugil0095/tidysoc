@@ -172,24 +172,24 @@
     },
     "approved_before": [
       {
-        "later": 297,
-        "later_attacks": 295
+        "later": 79,
+        "later_attacks": 78
       },
       {
-        "later": 276,
-        "later_attacks": 274
+        "later": 82,
+        "later_attacks": 82
       },
       {
-        "later": 319,
-        "later_attacks": 313
+        "later": 84,
+        "later_attacks": 84
       },
       {
-        "later": 313,
-        "later_attacks": 311
+        "later": 94,
+        "later_attacks": 94
       },
       {
-        "later": 300,
-        "later_attacks": 299
+        "later": 72,
+        "later_attacks": 72
       }
     ],
     "trust": {

@@ -39,7 +39,7 @@ SPOT_CHECK_RATE, LEAST_SURE_OF = 0.01, 100
 # From this chance of a real attack on, a person is asked even if the model grades the incident otherwise (scripts/unsure.py).
 ASK_FROM = 0.3
 # An approval also settles new cases that ask for the very same action: for this long, and from this chance on (scripts/same_action.py).
-COUNTS_S, SURE = 7 * 86400, 0.9
+COUNTS_S, SURE = 7 * 86400, 0.99
 REGISTRY_CHECK_S = 30  # how soon a promotion takes effect
 IDLE_MAX_S = 1800  # longest wait between looks for a job: Neon's free database sleeps after 5 idle minutes
 DECIDING_S = 30  # a person is deciding on the case: look again then
@@ -161,7 +161,7 @@ def approved_before(cases: CaseStore, case: dict, info: dict) -> str | None:
     """The case whose approval also counts for `case`, which has come to wait for the very same action: there it still stands, as many
     people as it takes here have approved it in the last COUNTS_S, and every device and account that this case involves was in that one.
     None if neither the model (`info`) nor a person is sure that this is an attack, or if a person has graded a case in which the action
-    stands as harmless. At an uploader's organisation the model is not sure enough to go by (scripts/new_customer.py)."""
+    stands as harmless. At an uploader's organisation the model's chance does not count: too few tests (scripts/new_customer.py)."""
     case_id, graded = case["case_id"], cases.own_grades(case["org_id"])
     sure = graded[case_id] == TP if case_id in graded else info["p_TP"] >= SURE and "own_grades" not in info
     stands = cases.approved(case, time.time() - COUNTS_S) if sure else {}

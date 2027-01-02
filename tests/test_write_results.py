@@ -240,14 +240,23 @@ def test_what_one_approval_for_the_same_action_saves_is_told_with_how_it_was_est
 
     def n(cases, decisions, along, attacks, later=0, later_attacks=0, **rest):
         return {"cases": cases, "decisions": decisions, "along": along, "attacks": attacks, "later": later, "later_attacks": later_attacks} | rest
+
+    def tried(before, *by_chance, others):
+        return {"before": n(2000, before, 0, 0), "chances": dict(zip(("0", "0.5", "0.8", "0.9", "0.99"), by_chance)),
+                "others": dict(zip(("4", "24"), others))}
+
+    def later(decisions, settled, attacks, rest, rest_attacks):
+        return n(2000, decisions, 0, 0, settled, attacks, without_the_ten_biggest=n(900, 500, 0, 0, rest, rest_attacks))
     rows = render_same_action({
         "model": "v4", "graded_as_attacks": 2100, "attacks": 1900, "with_a_target": 2000, "targets": 1000, "harmless": 118,
         "hours": {"4": n(2000, 1500, 500, 495), "24": n(2000, 1200, 800, 784)}, "without_the_ten_biggest": n(1000, 700, 300, 291),
         "organisations": {"with_at_least": 20, "number": 31, "median_saving": 0.185},
-        "later": {"days": 7, "sure": 0.9, "bar": 0.99, "all": {"4": n(2000, 1100, 500, 495, 400, 399), "24": n(2000, 1000, 800, 784, 200, 198)},
-                  "others": {"4": n(900, 500, 200, 198, 200, 199, without_the_ten_biggest=n(400, 250, 90, 90, 60, 60)),
-                             "24": n(900, 540, 260, 255, 100, 100, without_the_ten_biggest=n(400, 280, 90, 90, 30, 29))},
-                  "others_before": n(900, 630, 270, 265), "no_limits": n(2000, 900, 800, 784, 300, 280)},
+        "later": {"days": 7, "sure": 0.99, "bar": 0.99, "all": {"4": n(2000, 1100, 500, 495, 4000, 3999), "24": n(2000, 1000, 800, 784, 200, 200)}, "tests": {
+            "v4": tried(1200, later(900, 500, 450, 100, 80), later(920, 400, 380, 90, 80), later(930, 300, 298, 90, 89),
+                        later(950, 200, 199, 90, 90), later(1000, 100, 100, 50, 50), others=[later(900, 400, 400, 300, 300)] * 2),
+            "8 June": tried(1300, later(1000, 500, 450, 100, 70), later(1050, 400, 380, 90, 75), later(1060, 300, 290, 90, 80),
+                            later(1070, 200, 197, 80, 76), later(1100, 100, 100, 50, 50),
+                            others=[later(1000, 200, 199, 100, 100), later(1100, 300, 300, 200, 199)])}},
         "live": {"waiting": 89, "attacks": 80, "mixed": 0, "targets": 57, "harmless": 5, "actions_by_the_rule": 55}},
         {"v3": {}, "v4": {"trust": {"graded": 20}, "approved_before": [
             {"later": 300, "later_attacks": 297}, {"later": 200, "later_attacks": 195}, {"later": 310, "later_attacks": 308}]}})
@@ -257,15 +266,22 @@ def test_what_one_approval_for_the_same_action_saves_is_told_with_how_it_was_est
         "| Decisions they have to make | 1,500 (25.0% fewer) | 1,200 (40.0% fewer) |",
         "| Cases settled along with another | 500 | 800 |", "| Real attacks among those | 99.0% | 98.0% |",
         "| Decisions if an approval counts for 7 days | 1,100 (45.0% fewer) | 1,000 (50.0% fewer) |",
-        "| Later cases that it settles | 400 | 200 |", "| Real attacks among those | 99.8% | 99.0% |"]
+        "| Later cases that it settles | 4,000 | 200 |", "| Harmless ones among those | 1 | 0 |",
+        "| An approval counts | whatever the chance | from 90% | from 99% |",
+        "| v4, on all test incidents | 55.0% fewer, 90.00% (80.00%) | 52.5% fewer, 99.50% (100.00%) | 50.0% fewer, 100.00% (100.00%) |",
+        "| One that knows only the days before 8 June, from then on | 50.0% fewer, 90.00% (70.00%) | 46.5% fewer, 98.50% (95.00%) | "
+        "45.0% fewer, 100.00% (100.00%) |"]
     text = "\n".join(rows)
     assert "30.0% fewer after 24 hours, and 97.0% of the cases settled along are attacks" in text
     assert "31 organisations with at least 20 such cases, the middle one saves 18.5%" in text
     assert "89 cases wait for 57 different actions (36.0% fewer decisions); the rule comes to 55" in text
-    assert "it takes 40.0% fewer decisions after 24 hours instead of 30.0%, and at least 99.5% of the later cases are attacks" in text
-    assert "(96.7% without its ten biggest organisations)" in text
-    assert "55.0% fewer decisions, but 20 harmless cases settled unread instead of 2" in text
-    assert "with 20 of their incidents graded, 97.5% to 99.4% of the later cases would have been attacks (3 draws of these 20, 200 to 310 cases each)" in text
+    assert "a chance of at least 99% and every device" in text
+    assert "Without later cases it would be 40.0% fewer and 35.0% fewer" in text
+    assert "On the others at least 99.50% of the later cases are attacks in each test, however fast people decide (99.50% without the ten biggest" in text
+    assert "So the limits have to hold for 1 more model of its recipe" in text
+    assert "v4 alone would have allowed 90%" in text  # 80% falls short without the ten biggest: 89 of 90
+    assert "with 20 of their incidents graded, 97.5% to 99.4% of the later cases would have been attacks (3 draws of these 20, 200 to 310 cases each). That is too few " \
+           "to be sure of 99%" in text
     assert "For 11.8% of the 1,000 devices, accounts and addresses" in rows[-1] and "(5 of the 57 on the live demo)" in rows[-1]
 
 

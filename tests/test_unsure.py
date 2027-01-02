@@ -4,7 +4,10 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from scripts.unsure import LIMITS, REST, asked, lowest
+from scripts import unsure
+from scripts.unsure import LIMITS, REST, asked, later_days, lowest
+from tests.test_new_customer import by_history
+from triagecrew.data.columns import BP, TP
 from triagecrew.worker import ASK_FROM
 
 
@@ -32,6 +35,24 @@ def test_the_limit_is_the_lowest_one_where_a_third_are_attacks(rows, limit):
 def test_without_such_a_limit_nobody_is_asked():
     with pytest.raises(ValueError):
         lowest(cases((1, .4, 9, 2), (2, .4, 9, 2)))  # from 45% on there is nobody left to ask, which proves nothing
+
+
+def test_later_days_are_graded_by_a_model_that_knows_only_incidents_that_had_ended_before(make_evidence, monkeypatch):
+    def incident(i, *days, grade=TP):
+        return [{"OrgId": 1, "IncidentId": i, "AlertId": d, "DetectorId": 1, "IncidentGrade": grade, "Timestamp": f"2024-06-{d:02d}T06:00:00.000Z"}
+                for d in days]
+    learned = []
+
+    def train_scorer(rows):
+        learned.append(rows.collect())
+        return by_history()
+    monkeypatch.setattr(unsure, "train_scorer", train_scorer)
+    train = make_evidence(incident(1, 5) + incident(2, 5, 9) + incident(3, 9)).lazy()
+    test = make_evidence(incident(4, 5) + incident(5, 7, 9) + incident(6, 8, 9) + incident(7, 9, grade=BP)).lazy()
+    got = later_days(train, test, pl.datetime(2024, 6, 8)).sort("IncidentId")
+    assert [rows["IncidentId"].cast(pl.Int64).to_list() for rows in learned] == [[1]]
+    assert got["IncidentId"].cast(pl.Int64).to_list() == [6, 7] and got["attack"].to_list() == [True, False]
+    assert got["first"].dt.day().to_list() == [8, 9] and {"chance", "shut"} <= set(got.columns)
 
 
 def test_the_app_asks_from_the_limit_that_was_measured():

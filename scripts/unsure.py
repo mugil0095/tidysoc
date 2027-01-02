@@ -36,6 +36,13 @@ def scored(scorer: Scorer, evidence: pl.LazyFrame) -> pl.DataFrame:
         chance=pl.Series(p[:, LABELS.index(TP)]), shut=pl.Series(p.argmax(axis=1) != LABELS.index(TP)))
 
 
+def later_days(train: pl.LazyFrame, test: pl.LazyFrame, cut: pl.Expr) -> pl.DataFrame:
+    """scored() for the incidents that began from `cut` on, by a model that knows only the ones that had ended before it."""
+    past, later = graded(train).filter(pl.col("last") < cut), graded(test).filter(pl.col("first") >= cut)
+    scorer = train_scorer(train.join(past.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY))
+    return scored(scorer, test.join(later.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY)).join(later, on=INCIDENT_KEY)
+
+
 def asked(cases: pl.DataFrame, limit: float) -> dict:
     """What people get to see if they are asked from this chance on."""
     def count(cases: pl.DataFrame) -> dict:
@@ -55,9 +62,7 @@ def lowest(cases: pl.DataFrame) -> dict:
 def main(data: Path, bundles: list[Path], out: Path) -> dict:
     train, test, live, history = (pl.scan_parquet(data / f"{f}.parquet") for f in (
         "train", "test", "evidence_live", "evidence_history"))
-    past, later = graded(train).filter(pl.col("last") < CUT), graded(test).filter(pl.col("first") >= CUT)
-    scorer = train_scorer(train.join(past.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY))
-    cases = scored(scorer, test.join(later.lazy().select(INCIDENT_KEY), on=INCIDENT_KEY)).join(later, on=INCIDENT_KEY)
+    cases = later_days(train, test, CUT)
     result = lowest(cases.filter(pl.col("first") < TESTED_FROM))
     limit = result["limit"]
     result |= {"later_days": asked(cases.filter(pl.col("first") >= TESTED_FROM), limit), "models": {}}

@@ -46,7 +46,7 @@ and how to reproduce them.
    they cite must exist in the case; otherwise it goes to a person.
 4. **Approve.** Containing an account or a device needs one approver, or two when it would affect many others. One approval
    settles every case that waits for the same action. For 7 days it also settles new ones that involve no other device or
-   account, if the model is at least 90% sure of an attack (for uploaded alerts only a person's grade counts). One person can
+   account, if the model is at least 99% sure of an attack (for uploaded alerts only a person's grade counts). One person can
    undo it in all of them. A person also gets the real attacks that none of the actions fits, and what looks harmless although
    the model is not sure or the most similar earlier incident was a real attack. Actions are simulated and logged: TidySOC is
    not connected to any real system.

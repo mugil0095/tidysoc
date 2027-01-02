@@ -6,12 +6,13 @@ real attacks, and how many actions should not run at all.
   action: isolate the device, else contain the account, else block the address or link, and of several the one in most rows.
   People decide some hours after a case came in, the oldest first. They approve a real attack, which settles all that wait for
   the same action by then, and reject anything else for itself
-- later: for how many days an approval may count, and from which chance of a real attack on. Chosen on the organisations with
-  even numbers (best()), tested once on the `others`. Every device and account of a later case has to be in a case that was
-  approved. `no_limits`: without that, and whatever the chance
+- later: for how many days an approval may count, and from which chance of a real attack on. The model in use has learned from
+  incidents of the same days as the test, so this is tested with two more that know only earlier days (CUTS). Chosen on the
+  organisations with even numbers for all three at once (best()), tested once on the `others`. `chances`: all organisations.
+  Every device and account of a later case has to be in a case that was approved
 - live: what waits for approval on the live demo, with the actions that its agents proposed, next to what the rule picks there
 
-  python -m scripts.same_action --app https://...      # about 6 min -> results/phase4/same_action.json, then scripts/write_results.py
+  python -m scripts.same_action --app https://...      # about 25 min -> results/phase4/same_action.json, then scripts/write_results.py
 """
 
 import argparse
@@ -22,8 +23,8 @@ from pathlib import Path
 import polars as pl
 
 from scripts.eval_agents import visit
-from scripts.stress import graded
-from scripts.unsure import scored
+from scripts.stress import CUT, graded
+from scripts.unsure import TESTED_FROM, later_days, scored
 from triagecrew.crew.store import FIRST_UPLOAD_ORG
 from triagecrew.data.columns import ACCOUNT_COLS, DEVICE_COLS, INCIDENT_KEY, MISSING_IDS
 from triagecrew.score import load_bundle
@@ -32,7 +33,8 @@ from triagecrew.similar import _values
 THINGS = ("DeviceName", "AccountUpn", "AccountName", "AccountSid", "IpAddress", "Url")  # the rule's order
 ACTION = ["OrgId", "column", "on"]
 HOURS, DAY = (4, 24, 72), 24
-DAYS, CHANCES, BAR = (1, 2, 3, 5, 7), (0, .5, .6, .7, .8, .9, .95), .99  # the data covers little more than two weeks
+DAYS, CHANCES, BAR = (1, 2, 3, 5, 7), (0, .5, .6, .7, .8, .9, .95, .98, .99), .99  # the data covers little more than two weeks
+CUTS = {"8 June": CUT, "11 June": TESTED_FROM}
 BIG = 20  # an organisation's share says little with fewer cases
 
 
@@ -88,12 +90,12 @@ def rest(some: pl.DataFrame) -> pl.DataFrame:
     return some.sort("cases", "OrgId", descending=True)[10:]
 
 
-def best(cases: pl.DataFrame) -> dict:
-    """Of the DAYS for which an approval may count and the CHANCES from which on: the two that save the most decisions while at least
-    BAR of the later cases settled by it are real attacks, also without the ten biggest organisations."""
-    tried = {(days, sure): people(cases, DAY, days, sure) for days in DAYS for sure in CHANCES}
-    good = [limits for limits, got in tried.items() if all(n["later_attacks"] >= BAR * n["later"] for n in (total(got), total(rest(got))))]
-    days, sure = min(good, key=lambda limits: tried[limits]["decisions"].sum())
+def best(*tests: pl.DataFrame) -> dict:
+    """Of the DAYS for which an approval may count and the CHANCES from which on: the two that save the most decisions while in each
+    of the `tests` at least BAR of the later cases settled by it are real attacks, also without its ten biggest organisations."""
+    tried = {(days, sure): [people(cases, DAY, days, sure) for cases in tests] for days in DAYS for sure in CHANCES}
+    good = [limits for limits, got in tried.items() if all(n["later_attacks"] >= BAR * n["later"] for g in got for n in (total(g), total(rest(g))))]
+    days, sure = min(good, key=lambda limits: sum(g["decisions"].sum() for g in tried[limits]))
     return {"days": days, "sure": sure}
 
 
@@ -112,22 +114,27 @@ def waiting(app: str) -> pl.DataFrame:
 
 
 def main(data: Path, bundle: Path, app: str, out: Path) -> dict:
-    test, evidence = pl.scan_parquet(data / "test.parquet"), pl.scan_parquet(data / "evidence_live.parquet")
+    train, test, evidence = (pl.scan_parquet(data / f"{f}.parquet") for f in ("train", "test", "evidence_live"))
     cases = scored(load_bundle(bundle), test).join(graded(test), on=INCIDENT_KEY)
     found = cases.filter(~pl.col("shut"))
     known = involved(evidence, likely(evidence, found))
     by_hours = {h: people(known, h) for h in HOURS}
     day = by_hours[DAY]
     big = day.filter(pl.col("cases") >= BIG)
-    others, limits = known.filter(pl.col("OrgId") % 2 == 1), best(known.filter(pl.col("OrgId") % 2 == 0))
+    tests = {bundle.name: known}
+    for date, cut in CUTS.items():
+        tests[date] = involved(evidence, likely(evidence, later_days(train, test, cut).filter(~pl.col("shut"))))
+    limits = best(*(some.filter(pl.col("OrgId") % 2 == 0) for some in tests.values()))
 
-    def later(some: pl.DataFrame) -> dict:
-        return {str(h): total(got) | {"without_the_ten_biggest": total(rest(got))} for h in HOURS for got in [people(some, h, **limits)]}
+    def later(some: pl.DataFrame, hours: int, days: int, sure: float) -> dict:
+        got = people(some, hours, days, sure)
+        return total(got) | {"without_the_ten_biggest": total(rest(got))}
     now = waiting(app).join(cases.select(*INCIDENT_KEY, "attack"), on=INCIDENT_KEY)
     result = {"model": bundle.name, "graded_as_attacks": found.height, "attacks": found["attack"].sum(), "with_a_target": known.height, **targets(known),
               "hours": {str(h): total(some) for h, some in by_hours.items()}, "without_the_ten_biggest": total(rest(day)),
-              "later": limits | {"bar": BAR, "all": later(known), "others": later(others), "others_before": total(people(others, DAY)),
-                                 "no_limits": total(people(known.with_columns(ids=None), DAY, limits["days"]))},
+              "later": limits | {"bar": BAR, "all": {str(h): later(known, h, **limits) for h in HOURS}, "tests": {name: {
+                  "before": total(people(some, DAY)), "chances": {str(sure): later(some, DAY, limits["days"], sure) for sure in CHANCES},
+                  "others": {str(h): later(some.filter(pl.col("OrgId") % 2 == 1), h, **limits) for h in HOURS}} for name, some in tests.items()}},
               "organisations": {"with_at_least": BIG, "number": big.height,
                                 "median_saving": (1 - big["decisions"] / big["cases"]).median()},
               "live": {"waiting": now.height, **targets(now), "attacks": now["attack"].sum(),

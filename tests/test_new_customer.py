@@ -74,7 +74,7 @@ def test_it_counts_the_later_cases_that_an_approval_would_settle_by_the_models_w
     from scripts.new_customer import settled
 
     tp, _, fp = LABELS
-    monkeypatch.setattr(ByHistory, "predict_proba", lambda self, X: np.asarray(X))
+    monkeypatch.setattr(ByHistory, "predict_proba", lambda self, X: np.asarray(X).round(1))  # sure of 1: 96% becomes 100%
     graded = make_evidence(incidents("1", [tp] * 300) + incidents("2", [tp] * 200 + [fp] * 100))
 
     def later(org):

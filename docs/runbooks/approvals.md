@@ -20,7 +20,7 @@ counts only for its own case, and so does an approval on the command line; API c
 
 **New cases that ask for an action somebody has approved already:** for 7 days after an approval they are settled without a
 person if all of this holds. Otherwise they wait as usual.
-- The model gives the new case a chance of at least 90% that it is an attack, or a person has graded it as one. In an uploader's
+- The model gives the new case a chance of at least 99% that it is an attack, or a person has graded it as one. In an uploader's
   organisation, which the model does not know, only the grade counts.
 - The action stands in an earlier case. As many people as the new case needs approved it there, after the last new alerts of that
   case. Every device and account of the new case was in that one too, so an attack that spreads still goes to a person.

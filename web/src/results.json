@@ -109,6 +109,6 @@
   },
   "approval": {
     "days": 7,
-    "sure": 0.9
+    "sure": 0.99
   }
 }

@@ -41,123 +41,677 @@
   },
   "later": {
     "days": 7,
-    "sure": 0.9,
+    "sure": 0.99,
     "bar": 0.99,
     "all": {
       "4": {
         "cases": 58643,
-        "decisions": 33066,
-        "along": 4908,
-        "attacks": 4831,
-        "later": 20669,
-        "later_attacks": 20592,
+        "decisions": 38139,
+        "along": 9492,
+        "attacks": 9402,
+        "later": 11012,
+        "later_attacks": 11010,
         "without_the_ten_biggest": {
           "cases": 37710,
-          "decisions": 24347,
-          "along": 3778,
-          "attacks": 3705,
-          "later": 9585,
-          "later_attacks": 9544
+          "decisions": 26895,
+          "along": 4908,
+          "attacks": 4825,
+          "later": 5907,
+          "later_attacks": 5905
         }
       },
       "24": {
         "cases": 58643,
-        "decisions": 31334,
-        "along": 11914,
-        "attacks": 11751,
-        "later": 15395,
-        "later_attacks": 15335,
+        "decisions": 33827,
+        "along": 17013,
+        "attacks": 16828,
+        "later": 7803,
+        "later_attacks": 7802,
         "without_the_ten_biggest": {
           "cases": 37710,
-          "decisions": 22976,
-          "along": 8524,
-          "attacks": 8376,
-          "later": 6210,
-          "later_attacks": 6175
+          "decisions": 24360,
+          "along": 9845,
+          "attacks": 9686,
+          "later": 3505,
+          "later_attacks": 3504
         }
       },
       "72": {
         "cases": 58643,
-        "decisions": 29883,
-        "along": 18069,
-        "attacks": 17715,
-        "later": 10691,
-        "later_attacks": 10647,
+        "decisions": 31171,
+        "along": 22029,
+        "attacks": 21649,
+        "later": 5443,
+        "later_attacks": 5442,
         "without_the_ten_biggest": {
           "cases": 37710,
-          "decisions": 21910,
-          "along": 11639,
-          "attacks": 11307,
-          "later": 4161,
-          "later_attacks": 4138
+          "decisions": 22664,
+          "along": 12795,
+          "attacks": 12449,
+          "later": 2251,
+          "later_attacks": 2250
         }
       }
     },
-    "others": {
-      "4": {
-        "cases": 27872,
-        "decisions": 17226,
-        "along": 2661,
-        "attacks": 2612,
-        "later": 7985,
-        "later_attacks": 7964,
-        "without_the_ten_biggest": {
-          "cases": 15645,
-          "decisions": 11381,
-          "along": 1358,
-          "attacks": 1334,
-          "later": 2906,
-          "later_attacks": 2887
+    "tests": {
+      "v4": {
+        "before": {
+          "cases": 58643,
+          "decisions": 35649,
+          "along": 22994,
+          "attacks": 22807,
+          "later": 0,
+          "later_attacks": 0
+        },
+        "chances": {
+          "0": {
+            "cases": 58643,
+            "decisions": 30037,
+            "along": 11030,
+            "attacks": 10901,
+            "later": 17576,
+            "later_attacks": 17183,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 21754,
+              "along": 7759,
+              "attacks": 7645,
+              "later": 8197,
+              "later_attacks": 7830
+            }
+          },
+          "0.5": {
+            "cases": 58643,
+            "decisions": 30073,
+            "along": 11042,
+            "attacks": 10912,
+            "later": 17528,
+            "later_attacks": 17143,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 21789,
+              "along": 7771,
+              "attacks": 7656,
+              "later": 8150,
+              "later_attacks": 7791
+            }
+          },
+          "0.6": {
+            "cases": 58643,
+            "decisions": 30282,
+            "along": 11145,
+            "attacks": 11010,
+            "later": 17216,
+            "later_attacks": 16906,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 21995,
+              "along": 7871,
+              "attacks": 7751,
+              "later": 7844,
+              "later_attacks": 7560
+            }
+          },
+          "0.7": {
+            "cases": 58643,
+            "decisions": 30540,
+            "along": 11319,
+            "attacks": 11179,
+            "later": 16784,
+            "later_attacks": 16525,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 22214,
+              "along": 7933,
+              "attacks": 7808,
+              "later": 7563,
+              "later_attacks": 7330
+            }
+          },
+          "0.8": {
+            "cases": 58643,
+            "decisions": 30983,
+            "along": 11655,
+            "attacks": 11506,
+            "later": 16005,
+            "later_attacks": 15907,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 22637,
+              "along": 8266,
+              "attacks": 8132,
+              "later": 6807,
+              "later_attacks": 6735
+            }
+          },
+          "0.9": {
+            "cases": 58643,
+            "decisions": 31334,
+            "along": 11914,
+            "attacks": 11751,
+            "later": 15395,
+            "later_attacks": 15335,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 22976,
+              "along": 8524,
+              "attacks": 8376,
+              "later": 6210,
+              "later_attacks": 6175
+            }
+          },
+          "0.95": {
+            "cases": 58643,
+            "decisions": 31896,
+            "along": 12254,
+            "attacks": 12085,
+            "later": 14493,
+            "later_attacks": 14454,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 23433,
+              "along": 8912,
+              "attacks": 8758,
+              "later": 5365,
+              "later_attacks": 5348
+            }
+          },
+          "0.98": {
+            "cases": 58643,
+            "decisions": 33418,
+            "along": 16258,
+            "attacks": 16081,
+            "later": 8967,
+            "later_attacks": 8959,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 24169,
+              "along": 9694,
+              "attacks": 9539,
+              "later": 3847,
+              "later_attacks": 3840
+            }
+          },
+          "0.99": {
+            "cases": 58643,
+            "decisions": 33827,
+            "along": 17013,
+            "attacks": 16828,
+            "later": 7803,
+            "later_attacks": 7802,
+            "without_the_ten_biggest": {
+              "cases": 37710,
+              "decisions": 24360,
+              "along": 9845,
+              "attacks": 9686,
+              "later": 3505,
+              "later_attacks": 3504
+            }
+          }
+        },
+        "others": {
+          "4": {
+            "cases": 27872,
+            "decisions": 18915,
+            "along": 4002,
+            "attacks": 3946,
+            "later": 4955,
+            "later_attacks": 4954,
+            "without_the_ten_biggest": {
+              "cases": 15645,
+              "decisions": 12540,
+              "along": 1813,
+              "attacks": 1784,
+              "later": 1292,
+              "later_attacks": 1291
+            }
+          },
+          "24": {
+            "cases": 27872,
+            "decisions": 17221,
+            "along": 7095,
+            "attacks": 6995,
+            "later": 3556,
+            "later_attacks": 3555,
+            "without_the_ten_biggest": {
+              "cases": 15645,
+              "decisions": 11403,
+              "along": 3193,
+              "attacks": 3125,
+              "later": 1049,
+              "later_attacks": 1048
+            }
+          },
+          "72": {
+            "cases": 27872,
+            "decisions": 16060,
+            "along": 9305,
+            "attacks": 9085,
+            "later": 2507,
+            "later_attacks": 2506,
+            "without_the_ten_biggest": {
+              "cases": 15645,
+              "decisions": 10572,
+              "along": 4323,
+              "attacks": 4137,
+              "later": 750,
+              "later_attacks": 749
+            }
+          }
         }
       },
-      "24": {
-        "cases": 27872,
-        "decisions": 16310,
-        "along": 5599,
-        "attacks": 5505,
-        "later": 5963,
-        "later_attacks": 5945,
-        "without_the_ten_biggest": {
-          "cases": 15645,
-          "decisions": 10731,
-          "along": 2600,
-          "attacks": 2537,
-          "later": 2314,
-          "later_attacks": 2298
+      "8 June": {
+        "before": {
+          "cases": 31941,
+          "decisions": 19529,
+          "along": 12412,
+          "attacks": 12285,
+          "later": 0,
+          "later_attacks": 0
+        },
+        "chances": {
+          "0": {
+            "cases": 31941,
+            "decisions": 16762,
+            "along": 5910,
+            "attacks": 5818,
+            "later": 9269,
+            "later_attacks": 8918,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 12023,
+              "along": 3439,
+              "attacks": 3358,
+              "later": 3589,
+              "later_attacks": 3252
+            }
+          },
+          "0.5": {
+            "cases": 31941,
+            "decisions": 16770,
+            "along": 5911,
+            "attacks": 5819,
+            "later": 9260,
+            "later_attacks": 8909,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 12031,
+              "along": 3440,
+              "attacks": 3359,
+              "later": 3580,
+              "later_attacks": 3243
+            }
+          },
+          "0.6": {
+            "cases": 31941,
+            "decisions": 16963,
+            "along": 6020,
+            "attacks": 5919,
+            "later": 8958,
+            "later_attacks": 8711,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 12207,
+              "along": 3550,
+              "attacks": 3460,
+              "later": 3294,
+              "later_attacks": 3061
+            }
+          },
+          "0.7": {
+            "cases": 31941,
+            "decisions": 17160,
+            "along": 6113,
+            "attacks": 6006,
+            "later": 8668,
+            "later_attacks": 8522,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 12404,
+              "along": 3643,
+              "attacks": 3547,
+              "later": 3004,
+              "later_attacks": 2872
+            }
+          },
+          "0.8": {
+            "cases": 31941,
+            "decisions": 17349,
+            "along": 6341,
+            "attacks": 6230,
+            "later": 8251,
+            "later_attacks": 8119,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 12586,
+              "along": 3865,
+              "attacks": 3765,
+              "later": 2600,
+              "later_attacks": 2482
+            }
+          },
+          "0.9": {
+            "cases": 31941,
+            "decisions": 17654,
+            "along": 6533,
+            "attacks": 6421,
+            "later": 7754,
+            "later_attacks": 7697,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 12870,
+              "along": 4099,
+              "attacks": 3998,
+              "later": 2082,
+              "later_attacks": 2038
+            }
+          },
+          "0.95": {
+            "cases": 31941,
+            "decisions": 18225,
+            "along": 8673,
+            "attacks": 8552,
+            "later": 5043,
+            "later_attacks": 5020,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 13058,
+              "along": 4278,
+              "attacks": 4168,
+              "later": 1715,
+              "later_attacks": 1705
+            }
+          },
+          "0.98": {
+            "cases": 31941,
+            "decisions": 18650,
+            "along": 9127,
+            "attacks": 9005,
+            "later": 4164,
+            "later_attacks": 4163,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 13235,
+              "along": 4459,
+              "attacks": 4349,
+              "later": 1357,
+              "later_attacks": 1357
+            }
+          },
+          "0.99": {
+            "cases": 31941,
+            "decisions": 18822,
+            "along": 9457,
+            "attacks": 9331,
+            "later": 3662,
+            "later_attacks": 3662,
+            "without_the_ten_biggest": {
+              "cases": 19051,
+              "decisions": 13334,
+              "along": 4700,
+              "attacks": 4590,
+              "later": 1017,
+              "later_attacks": 1017
+            }
+          }
+        },
+        "others": {
+          "4": {
+            "cases": 14475,
+            "decisions": 10333,
+            "along": 1868,
+            "attacks": 1833,
+            "later": 2274,
+            "later_attacks": 2274,
+            "without_the_ten_biggest": {
+              "cases": 7781,
+              "decisions": 6395,
+              "along": 848,
+              "attacks": 840,
+              "later": 538,
+              "later_attacks": 538
+            }
+          },
+          "24": {
+            "cases": 14475,
+            "decisions": 9450,
+            "along": 3335,
+            "attacks": 3260,
+            "later": 1690,
+            "later_attacks": 1690,
+            "without_the_ten_biggest": {
+              "cases": 7781,
+              "decisions": 5803,
+              "along": 1606,
+              "attacks": 1573,
+              "later": 372,
+              "later_attacks": 372
+            }
+          },
+          "72": {
+            "cases": 14475,
+            "decisions": 8884,
+            "along": 4552,
+            "attacks": 4394,
+            "later": 1039,
+            "later_attacks": 1039,
+            "without_the_ten_biggest": {
+              "cases": 7781,
+              "decisions": 5432,
+              "along": 2199,
+              "attacks": 2110,
+              "later": 150,
+              "later_attacks": 150
+            }
+          }
         }
       },
-      "72": {
-        "cases": 27872,
-        "decisions": 15541,
-        "along": 8095,
-        "attacks": 7880,
-        "later": 4236,
-        "later_attacks": 4224,
-        "without_the_ten_biggest": {
-          "cases": 15645,
-          "decisions": 10198,
-          "along": 3785,
-          "attacks": 3604,
-          "later": 1662,
-          "later_attacks": 1651
+      "11 June": {
+        "before": {
+          "cases": 21431,
+          "decisions": 13692,
+          "along": 7739,
+          "attacks": 7667,
+          "later": 0,
+          "later_attacks": 0
+        },
+        "chances": {
+          "0": {
+            "cases": 21431,
+            "decisions": 12348,
+            "along": 3948,
+            "attacks": 3888,
+            "later": 5135,
+            "later_attacks": 5022,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 8882,
+              "along": 2130,
+              "attacks": 2082,
+              "later": 1431,
+              "later_attacks": 1322
+            }
+          },
+          "0.5": {
+            "cases": 21431,
+            "decisions": 12354,
+            "along": 3948,
+            "attacks": 3888,
+            "later": 5129,
+            "later_attacks": 5016,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 8888,
+              "along": 2130,
+              "attacks": 2082,
+              "later": 1425,
+              "later_attacks": 1316
+            }
+          },
+          "0.6": {
+            "cases": 21431,
+            "decisions": 12420,
+            "along": 3980,
+            "attacks": 3919,
+            "later": 5031,
+            "later_attacks": 4931,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 8953,
+              "along": 2161,
+              "attacks": 2112,
+              "later": 1329,
+              "later_attacks": 1233
+            }
+          },
+          "0.7": {
+            "cases": 21431,
+            "decisions": 12474,
+            "along": 3995,
+            "attacks": 3933,
+            "later": 4962,
+            "later_attacks": 4882,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 8999,
+              "along": 2174,
+              "attacks": 2124,
+              "later": 1270,
+              "later_attacks": 1194
+            }
+          },
+          "0.8": {
+            "cases": 21431,
+            "decisions": 12530,
+            "along": 4047,
+            "attacks": 3981,
+            "later": 4854,
+            "later_attacks": 4787,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 9053,
+              "along": 2223,
+              "attacks": 2169,
+              "later": 1167,
+              "later_attacks": 1104
+            }
+          },
+          "0.9": {
+            "cases": 21431,
+            "decisions": 12606,
+            "along": 4102,
+            "attacks": 4033,
+            "later": 4723,
+            "later_attacks": 4666,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 9119,
+              "along": 2278,
+              "attacks": 2221,
+              "later": 1046,
+              "later_attacks": 993
+            }
+          },
+          "0.95": {
+            "cases": 21431,
+            "decisions": 12795,
+            "along": 4237,
+            "attacks": 4168,
+            "later": 4399,
+            "later_attacks": 4380,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 9240,
+              "along": 2390,
+              "attacks": 2333,
+              "later": 813,
+              "later_attacks": 796
+            }
+          },
+          "0.98": {
+            "cases": 21431,
+            "decisions": 13209,
+            "along": 6066,
+            "attacks": 5996,
+            "later": 2156,
+            "later_attacks": 2148,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 9362,
+              "along": 2507,
+              "attacks": 2450,
+              "later": 574,
+              "later_attacks": 567
+            }
+          },
+          "0.99": {
+            "cases": 21431,
+            "decisions": 13267,
+            "along": 6180,
+            "attacks": 6110,
+            "later": 1984,
+            "later_attacks": 1982,
+            "without_the_ten_biggest": {
+              "cases": 12443,
+              "decisions": 9406,
+              "along": 2594,
+              "attacks": 2537,
+              "later": 443,
+              "later_attacks": 441
+            }
+          }
+        },
+        "others": {
+          "4": {
+            "cases": 9431,
+            "decisions": 7223,
+            "along": 1138,
+            "attacks": 1124,
+            "later": 1070,
+            "later_attacks": 1070,
+            "without_the_ten_biggest": {
+              "cases": 5055,
+              "decisions": 4217,
+              "along": 480,
+              "attacks": 475,
+              "later": 358,
+              "later_attacks": 358
+            }
+          },
+          "24": {
+            "cases": 9431,
+            "decisions": 6738,
+            "along": 1978,
+            "attacks": 1946,
+            "later": 715,
+            "later_attacks": 715,
+            "without_the_ten_biggest": {
+              "cases": 5055,
+              "decisions": 3905,
+              "along": 964,
+              "attacks": 949,
+              "later": 186,
+              "later_attacks": 186
+            }
+          },
+          "72": {
+            "cases": 9431,
+            "decisions": 6423,
+            "along": 2746,
+            "attacks": 2657,
+            "later": 262,
+            "later_attacks": 262,
+            "without_the_ten_biggest": {
+              "cases": 5055,
+              "decisions": 3689,
+              "along": 1333,
+              "attacks": 1274,
+              "later": 33,
+              "later_attacks": 33
+            }
+          }
         }
       }
-    },
-    "others_before": {
-      "cases": 27872,
-      "decisions": 18199,
-      "along": 9673,
-      "attacks": 9572,
-      "later": 0,
-      "later_attacks": 0
-    },
-    "no_limits": {
-      "cases": 58643,
-      "decisions": 29311,
-      "along": 11012,
-      "attacks": 10885,
-      "later": 18320,
-      "later_attacks": 17903
     }
   },
   "organisations": {

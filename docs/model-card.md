@@ -2,7 +2,9 @@
 
 **What it does.** It reads one security incident and returns the probability of three grades: real attack (TruePositive),
 real but harmless activity (BenignPositive), and false alarm (FalsePositive). A router then closes the incident or passes it
-to the agents.
+to the agents. The chance of a real attack counts twice more: from 30% on a person is asked even if another grade is likelier, and
+from 99% on an action that somebody approved in the last 7 days is taken here too, without asking again
+([decisions](decisions.md), numbers 11 and 14).
 
 **Type.** LightGBM with calibrated (isotonic) probabilities. Inputs are 122 numbers per incident (v1: 120): counts of alert categories,
 entity types, verdicts and MITRE ATT&CK techniques, the duration, and how the organisation's and the main detector's past

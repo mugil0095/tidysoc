@@ -40,7 +40,7 @@ def info_for(fast_keys, linked=()):
     def info(key, features=False):
         case = f"{key[0]}:{key[1]}"
         fast = case in fast_keys
-        return {"pred": "BenignPositive" if fast else "TruePositive", "p_TP": 0.01 if fast else 0.9,
+        return {"pred": "BenignPositive" if fast else "TruePositive", "p_TP": 0.01 if fast else 0.99,
                 "route": "fast_path" if fast else "crew"} | (
             {"features": [1.0, 2.0], "linked": [c for c in linked if case in linked and c != case]} if features else {})
     return info
@@ -588,7 +588,7 @@ def test_the_agents_need_not_look_at_what_came_with_a_persons_grade(env):
     for i, grade in (("3", TP.grade), ("4", BP.grade)):
         cases.record_grades({f"1:{i}": grade}, "alice", "uploader", "upload")
         assert take(cases, graph, model, ("1", i)) == "closed_by_person" and cases.get("1:2")["reason"] == LINKED
-        assert (cases.get(f"1:{i}")["reason"], cases.gradings()[f"1:{i}"]["p_TP"]) == (GRADED, 0.01 if i == "3" else 0.9)
+        assert (cases.get(f"1:{i}")["reason"], cases.gradings()[f"1:{i}"]["p_TP"]) == (GRADED, 0.01 if i == "3" else 0.99)
         assert cases.run_again(f"1:{i}", NEW_ALERTS) and take(cases, graph, model, ("1", i)) == "closed_by_person"
     assert llm.calls == 0 and not cases.jobs("queued")
 
